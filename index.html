@@ -1883,9 +1883,13 @@
         ];
 
         const STORAGE_KEY = "so939_life_os_v5";
+        /* Демонстрационные значения для самого первого запуска.
+           ВАЖНО: прогресс здесь нулевой. Раньше тут стояли «красивые»
+           цифры (240 XP, серия 7 дней) — они попадали в сброс и создавали
+           впечатление, что «уровни и опыт не сбрасываются». */
         const DEFAULT_STATE = {
             username: "АЛЕКСАНДР",
-            streak: 7,
+            streak: 0,
             sfx: true,
             sfxVol: 60,
             music: false,
@@ -1904,11 +1908,11 @@
             completedCourses: [],
             skills: [],
             stats: {
-                mind: { xp: 240 },
-                body: { xp: 190 },
-                inner_state: { xp: 160 },
-                career: { xp: 210 },
-                connections: { xp: 120 }
+                mind: { xp: 0 },
+                body: { xp: 0 },
+                inner_state: { xp: 0 },
+                career: { xp: 0 },
+                connections: { xp: 0 }
             },
             rivals: [
                 { username: "МАКСИМ_К", mind: 260, body: 290, inner_state: 180, career: 250, connections: 170 },
@@ -2248,32 +2252,78 @@
         }
 
         /* Полный сброс прогресса.
-           Раньше чистились только 5 полей из ~20 — здоровье, рекорды,
-           дневник давления, статистика и соперники оставались, поэтому
-           «сброс» выглядел сломанным. Теперь состояние целиком
-           заменяется значениями по умолчанию и удаляется на сервере. */
+
+           Две ошибки, которые здесь были:
+             1. состояние восстанавливалось из DEFAULT_STATE, где лежали
+                демо-значения (240 XP, серия 7) — поэтому «уровни и опыт
+                не сбрасывались»;
+             2. saveState() планировал отложенный PUT, который мог прийти
+                ПОСЛЕ DELETE и вернуть данные на сервере, а пользователь
+                видел «ошибку синхронизации».
+
+           Теперь: чистое состояние, отмена отложенного сохранения и
+           удалённое состояние на сервере.
+        */
+        function buildEmptyState() {
+            const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
+            base.streak = 0;
+            base.completedCourses = [];
+            base.skills = [];
+            base.englishDay = 1;
+            base.englishMax = 1;
+            base.watchedVideos = {};
+            base.health = { sex: "", age: "", height: "", weight: "", lung: null };
+            base.bpLog = [];
+            base.records = {};
+            base.recordHistory = [];
+            // XP обнуляем по ВСЕМ векторам — иначе уровень остаётся прежним
+            base.stats = {};
+            PILLARS.forEach(p => { base.stats[p.id] = { xp: 0 }; });
+            return base;
+        }
+
         function resetProgress() {
             if (!confirm("Сбросить весь прогресс? Это нельзя отменить.")) return;
 
-            // Восстанавливаем состояние из копии DEFAULT_STATE
-            const fresh = JSON.parse(JSON.stringify(DEFAULT_STATE));
+            // 1. Отменяем отложенное сохранение, иначе PUT со свежим
+            //    состоянием обгонит DELETE и вернёт прогресс на сервере.
+            clearTimeout(SYNC.timer);
+            SYNC.dirty = false;
+
+            // 2. Полностью чистое состояние
+            const fresh = buildEmptyState();
             Object.keys(state).forEach(k => { delete state[k]; });
             Object.assign(state, fresh);
+            saveStateLocal();          // только на устройство, без PUT
 
             playGentleError();
-            saveState();
+            renderAll();
 
-            // Удаляем на сервере, чтобы сброс пережил перезапуск приложения
-            if (API_BASE_URL) {
-                apiFetch("/state", { method: "DELETE" }).then(res => {
-                    if (res.ok) showToast("ПРОГРЕСС СБРОШЕН ВЕЗДЕ");
-                    else showToast("ПРОГРЕСС СБРОШЕН (СЕРВЕР НЕ ОТВЕТИЛ)");
-                }).catch(() => {});
+            // 3. Удаляем на сервере, чтобы сброс пережил перезапуск
+            if (API_BASE_URL && SYNC.enabled) {
+                SYNC.inFlight = true;
+                updateSyncIndicator();
+                apiFetch("/state", { method: "DELETE" })
+                    .then(res => {
+                        if (res.ok) {
+                            SYNC.failed = 0;
+                            showToast("ПРОГРЕСС СБРОШЕН");
+                        } else {
+                            SYNC.failed = 1;
+                            showToast("СБРОШЕНО НА УСТРОЙСТВЕ, СЕРВЕР НЕ ОТВЕТИЛ");
+                        }
+                    })
+                    .catch(() => {
+                        SYNC.failed = 1;
+                        showToast("СБРОШЕНО НА УСТРОЙСТВЕ, СЕРВЕР НЕ ОТВЕТИЛ");
+                    })
+                    .finally(() => {
+                        SYNC.inFlight = false;
+                        updateSyncIndicator();
+                    });
             } else {
                 showToast("ПРОГРЕСС СБРОШЕН");
             }
-
-            renderAll();
         }
 
         /* === СОСТОЯНИЕ И ОТРИСОВКА === */
