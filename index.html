@@ -540,6 +540,13 @@
         .video-ph:hover { border-color: var(--amber); background: rgba(226, 190, 125, 0.08); }
         .video-ph span { color: var(--amber-bright); font-weight: 700; letter-spacing: 0.08em; }
         .video-ph small { color: var(--ash); font-size: 9px; }
+        .video-set { display: flex; flex-direction: column; gap: 6px; }
+        .video-more { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .video-more .video-wrap { margin: 0; }
+        .video-more .video-ph { padding: 10px 6px; }
+        .video-more .video-ph svg { width: 26px; height: 26px; }
+        .video-more .video-ph span { font-size: 9px; }
+        .video-more .video-ext { display: none; }
         .video-ext { display: block; margin-top: 6px; font-size: 9px; color: var(--amber); text-decoration: none; letter-spacing: 0.06em; }
         .video-ext:hover { color: var(--amber-bright); }
         .video-frame { width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line-bright); background: #000; display: block; }
@@ -560,6 +567,14 @@
         .day-chip { border: 1px solid var(--line-bright); background: var(--bg-panel-2); color: var(--ash); padding: 6px 0; text-align: center; cursor: pointer; font-size: 10px; font-weight: 600; font-family: 'JetBrains Mono', monospace; }
         .day-chip.done { color: var(--amber); border-color: var(--amber-dim); }
         .day-chip.cur { background: var(--amber); color: #0b0b0d; border-color: var(--amber); font-weight: 700; }
+        .day-chip.locked { color: #4a453d; border-color: var(--line); background: #0d0d10; cursor: not-allowed; }
+        .video-req { display: flex; flex-direction: column; gap: 3px; margin: 12px 0 8px; padding: 8px 10px; border: 1px solid var(--line-bright); border-left: 3px solid var(--danger); background: rgba(217, 107, 67, 0.07); }
+        .video-req.video-ok { border-left-color: var(--amber); background: rgba(226, 190, 125, 0.08); }
+        .video-req-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; color: var(--danger); }
+        .video-req.video-ok .video-req-badge { color: var(--amber); }
+        .video-req-txt { font-size: 9px; color: var(--ash); }
+        .video-wrap.is-watched .video-ph { border-style: solid; border-color: var(--amber-dim); background: rgba(226, 190, 125, 0.06); cursor: default; }
+        .video-done-mark { color: var(--amber); font-weight: 700; letter-spacing: 0.08em; font-size: 11px; }
 
         /* Settings */
         .setting-row {
@@ -828,9 +843,15 @@
             <div class="setting-row">
                 <div>
                     <div style="color:var(--amber-bright); font-weight:600;">ФОНОВАЯ МЕЛОДИЯ</div>
-                    <div style="font-size:9px; color:var(--ash);">Тёмный эмбиент для концентрации</div>
+                    <div style="font-size:9px; color:var(--ash);" id="lbl-theme">Тема: главный контур</div>
                 </div>
                 <button class="t-btn" id="sw-music" onclick="toggleMusic()">ВЫКЛ</button>
+            </div>
+
+            <div style="padding:8px 0; border-bottom:1px solid var(--line);">
+                <div style="font-size:10px; color:var(--ash); margin-bottom:6px;">МУЗЫКАЛЬНАЯ ТЕМА КУРСА</div>
+                <div id="theme-picker" style="display:grid; grid-template-columns:1fr 1fr; gap:6px;"></div>
+                <div style="font-size:9px; color:var(--ash); margin-top:6px;">У каждого курса своя тема — она включается автоматически при открытии.</div>
             </div>
 
             <div style="padding:8px 0; border-bottom:1px solid var(--line);">
@@ -916,22 +937,82 @@
             return svgUri(svg);
         }
 
-        function videoBlock(videoId, searchQ, label) {
+        function videoCard(videoId, searchQ, label, dayNum, isGameRequired) {
             const q = encodeURIComponent(searchQ || label || "");
             const url = "https://www.youtube.com/results?search_query=" + q;
-            const inner = `<svg viewBox="0 0 60 60" width="40" height="40"><circle cx="30" cy="30" r="28" fill="none" stroke="#e2be7d" stroke-width="2"/><path d="M24 20 L44 30 L24 40 Z" fill="#e2be7d"/></svg><span>ВИДЕО-УРОК НА РУССКОМ</span>${label ? `<small>${escHtml(label)}</small>` : ""}`;
+            const watched = dayNum && isDayVideoWatched(activeCourse || { id: "c_english" }, dayNum);
+            const inner = `<svg viewBox="0 0 60 60" width="40" height="40"><circle cx="30" cy="30" r="28" fill="none" stroke="#e2be7d" stroke-width="2"/><path d="M24 20 L44 30 L24 40 Z" fill="#e2be7d"/></svg><span>ВИДЕО-УРОК</span>${label ? `<small>${escHtml(label)}</small>` : ""}`;
             if (videoId) {
-                return `<div class="video-wrap" data-vid="${videoId}"><div class="video-ph" onclick="loadVideo(this)">${inner}</div><a class="video-ext" target="_blank" rel="noopener" href="${url}">ПОДБОРКА ВИДЕО НА РУССКОМ →</a></div>`;
+                if (watched) {
+                    return `<div class="video-wrap is-watched"><div class="video-ph"><span class="video-done-mark">✓ ПРОСМОТРЕНО</span>${label ? `<small>${escHtml(label)}</small>` : ""}</div></div>`;
+                }
+                return `<div class="video-wrap" data-vid="${videoId}" data-day="${dayNum || ""}" data-search="${escHtml(searchQ || label || "")}"><div class="video-ph" onclick="loadVideo(this)">${inner}</div>${dayNum ? `<button class="t-btn t-btn-amber" style="width:100%; margin-top:6px; font-size:9px;" onclick="markVideoWatched(${dayNum})">Я ПОСМОТРЕЛ ВИДЕО</button>` : `<a class="video-ext" target="_blank" rel="noopener" href="${url}">ПОДБОРКА НА YOUTUBE →</a>`}</div>`;
             }
-            return `<div class="video-wrap"><a class="video-ph video-link" target="_blank" rel="noopener" href="${url}" style="text-decoration:none;">${inner}<small style="color:var(--amber);">открыть подборку на YouTube →</small></a></div>`;
+            return `<div class="video-wrap" data-day="${dayNum || ""}"><a class="video-ph video-link" target="_blank" rel="noopener" href="${url}" style="text-decoration:none;">${inner}<small style="color:var(--amber);">открыть подборку →</small></a>${dayNum ? `<button class="t-btn t-btn-amber" style="width:100%; margin-top:6px; font-size:9px;" onclick="markVideoWatched(${dayNum})">Я ПОСМОТРЕЛ ВИДЕО</button>` : ""}</div>`;
         }
 
+        function videoBlock(videoId, searchQ, label, extra, dayNum) {
+            let html = videoCard(videoId, searchQ, label, dayNum, !!dayNum);
+            if (Array.isArray(extra) && extra.length && !dayNum) {
+                // дополнительные ролики показываем только вне обязательного режима дня
+                html += `<div class="video-more">`;
+                extra.forEach(v => { html += videoCard(v.id, v.search || searchQ, v.label || "", null, false); });
+                html += `</div>`;
+            }
+            return `<div class="video-set">${html}</div>`;
+        }
+
+        /* Отметка просмотра обязательного видео дня */
+        function markVideoWatched(dayNum) {
+            const c = activeCourse;
+            if (!c || !c.hasDayPlan) return;
+            if (isDayVideoWatched(c, dayNum)) { showToast("ЭТО ВИДЕО УЖЕ ЗАСЧИТАНО"); return; }
+            // требуем хотя бы открыть плеер
+            const stage = document.querySelector('[data-video-day="' + dayNum + '"]');
+            const opened = stage && stage.querySelector(".video-frame");
+            if (!opened) {
+                playGentleError();
+                showToast("СНАЧАЛА ОТКРОЙ ВИДЕО УРОКА");
+                return;
+            }
+            const newlyUnlocked = markDayVideoWatched(c, dayNum);
+            playDayUnlock();
+            burstParticles();
+            if (newlyUnlocked && dayNum < c.days.length) showToast("ДЕНЬ " + (dayNum + 1) + " ОТКРЫТ!");
+            else showToast("ВИДЕО ЗАСЧИТАНО // ДЕНЬ ПРОЙДЕН");
+            renderDayPlan(c);
+        }
+
+        /* Загрузка видео с автоматическим фолбэком, если ролик недоступен */
         function loadVideo(el) {
             const wrap = el.closest(".video-wrap");
             if (!wrap) return;
             const id = wrap.dataset.vid;
             if (!id) return;
+            playSoftClick(660);
+            const search = wrap.dataset.search ? encodeURIComponent(wrap.dataset.search) : "";
             wrap.innerHTML = `<iframe class="video-frame" src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="Видео-урок" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe><a class="video-ext" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>`;
+            const frame = wrap.querySelector(".video-frame");
+
+            // Если iframe не загрузился за отведённое время — предлагаем подборку
+            let settled = false;
+            const fallback = () => {
+                if (settled) return;
+                settled = true;
+                wrap.innerHTML = `
+                    <div class="video-ph video-link" style="border-style:solid; border-color:var(--danger);">
+                        <svg viewBox="0 0 60 60" width="34" height="34"><circle cx="30" cy="30" r="28" fill="none" stroke="#d96b43" stroke-width="2"/><path d="M30 18 L30 34" stroke="#d96b43" stroke-width="3"/><circle cx="30" cy="42" r="2.5" fill="#d96b43"/></svg>
+                        <span style="color:var(--danger);">ВИДЕО НЕДОСТУПНО</span>
+                        <small>возможно, автор ограничил встраивание</small>
+                        <a class="video-ext" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>
+                        ${search ? `<a class="video-ext" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${search}">НАЙТИ ДРУГОЕ ВИДЕО ПО ТЕМЕ →</a>` : ""}
+                    </div>`;
+            };
+            if (frame) {
+                frame.addEventListener("load", () => { settled = true; }, { once: true });
+                frame.addEventListener("error", fallback, { once: true });
+            }
+            setTimeout(fallback, 9000);
         }
 
         const COURSES = [
@@ -946,36 +1027,36 @@
                 desc: "Пошаговая программа на 30 дней: алфавит и звуки, времена, предлоги, модальные и словарь. Один урок в день с картинками и видео.",
                 hasDayPlan: true,
                 days: [
-                    { day: 1, title: "Алфавит и произношение", en: "The alphabet & sounds", art: "book", text: "В английском 26 букв, но звуков около 44. Буква и звук — не одно и то же: буква «A» звучит по-разному — /eɪ/ (name), /æ/ (cat), /ɑː/ (car). Начни с точного произношения алфавита: это фундамент всех слов. Проговори каждую букву вслух и запомни 5 гласных: A, E, I, O, U.", vocab: [["A / B / C", "эй / би / си"], ["vowel", "гласный звук"], ["consonant", "согласный звук"], ["letter", "буква"], ["sound", "звук"]], video: "66rrAhu8q6s", videoSearch: "английский алфавит произношение", videoLabel: "Учим буквы и звуки (на русском)" },
-                    { day: 2, title: "Гласные и дифтонги", en: "Vowels & diphthongs", art: "speech", text: "Гласные бывают короткие и долгие: /ɪ/ (ship) против /iː/ (sheep). От длины звука меняется смысл слова. Дифтонг — скольжение от одного звука к другому: /aɪ/ (time), /eɪ/ (day), /əʊ/ (go). Тренируйся различать пары: ship–sheep, live–leave, sit–seat.", vocab: [["short / long", "короткий / долгий"], ["diphthong", "дифтонг"], ["ship / sheep", "корабль / овца"], ["live / leave", "жить / уходить"]], video: "", videoSearch: "английские гласные звуки", videoLabel: "Названия и звуки букв" },
-                    { day: 3, title: "Местоимения и глагол to be", en: "Pronouns & 'to be'", art: "mind", text: "Местоимения: I, you, he, she, it, we, they. Глагол to be меняется по лицам: I am, you/we/they are, he/she/it is. Когда действия нет — ставится связка: «She is focused» (Она сфокусирована). Сокращения: I'm, you're, he's, she's, it's, we're, they're.", vocab: [["I am", "я есть"], ["he / she / it is", "он / она / оно есть"], ["we / they are", "мы / они есть"], ["contraction", "сокращение"]], video: "", videoSearch: "глагол to be объяснение" },
-                    { day: 4, title: "Порядок слов: SVO", en: "Word order: Subject–Verb–Object", art: "book", text: "Английский — язык фиксированного порядка: Кто (Subject) → Действие (Verb) → Объект (Object): I learn English. Вопрос и отрицание строятся вокруг этого каркаса. Перестановка часто меняет смысл или звучит неграмотно. Это правило, к которому ты будешь возвращаться весь курс.", vocab: [["subject", "подлежащее"], ["verb", "глагол"], ["object", "дополнение"], ["I learn English", "я учу английский"]], video: "", videoSearch: "порядок слов в английском предложении" },
-                    { day: 5, title: "Притяжательные и артикли", en: "Possessives & a/an/the", art: "book", text: "Притяжательные: my, your, his, her, its, our, their. Артикль a — перед согласным звуком (a book), an — перед гласным (an apple). The — когда предмет уже известен обоим (the book we bought). У множественного числа неопределённого артикля нет.", vocab: [["my / your", "мой / твой"], ["a book", "книга"], ["an apple", "яблоко"], ["the sun", "солнце (конкретное)"]], video: "", videoSearch: "артикли в английском a an the" },
-                    { day: 6, title: "Множественное число и указатели", en: "Plurals & this/that", art: "target", text: "Множественное: обычно +s (book→books), после шипящих +es (box→boxes), а y→ies (city→cities). Указатели: this (это, рядом) / that (то, далеко), these (эти) / those (те). Отрабатывай пары: this apple — these apples, that car — those cars.", vocab: [["book → books", "книга → книги"], ["box → boxes", "коробка → коробки"], ["this / that", "это / то"], ["these / those", "эти / те"]], video: "", videoSearch: "множественное число в английском" },
-                    { day: 7, title: "Present Simple: привычки", en: "Present Simple: habits", art: "clock", text: "Present Simple описывает регулярные действия, факты и расписания. I work, you work, но he/she/it + s: he works, she goes. Маркеры: usually, always, every day, on Mondays. Этим временем ты рассказываешь о привычках и рутине.", vocab: [["I work", "я работаю"], ["he works", "он работает"], ["always", "всегда"], ["every day", "каждый день"]], video: "e_GIEpDRRwA", videoSearch: "present simple для начинающих", videoLabel: "Все времена — обзор (для каркаса)" },
-                    { day: 8, title: "Present Simple: отрицание", en: "Negatives: don't / doesn't", art: "mind", text: "Отрицание строится со вспомогательным глаголом: I don't work, she doesn't work. После doesn't основной глагол идёт без -s (she doesn't work, а не works). Сокращения: do not = don't, does not = doesn't.", vocab: [["don't", "не (я/ты/мы/они)"], ["doesn't", "не (он/она/оно)"], ["She doesn't work", "Она не работает"]], video: "", videoSearch: "present simple отрицание" },
-                    { day: 9, title: "Present Simple: вопросы", en: "Questions: do / does", art: "speech", text: "Вопрос: do/does + подлежащее + глагол: Do you work? Does he work? Ответ: Yes, I do / No, he doesn't. Вопросительные слова ставятся в начало: Where do you work? What does she do?", vocab: [["Do you work?", "Ты работаешь?"], ["Does he work?", "Он работает?"], ["Where", "где"], ["What", "что"]], video: "", videoSearch: "present simple вопросы" },
-                    { day: 10, title: "Present Continuous", en: "Present Continuous: I am doing", art: "clock", text: "Present Continuous = am/is/are + глагол-ing: I am reading. Описывает действие прямо сейчас или временную ситуацию. Правописание: run→running, make→making. Маркеры: now, right now, at the moment.", vocab: [["I am reading", "я сейчас читаю"], ["now", "сейчас"], ["at the moment", "в данный момент"]], video: "", videoSearch: "present continuous для начинающих" },
-                    { day: 11, title: "Simple против Continuous", en: "Simple vs Continuous", art: "target", text: "Simple — привычка и факт (I read every night). Continuous — процесс сейчас (I am reading right now). Глаголы состояния (know, like, want, have) обычно не ставятся в Continuous: I know, а не I am knowing.", vocab: [["I read every night", "я читаю каждую ночь"], ["I am reading now", "я сейчас читаю"], ["know / like / want", "знать / нравиться / хотеть"]], video: "", videoSearch: "present simple и present continuous разница" },
-                    { day: 12, title: "Модальные: can, must, should", en: "Modals: can, must, should", art: "bolt", text: "Can — способность и возможность (I can swim). Must — обязанность (You must stop). Should — совет (You should sleep). После модальных глагол идёт без частицы to и без -s: he can, she should.", vocab: [["can", "мочь, уметь"], ["must", "должен"], ["should", "следует"], ["I can swim", "я умею плавать"]], video: "", videoSearch: "модальные глаголы can must should" },
-                    { day: 13, title: "There is / There are", en: "There is / There are", art: "target", text: "There is + единственное (There is a park), there are + множественное (There are two parks). Вопрос: Is there...? Are there...? Отрицание: There isn't, There aren't. Используется, когда говорим о существовании чего-то.", vocab: [["there is", "есть (ед.)"], ["there are", "есть (мн.)"], ["Is there...?", "Есть ли...?"]], video: "", videoSearch: "there is there are в английском" },
-                    { day: 14, title: "Some / any / a lot of", en: "Quantities: some, any, a lot of", art: "book", text: "Some — в утверждениях (I have some water). Any — в вопросах и отрицаниях (Do you have any water? I don't have any). A lot of — «много», для исчисляемых и неисчисляемых (a lot of friends, a lot of time).", vocab: [["some", "немного, несколько"], ["any", "сколько-нибудь (в ? и −)"], ["a lot of", "много"]], video: "", videoSearch: "some any a lot of правило" },
-                    { day: 15, title: "Past Simple: was / were", en: "Past Simple: was / were", art: "clock", text: "Прошедшее время глагола to be: I/he/she/it was, you/we/they were. Отрицание: wasn't / weren't. Вопрос: Was he...? Were they...? Описывает состояние в прошлом: I was tired yesterday.", vocab: [["was / were", "был / были"], ["yesterday", "вчера"], ["I was tired", "я был уставшим"]], video: "e_GIEpDRRwA", videoSearch: "past simple was were", videoLabel: "Обзор прошедшего времени" },
-                    { day: 16, title: "Past Simple: глаголы на -ed", en: "Past Simple: regular verbs", art: "clock", text: "Правильные глаголы образуют прошедшее через -ed: work→worked, play→played. Произношение -ed разное: /t/ (worked), /d/ (played), /ɪd/ (wanted). Отрицание и вопрос — did: I didn't work, Did you work?", vocab: [["worked", "работал"], ["played", "играл"], ["wanted", "хотел"], ["didn't", "не (прош.)"]], video: "", videoSearch: "past simple правильные глаголы" },
-                    { day: 17, title: "Past Simple: неправильные глаголы", en: "Past Simple: irregular verbs", art: "book", text: "Неправильные глаголы нужно запоминать: go→went, have→had, see→saw, eat→ate, get→got. Их около 200 частоупотребимых. Учи их группами по схожей форме: sing–sang–sung, ring–rang–rung.", vocab: [["go → went", "идти → пошёл"], ["have → had", "иметь → имел"], ["see → saw", "видеть → видел"], ["get → got", "получать → получил"]], video: "", videoSearch: "неправильные глаголы английского" },
-                    { day: 18, title: "Будущее: will и going to", en: "Future: will & going to", art: "bolt", text: "Will — спонтанные решения и обещания (I will help you). To be going to — планы и намерения (I'm going to study). Отрицание: won't. Вопрос: Will you...? Are you going to...?", vocab: [["will", "буду (решение/обещание)"], ["going to", "собираюсь (план)"], ["won't", "не буду"]], video: "", videoSearch: "will и going to в английском" },
-                    { day: 19, title: "Предлоги времени: in, on, at", en: "Prepositions of time", art: "clock", text: "AT — точное время и точки (at 8:00, at night, at the weekend). ON — дни и даты (on Monday, on May 1st). IN — длинные периоды (in May, in 2026, in the morning). Исключения запоминай как готовые блоки.", vocab: [["at 8:00", "в 8:00"], ["on Monday", "в понедельник"], ["in May", "в мае"], ["at night", "ночью"]], video: "", videoSearch: "предлоги времени in on at" },
-                    { day: 20, title: "Предлоги места", en: "Prepositions of place", art: "target", text: "In — внутри (in the box). On — на поверхности (on the table). Under — под. Next to / near — рядом. Between — между. Behind — позади, in front of — впереди. Описывай картинки вслух, чтобы закрепить.", vocab: [["in / on / under", "в / на / под"], ["next to", "рядом с"], ["between", "между"], ["behind", "позади"]], video: "", videoSearch: "предлоги места в английском" },
-                    { day: 21, title: "Сравнения: -er / -est и more / most", en: "Comparatives & superlatives", art: "bolt", text: "Короткие прилагательные: big→bigger→the biggest. Длинные: more interesting, the most interesting. Особые формы: good→better→best, bad→worse→worst. Than — «чем»: I am taller than you.", vocab: [["bigger / biggest", "больше / самый большой"], ["better / best", "лучше / лучший"], ["than", "чем"]], video: "", videoSearch: "степени сравнения прилагательных" },
-                    { day: 22, title: "Топ глаголов действия", en: "Top action verbs", art: "book", text: "Ядро словаря — глаголы действия: go, come, take, give, make, do, get, see, know, think, want, need, feel, find, leave, bring. Выучи эти 16 — они покрывают огромную часть повседневной речи. Строй с каждым простое предложение.", vocab: [["take / give", "брать / давать"], ["make / do", "делать / делать"], ["think / know", "думать / знать"], ["find / leave", "находить / покидать"]], video: "", videoSearch: "глаголы английского для начинающих" },
-                    { day: 23, title: "Словарь: дом и семья", en: "Vocabulary: home & family", art: "heart", text: "Семья: mother, father, sister, brother, child, parents. Дом: room, kitchen, bed, door, window, table. Описывай свою семью и дом простыми предложениями: My mother is kind. There are two rooms.", vocab: [["mother / father", "мама / папа"], ["sister / brother", "сестра / брат"], ["room / kitchen", "комната / кухня"], ["table / door", "стол / дверь"]], video: "", videoSearch: "английские слова семья дом" },
-                    { day: 24, title: "Словарь: еда и магазины", en: "Vocabulary: food & shopping", art: "bolt", text: "Еда: bread, milk, egg, meat, fruit, water. Покупки: shop, price, buy, pay, how much. Диалог: — How much is this? — It's three dollars. Отрабатывай фразы покупок — они нужны в любой поездке.", vocab: [["bread / milk", "хлеб / молоко"], ["fruit / water", "фрукты / вода"], ["how much", "сколько стоит"], ["buy / pay", "покупать / платить"]], video: "", videoSearch: "английские слова еда покупки" },
-                    { day: 25, title: "Время, даты, числа", en: "Time, dates & numbers", art: "clock", text: "Числа: 1–100. Дни недели: Monday–Sunday. Месяцы: January–December. Время: It's half past two, It's a quarter to five. Даты: May the first / the first of May. Тренируйся называть сегодняшнюю дату и время вслух.", vocab: [["Monday", "понедельник"], ["January", "январь"], ["half past two", "полтретьего (14:30)"], ["the first of May", "первое мая"]], video: "", videoSearch: "время на английском часы" },
-                    { day: 26, title: "Погода и эмоции", en: "Weather & feelings", art: "sun", text: "Погода: It's sunny / rainy / cold / hot. Эмоции: happy, sad, tired, angry, excited, calm. Описывай состояние: I feel tired. It's cold outside. Это основа для любого живого разговора о себе.", vocab: [["sunny / rainy", "солнечно / дождливо"], ["cold / hot", "холодно / жарко"], ["happy / tired", "счастливый / уставший"], ["I feel...", "я чувствую..."]], video: "", videoSearch: "погода эмоции на английском" },
-                    { day: 27, title: "Фразы для живого общения", en: "Useful everyday phrases", art: "speech", text: "Универсальные фразы: Hello, How are you?, Nice to meet you, Excuse me, Thank you, Sorry, I don't understand, Could you repeat? Выучи их до автоматизма — они открывают любой диалог и выручают, когда не хватает слов.", vocab: [["How are you?", "Как дела?"], ["Nice to meet you", "Приятно познакомиться"], ["Excuse me", "Извините (обращение)"], ["Could you repeat?", "Не могли бы вы повторить?"]], video: "", videoSearch: "разговорные фразы английский для начинающих" },
-                    { day: 28, title: "Аудирование: метод тени", en: "Listening & shadowing", art: "speech", text: "Shadowing (тень) — слушаешь носителя и повторяешь за ним почти одновременно, копируя интонацию и ритм. Начни с коротких фраз и замедленной скорости. 10 минут в день заметно улучшают произношение и понимание на слух.", vocab: [["shadowing", "метод тени"], ["listen", "слушать"], ["repeat", "повторять"], ["rhythm", "ритм"]], video: "", videoSearch: "английский метод тени shadowing" },
-                    { day: 29, title: "Типичные ошибки новичка", en: "Common beginner mistakes", art: "target", text: "Топ ошибок: пропуск to be (He tall → He is tall), забытая -s (She work → She works), двойное отрицание, прямой перевод порядка слов. Разбирая свои ошибки системно, ты растёшь быстрее, чем заучивая правила.", vocab: [["He is tall", "Он высокий"], ["She works", "Она работает"], ["mistake", "ошибка"]], video: "", videoSearch: "типичные ошибки в английском" },
-                    { day: 30, title: "Итоги курса: повторение", en: "Course review", art: "check", text: "Ты прошёл 30 дней: алфавит, to be, Present Simple/Continuous, Past Simple, будущее, предлоги, модальные, сравнения и базовый словарь. Повтори слабые места по сетке дней и сдай финальный тест. Дальше — практика: читай, слушай и говори каждый день.", vocab: [["review", "повторение"], ["practice", "практика"], ["keep going", "продолжай"]], video: "", videoSearch: "английский повторение для начинающих" }
+                    { day: 1, title: "Алфавит и произношение", en: "The alphabet & sounds", art: "book", text: "В английском 26 букв, но звуков около 44. Буква и звук — не одно и то же: буква «A» звучит по-разному — /eɪ/ (name), /æ/ (cat), /ɑː/ (car). Начни с точного произношения алфавита: это фундамент всех слов. Проговори каждую букву вслух и запомни 5 гласных: A, E, I, O, U.", vocab: [["A / B / C", "эй / би / си"], ["vowel", "гласный звук"], ["consonant", "согласный звук"], ["letter", "буква"], ["sound", "звук"]], video: "9AwKXhOMTS8", videoSearch: "английский алфавит произношение", videoLabel: "Урок 1: алфавит и произношение", videos: [{ id: "66rrAhu8q6s", search: "английский алфавит песня", label: "Учим буквы и звуки" }, { id: "9AwKXhOMTS8", search: "английский алфавит для взрослых", label: "Алфавит для взрослых" }] },
+                    { day: 2, title: "Гласные и дифтонги", en: "Vowels & diphthongs", art: "speech", text: "Гласные бывают короткие и долгие: /ɪ/ (ship) против /iː/ (sheep). От длины звука меняется смысл слова. Дифтонг — скольжение от одного звука к другому: /aɪ/ (time), /eɪ/ (day), /əʊ/ (go). Тренируйся различать пары: ship–sheep, live–leave, sit–seat.", vocab: [["short / long", "короткий / долгий"], ["diphthong", "дифтонг"], ["ship / sheep", "корабль / овца"], ["live / leave", "жить / уходить"]], video: "GtsgoFsITxw", videoSearch: "английские гласные звуки", videoLabel: "Названия и звуки букв", videos: [{ id: "GtsgoFsITxw", search: "английские звуки произношение урок", label: "Звуки: урок" }, { id: "", search: "английские дифтонги", label: "Дифтонги" }] },
+                    { day: 3, title: "Местоимения и глагол to be", en: "Pronouns & 'to be'", art: "mind", text: "Местоимения: I, you, he, she, it, we, they. Глагол to be меняется по лицам: I am, you/we/they are, he/she/it is. Когда действия нет — ставится связка: «She is focused» (Она сфокусирована). Сокращения: I'm, you're, he's, she's, it's, we're, they're.", vocab: [["I am", "я есть"], ["he / she / it is", "он / она / оно есть"], ["we / they are", "мы / они есть"], ["contraction", "сокращение"]], video: "u8Y01xlieHk", videoSearch: "глагол to be объяснение", videoLabel: "Всё про глагол TO BE", videos: [{ id: "u8Y01xlieHk", search: "глагол to be английский урок", label: "To be: урок" }, { id: "", search: "am is are правило", label: "Am/is/are" }] },
+                    { day: 4, title: "Порядок слов: SVO", en: "Word order: Subject–Verb–Object", art: "book", text: "Английский — язык фиксированного порядка: Кто (Subject) → Действие (Verb) → Объект (Object): I learn English. Вопрос и отрицание строятся вокруг этого каркаса. Перестановка часто меняет смысл или звучит неграмотно. Это правило, к которому ты будешь возвращаться весь курс.", vocab: [["subject", "подлежащее"], ["verb", "глагол"], ["object", "дополнение"], ["I learn English", "я учу английский"]], video: "Kf_62weipeY", videoSearch: "порядок слов в английском предложении", videoLabel: "Как строить предложения", videos: [{ id: "Kf_62weipeY", search: "порядок слов английский предложение урок", label: "Порядок слов" }, { id: "", search: "вопросительные предложения английский", label: "Вопросы" }] },
+                    { day: 5, title: "Притяжательные и артикли", en: "Possessives & a/an/the", art: "book", text: "Притяжательные: my, your, his, her, its, our, their. Артикль a — перед согласным звуком (a book), an — перед гласным (an apple). The — когда предмет уже известен обоим (the book we bought). У множественного числа неопределённого артикля нет.", vocab: [["my / your", "мой / твой"], ["a book", "книга"], ["an apple", "яблоко"], ["the sun", "солнце (конкретное)"]], video: "QJnD2nFk7g4", videoSearch: "артикли в английском a an the", videoLabel: "Артикли A, AN, THE", videos: [{ id: "QJnD2nFk7g4", search: "артикли a an the английский урок", label: "Артикли: урок" }, { id: "", search: "притяжательные местоимения английский", label: "Притяжательные" }] },
+                    { day: 6, title: "Множественное число и указатели", en: "Plurals & this/that", art: "target", text: "Множественное: обычно +s (book→books), после шипящих +es (box→boxes), а y→ies (city→cities). Указатели: this (это, рядом) / that (то, далеко), these (эти) / those (те). Отрабатывай пары: this apple — these apples, that car — those cars.", vocab: [["book → books", "книга → книги"], ["box → boxes", "коробка → коробки"], ["this / that", "это / то"], ["these / those", "эти / те"]], video: "kDWQHNtqP6Y", videoSearch: "множественное число в английском", videoLabel: "Множественное число", videos: [{ id: "kDWQHNtqP6Y", search: "множественное число английский урок", label: "Множественное число" }, { id: "", search: "this that these those", label: "This/that/these/those" }] },
+                    { day: 7, title: "Present Simple: привычки", en: "Present Simple: habits", art: "clock", text: "Present Simple описывает регулярные действия, факты и расписания. I work, you work, но he/she/it + s: he works, she goes. Маркеры: usually, always, every day, on Mondays. Этим временем ты рассказываешь о привычках и рутине.", vocab: [["I work", "я работаю"], ["he works", "он работает"], ["always", "всегда"], ["every day", "каждый день"]], video: "WPxXwOKFniQ", videoSearch: "present simple для начинающих", videoLabel: "Все времена — обзор (для каркаса)", videos: [{ id: "WPxXwOKFniQ", search: "present simple урок для начинающих", label: "Present Simple" }, { id: "", search: "present simple do does", label: "Do/does" }] },
+                    { day: 8, title: "Present Simple: отрицание", en: "Negatives: don't / doesn't", art: "mind", text: "Отрицание строится со вспомогательным глаголом: I don't work, she doesn't work. После doesn't основной глагол идёт без -s (she doesn't work, а не works). Сокращения: do not = don't, does not = doesn't.", vocab: [["don't", "не (я/ты/мы/они)"], ["doesn't", "не (он/она/оно)"], ["She doesn't work", "Она не работает"]], video: "Cf4USN6VbFI", videoSearch: "present simple отрицание", videoLabel: "Отрицание в Present Simple", videos: [{ id: "Cf4USN6VbFI", search: "present simple отрицание don't doesn't", label: "Отрицание" }, { id: "", search: "английский отрицание предложения", label: "Отрицания" }] },
+                    { day: 9, title: "Present Simple: вопросы", en: "Questions: do / does", art: "speech", text: "Вопрос: do/does + подлежащее + глагол: Do you work? Does he work? Ответ: Yes, I do / No, he doesn't. Вопросительные слова ставятся в начало: Where do you work? What does she do?", vocab: [["Do you work?", "Ты работаешь?"], ["Does he work?", "Он работает?"], ["Where", "где"], ["What", "что"]], video: "VgbxjWBqE0g", videoSearch: "present simple вопросы", videoLabel: "Вопросы в Present Simple", videos: [{ id: "VgbxjWBqE0g", search: "present simple вопросы do does", label: "Вопросы в Simple" }, { id: "", search: "английский вопросы урок", label: "Вопросы: урок" }] },
+                    { day: 10, title: "Present Continuous", en: "Present Continuous: I am doing", art: "clock", text: "Present Continuous = am/is/are + глагол-ing: I am reading. Описывает действие прямо сейчас или временную ситуацию. Правописание: run→running, make→making. Маркеры: now, right now, at the moment.", vocab: [["I am reading", "я сейчас читаю"], ["now", "сейчас"], ["at the moment", "в данный момент"]], video: "wB9Wwizcgvc", videoSearch: "present continuous для начинающих", videoLabel: "Present Continuous", videos: [{ id: "wB9Wwizcgvc", search: "present continuous урок", label: "Present Continuous" }, { id: "", search: "present continuous ing правило", label: "Глагол + ing" }] },
+                    { day: 11, title: "Simple против Continuous", en: "Simple vs Continuous", art: "target", text: "Simple — привычка и факт (I read every night). Continuous — процесс сейчас (I am reading right now). Глаголы состояния (know, like, want, have) обычно не ставятся в Continuous: I know, а не I am knowing.", vocab: [["I read every night", "я читаю каждую ночь"], ["I am reading now", "я сейчас читаю"], ["know / like / want", "знать / нравиться / хотеть"]], video: "3_uJGuyWRYU", videoSearch: "present simple и present continuous разница", videoLabel: "Simple vs Continuous", videos: [{ id: "3_uJGuyWRYU", search: "present simple vs present continuous", label: "Simple vs Continuous" }, { id: "", search: "разница времен английский", label: "Разница времён" }] },
+                    { day: 12, title: "Модальные: can, must, should", en: "Modals: can, must, should", art: "bolt", text: "Can — способность и возможность (I can swim). Must — обязанность (You must stop). Should — совет (You should sleep). После модальных глагол идёт без частицы to и без -s: he can, she should.", vocab: [["can", "мочь, уметь"], ["must", "должен"], ["should", "следует"], ["I can swim", "я умею плавать"]], video: "H61iJj1sqgY", videoSearch: "модальные глаголы can must should", videoLabel: "Модальные can, should, must", videos: [{ id: "H61iJj1sqgY", search: "модальные глаголы английский урок", label: "Модальные" }, { id: "", search: "can must should правило", label: "Can/must/should" }] },
+                    { day: 13, title: "There is / There are", en: "There is / There are", art: "target", text: "There is + единственное (There is a park), there are + множественное (There are two parks). Вопрос: Is there...? Are there...? Отрицание: There isn't, There aren't. Используется, когда говорим о существовании чего-то.", vocab: [["there is", "есть (ед.)"], ["there are", "есть (мн.)"], ["Is there...?", "Есть ли...?"]], video: "-hhoeUiny-E", videoSearch: "there is there are в английском", videoLabel: "There is / There are", videos: [{ id: "-hhoeUiny-E", search: "there is there are урок", label: "There is/are" }, { id: "", search: "оборот there is there are", label: "Оборот there" }] },
+                    { day: 14, title: "Some / any / a lot of", en: "Quantities: some, any, a lot of", art: "book", text: "Some — в утверждениях (I have some water). Any — в вопросах и отрицаниях (Do you have any water? I don't have any). A lot of — «много», для исчисляемых и неисчисляемых (a lot of friends, a lot of time).", vocab: [["some", "немного, несколько"], ["any", "сколько-нибудь (в ? и −)"], ["a lot of", "много"]], video: "B3R0g-NtjE4", videoSearch: "some any a lot of правило", videoLabel: "Some, any, much, many", videos: [{ id: "B3R0g-NtjE4", search: "some any английский правило", label: "Some/any" }, { id: "", search: "much many a lot of", label: "Much/many/a lot" }] },
+                    { day: 15, title: "Past Simple: was / were", en: "Past Simple: was / were", art: "clock", text: "Прошедшее время глагола to be: I/he/she/it was, you/we/they were. Отрицание: wasn't / weren't. Вопрос: Was he...? Were they...? Описывает состояние в прошлом: I was tired yesterday.", vocab: [["was / were", "был / были"], ["yesterday", "вчера"], ["I was tired", "я был уставшим"]], video: "y8TmCod98y0", videoSearch: "past simple was were", videoLabel: "Обзор прошедшего времени", videos: [{ id: "y8TmCod98y0", search: "past simple was were урок", label: "Was/were" }, { id: "", search: "глагол to be в прошлом", label: "To be в прошлом" }] },
+                    { day: 16, title: "Past Simple: глаголы на -ed", en: "Past Simple: regular verbs", art: "clock", text: "Правильные глаголы образуют прошедшее через -ed: work→worked, play→played. Произношение -ed разное: /t/ (worked), /d/ (played), /ɪd/ (wanted). Отрицание и вопрос — did: I didn't work, Did you work?", vocab: [["worked", "работал"], ["played", "играл"], ["wanted", "хотел"], ["didn't", "не (прош.)"]], video: "QWfpyCu4UVg", videoSearch: "past simple правильные глаголы", videoLabel: "Past Simple: правильные глаголы", videos: [{ id: "QWfpyCu4UVg", search: "past simple правильные глаголы урок", label: "Past Simple" }, { id: "", search: "произношение ed английский", label: "Окончание -ed" }] },
+                    { day: 17, title: "Past Simple: неправильные глаголы", en: "Past Simple: irregular verbs", art: "book", text: "Неправильные глаголы нужно запоминать: go→went, have→had, see→saw, eat→ate, get→got. Их около 200 частоупотребимых. Учи их группами по схожей форме: sing–sang–sung, ring–rang–rung.", vocab: [["go → went", "идти → пошёл"], ["have → had", "иметь → имел"], ["see → saw", "видеть → видел"], ["get → got", "получать → получил"]], video: "0FPgQdsWNTg", videoSearch: "неправильные глаголы английского", videoLabel: "Как выучить неправильные глаголы", videos: [{ id: "0FPgQdsWNTg", search: "неправильные глаголы английского таблица", label: "Неправильные" }, { id: "", search: "100 неправильных глаголов", label: "Топ-100 глаголов" }] },
+                    { day: 18, title: "Будущее: will и going to", en: "Future: will & going to", art: "bolt", text: "Will — спонтанные решения и обещания (I will help you). To be going to — планы и намерения (I'm going to study). Отрицание: won't. Вопрос: Will you...? Are you going to...?", vocab: [["will", "буду (решение/обещание)"], ["going to", "собираюсь (план)"], ["won't", "не буду"]], video: "MrbUPmpESVY", videoSearch: "will и going to в английском", videoLabel: "Will vs be going to", videos: [{ id: "MrbUPmpESVY", search: "will going to английский урок", label: "Will/going to" }, { id: "", search: "будущее время английский", label: "Будущее время" }] },
+                    { day: 19, title: "Предлоги времени: in, on, at", en: "Prepositions of time", art: "clock", text: "AT — точное время и точки (at 8:00, at night, at the weekend). ON — дни и даты (on Monday, on May 1st). IN — длинные периоды (in May, in 2026, in the morning). Исключения запоминай как готовые блоки.", vocab: [["at 8:00", "в 8:00"], ["on Monday", "в понедельник"], ["in May", "в мае"], ["at night", "ночью"]], video: "49RlRcRbfwY", videoSearch: "предлоги времени in on at", videoLabel: "Предлоги AT ON IN", videos: [{ id: "49RlRcRbfwY", search: "предлоги времени in on at английский", label: "Предлоги времени" }, { id: "", search: "предлоги английский правило", label: "Предлоги" }] },
+                    { day: 20, title: "Предлоги места", en: "Prepositions of place", art: "target", text: "In — внутри (in the box). On — на поверхности (on the table). Under — под. Next to / near — рядом. Between — между. Behind — позади, in front of — впереди. Описывай картинки вслух, чтобы закрепить.", vocab: [["in / on / under", "в / на / под"], ["next to", "рядом с"], ["between", "между"], ["behind", "позади"]], video: "wnzJ7sFhqr0", videoSearch: "предлоги места в английском", videoLabel: "Все про предлоги места", videos: [{ id: "wnzJ7sFhqr0", search: "предлоги места английский урок", label: "Предлоги места" }, { id: "", search: "in on under английский", label: "In/on/under" }] },
+                    { day: 21, title: "Сравнения: -er / -est и more / most", en: "Comparatives & superlatives", art: "bolt", text: "Короткие прилагательные: big→bigger→the biggest. Длинные: more interesting, the most interesting. Особые формы: good→better→best, bad→worse→worst. Than — «чем»: I am taller than you.", vocab: [["bigger / biggest", "больше / самый большой"], ["better / best", "лучше / лучший"], ["than", "чем"]], video: "0bvIlHDD2U8", videoSearch: "степени сравнения прилагательных", videoLabel: "Степени сравнения", videos: [{ id: "0bvIlHDD2U8", search: "степени сравнения английский урок", label: "Степени сравнения" }, { id: "", search: "comparatives superlatives английский", label: "Comparatives" }] },
+                    { day: 22, title: "Топ глаголов действия", en: "Top action verbs", art: "book", text: "Ядро словаря — глаголы действия: go, come, take, give, make, do, get, see, know, think, want, need, feel, find, leave, bring. Выучи эти 16 — они покрывают огромную часть повседневной речи. Строй с каждым простое предложение.", vocab: [["take / give", "брать / давать"], ["make / do", "делать / делать"], ["think / know", "думать / знать"], ["find / leave", "находить / покидать"]], video: "KiENskc9ZIE", videoSearch: "глаголы английского для начинающих", videoLabel: "ТОП-20 глаголов", videos: [{ id: "KiENskc9ZIE", search: "глаголы английского языка урок", label: "Глаголы" }, { id: "", search: "фразовые глаголы для начинающих", label: "Фразовые" }] },
+                    { day: 23, title: "Словарь: дом и семья", en: "Vocabulary: home & family", art: "heart", text: "Семья: mother, father, sister, brother, child, parents. Дом: room, kitchen, bed, door, window, table. Описывай свою семью и дом простыми предложениями: My mother is kind. There are two rooms.", vocab: [["mother / father", "мама / папа"], ["sister / brother", "сестра / брат"], ["room / kitchen", "комната / кухня"], ["table / door", "стол / дверь"]], video: "MIwp8pmwl-Y", videoSearch: "английские слова семья дом", videoLabel: "Family — семья", videos: [{ id: "MIwp8pmwl-Y", search: "семья на английском слова", label: "Семья" }, { id: "", search: "дом на английском слова", label: "Дом" }] },
+                    { day: 24, title: "Словарь: еда и магазины", en: "Vocabulary: food & shopping", art: "bolt", text: "Еда: bread, milk, egg, meat, fruit, water. Покупки: shop, price, buy, pay, how much. Диалог: — How much is this? — It's three dollars. Отрабатывай фразы покупок — они нужны в любой поездке.", vocab: [["bread / milk", "хлеб / молоко"], ["fruit / water", "фрукты / вода"], ["how much", "сколько стоит"], ["buy / pay", "покупать / платить"]], video: "QrsOqHPnCZI", videoSearch: "английские слова еда покупки", videoLabel: "Еда и покупки", videos: [{ id: "QrsOqHPnCZI", search: "еда на английском слова", label: "Еда" }, { id: "", search: "покупки на английском диалог", label: "Покупки" }] },
+                    { day: 25, title: "Время, даты, числа", en: "Time, dates & numbers", art: "clock", text: "Числа: 1–100. Дни недели: Monday–Sunday. Месяцы: January–December. Время: It's half past two, It's a quarter to five. Даты: May the first / the first of May. Тренируйся называть сегодняшнюю дату и время вслух.", vocab: [["Monday", "понедельник"], ["January", "январь"], ["half past two", "полтретьего (14:30)"], ["the first of May", "первое мая"]], video: "uhBIfizgvjM", videoSearch: "время на английском часы", videoLabel: "Как спросить время", videos: [{ id: "uhBIfizgvjM", search: "время на английском урок", label: "Время" }, { id: "", search: "дни недели и месяцы английский", label: "Дни и месяцы" }] },
+                    { day: 26, title: "Погода и эмоции", en: "Weather & feelings", art: "sun", text: "Погода: It's sunny / rainy / cold / hot. Эмоции: happy, sad, tired, angry, excited, calm. Описывай состояние: I feel tired. It's cold outside. Это основа для любого живого разговора о себе.", vocab: [["sunny / rainy", "солнечно / дождливо"], ["cold / hot", "холодно / жарко"], ["happy / tired", "счастливый / уставший"], ["I feel...", "я чувствую..."]], video: "RIdoO4CBZLE", videoSearch: "погода эмоции на английском", videoLabel: "Weather — погода", videos: [{ id: "RIdoO4CBZLE", search: "погода на английском", label: "Погода" }, { id: "", search: "эмоции на английском", label: "Эмоции" }] },
+                    { day: 27, title: "Фразы для живого общения", en: "Useful everyday phrases", art: "speech", text: "Универсальные фразы: Hello, How are you?, Nice to meet you, Excuse me, Thank you, Sorry, I don't understand, Could you repeat? Выучи их до автоматизма — они открывают любой диалог и выручают, когда не хватает слов.", vocab: [["How are you?", "Как дела?"], ["Nice to meet you", "Приятно познакомиться"], ["Excuse me", "Извините (обращение)"], ["Could you repeat?", "Не могли бы вы повторить?"]], video: "hLD3uaxOjn8", videoSearch: "разговорные фразы английский для начинающих", videoLabel: "Разговорные фразы", videos: [{ id: "hLD3uaxOjn8", search: "разговорные фразы английский", label: "Фразы" }, { id: "", search: "английский для начинающих фразы", label: "Для общения" }] },
+                    { day: 28, title: "Аудирование: метод тени", en: "Listening & shadowing", art: "speech", text: "Shadowing (тень) — слушаешь носителя и повторяешь за ним почти одновременно, копируя интонацию и ритм. Начни с коротких фраз и замедленной скорости. 10 минут в день заметно улучшают произношение и понимание на слух.", vocab: [["shadowing", "метод тени"], ["listen", "слушать"], ["repeat", "повторять"], ["rhythm", "ритм"]], video: "pGjuJfH0MI8", videoSearch: "английский метод тени shadowing", videoLabel: "Теневое чтение", videos: [{ id: "pGjuJfH0MI8", search: "метод тени английский", label: "Shadowing" }, { id: "", search: "английский на слух для начинающих", label: "На слух" }] },
+                    { day: 29, title: "Типичные ошибки новичка", en: "Common beginner mistakes", art: "target", text: "Топ ошибок: пропуск to be (He tall → He is tall), забытая -s (She work → She works), двойное отрицание, прямой перевод порядка слов. Разбирая свои ошибки системно, ты растёшь быстрее, чем заучивая правила.", vocab: [["He is tall", "Он высокий"], ["She works", "Она работает"], ["mistake", "ошибка"]], video: "DaJNfOYsJ4M", videoSearch: "типичные ошибки в английском", videoLabel: "30 типичных ошибок", videos: [{ id: "DaJNfOYsJ4M", search: "ошибки в английском языке", label: "Ошибки" }, { id: "", search: "английский типичные ошибки новичков", label: "Ошибки новичка" }] },
+                    { day: 30, title: "Итоги курса: повторение", en: "Course review", art: "check", text: "Ты прошёл 30 дней: алфавит, to be, Present Simple/Continuous, Past Simple, будущее, предлоги, модальные, сравнения и базовый словарь. Повтори слабые места по сетке дней и сдай финальный тест. Дальше — практика: читай, слушай и говори каждый день.", vocab: [["review", "повторение"], ["practice", "практика"], ["keep going", "продолжай"]], video: "jhAYfpFu1Wk", videoSearch: "английский повторение для начинающих", videoLabel: "Вся грамматика за 20 минут" , videos: [{ id: "jhAYfpFu1Wk", search: "английский повторение для начинающих", label: "Повторение" }, { id: "", search: "английский уровень a2 тест", label: "A2: проверка" }] }
                 ],
                 quiz: [
                     { q: "He ___ a doctor.", opts: ["is", "am", "are"], ans: 0 },
@@ -994,21 +1075,33 @@
                 id: "c_meditation",
                 title: "Медитация и управление стрессом",
                 pillar: "inner_state",
-                xp: 280,
-                duration: "8 МОДУЛЕЙ",
-                skillName: "Нейро-дыхание и медитация (8 модулей)",
+                xp: 460,
+                duration: "20 МОДУЛЕЙ",
+                skillName: "Нейро-дыхание и медитация (20 модулей)",
                 image: courseArt("breath", "МЕДИТАЦИЯ", "ДЫХАНИЕ И БАЛАНС"),
-                desc: "8 подробных модулей: физиология стресса, дыхание 4-4-4-4 и 4-7-8, метод Вим Хофа, сканирование тела и привычка практики.",
+                desc: "20 модулей: физиология стресса, дыхательные техники, сканирование тела, осознанность, КПТ при тревоге, выгорание и устойчивая привычка практики.",
                 hasBreathingWidget: true,
                 lessons: [
-                    { sub: "МОДУЛЬ 01", title: "Суть медитации: фокус, а не пустота", img: lessonArt("mind", "СУТЬ МЕДИТАЦИИ", "ФОКУС, А НЕ ПУСТОТА"), text: "Медитация — это не «ни о чём не думать», а тренировка внимания: ты замечаешь, куда ушёл ум, и мягко возвращаешь его к опоре (дыханию, звуку, телу). Мозг тренируется так же, как мышца. Новичку достаточно 2–5 минут в день — регулярность важнее длительности.", tips: ["Опора — это якорь: дыхание, звук, ощущение в теле", "Отвлёкся — это не ошибка, а само упражнение", "Начни с 2 минут, прибавляй по 30 секунд в неделю"], video: "F8gGLnwjKa8", videoSearch: "медитация для начинающих", videoLabel: "Курс медитации, урок 3 (на русском)" },
-                    { sub: "МОДУЛЬ 02", title: "Стресс: симпатика против парасимпатики", img: lessonArt("heart", "СТРЕСС", "СИМПАТИКА / ПАРАСИМПАТИКА"), text: "Симпатическая нервная система — «газ»: реакция «бей или беги», учащает пульс и дыхание. Парасимпатическая — «тормоз»: восстановление и спокойствие. Ключ к управлению стрессом — дыхание, потому что это единственный вегетативный процесс, которым можно управлять сознательно.", tips: ["Длинный выдох активирует парасимпатику", "Вдох — лёгкая стимуляция, выдох — расслабление", "Медленное дыхание снижает пульс в течение минуты"] },
-                    { sub: "МОДУЛЬ 03", title: "Квадратное дыхание 4-4-4-4", img: lessonArt("breath", "4-4-4-4", "КВАДРАТНОЕ ДЫХАНИЕ"), text: "Формула: вдох 4 сек → задержка 4 сек → выдох 4 сек → пауза 4 сек. Ровный цикл успокаивает нервную систему, снижает тревогу и помогает вернуть фокус. Используется спецназом и пилотами для сохранения хладнокровия.", tips: ["Считай мысленно: 1-2-3-4 на каждой фазе", "Дыши через нос, выдох можно через рот", "Делай 4–5 циклов перед стрессовой ситуацией"], video: "", videoSearch: "квадратное дыхание 4-4-4-4", videoLabel: "Бокс-дыхание за 1 минуту" },
-                    { sub: "МОДУЛЬ 04", title: "Дыхание 4-7-8 для сна", img: lessonArt("moon", "4-7-8", "ДЫХАНИЕ ДЛЯ СНА"), text: "Формула: вдох 4 сек → задержка 7 сек → выдох 8 сек. Длинный выдох и задержка замедляют сердцебиение и готовят тело ко сну. Метод придумал доктор Эндрю Вейл; делай перед сном 4–8 циклов, лёжа в постели.", tips: ["Вдох носом, выдох со звуком через рот", "Не форсируй: если тяжело — сокращай фазы", "Идеален за 10–15 минут до сна"], video: "", videoSearch: "дыхание 4-7-8", videoLabel: "4-7-8 дыхание за 30 секунд" },
-                    { sub: "МОДУЛЬ 05", title: "Метод Вим Хофа: энергия", img: lessonArt("bolt", "ВИМ ХОФ", "ЭНЕРГИЯ И КОНТРОЛЬ"), text: "Техника Вим Хофа — серии глубоких вдохов и выдохов с задержками. Она бодрит, повышает энергию и концентрацию, а в сочетании с холодом тренирует иммунитет. ВАЖНО: делать только сидя или лёжа, никогда в воде и за рулём; при головокружении — остановиться.", tips: ["Практикуй сидя/лёжа, не стоя и не в воде", "30–40 циклов, затем задержка на комфорте", "Не гонись за рекордами по задержке дыхания"], video: "", videoSearch: "дыхание вим хофа", videoLabel: "Гид по дыханию Вим Хофа" },
-                    { sub: "МОДУЛЬ 06", title: "Сканирование тела и заземление", img: lessonArt("body", "СКАНИРОВАНИЕ ТЕЛА", "ЗАЗЕМЛЕНИЕ"), text: "Body scan — медленно проводишь внимание от макушки до стоп, отмечая напряжение и отпуская его. Заземление (grounding) возвращает в «здесь и сейчас» через ощущения: стопы на полу, вес тела, прикосновение. Помогает при тревоге и перед сном.", tips: ["Внимание — мягкое замечание, без оценки", "Начинай со стоп, иди вверх к голове", "3–5 минут достаточно для эффекта"], video: "", videoSearch: "сканирование тела медитация", videoLabel: "Медитация заземления (8 минут)" },
-                    { sub: "МОДУЛЬ 07", title: "Ловушки: не борьба, а возврат", img: lessonArt("target", "ЛОВУШКИ", "ВОЗВРАТ, А НЕ БОРЬБА"), text: "Частые ловушки: думать «у меня не получается», потому что мысли не исчезают; ждать особого состояния; ругать себя за отвлечения. Правильный настрой — любопытство и доброта к себе. Возврат внимания к дыханию и есть тренировка, а не провал.", tips: ["Мысли не враг — это нормальный шум ума", "Не оценивай практику как «хорошую/плохую»", "Регулярность бьёт длительность"] },
-                    { sub: "МОДУЛЬ 08", title: "Привычка: минимум 5 минут в день", img: lessonArt("clock", "ПРИВЫЧКА", "5 МИНУТ В ДЕНЬ"), text: "Привяжи практику к существующей привычке: после чистки зубов утром или перед сном. Используй триггер: «После X — я дышу 2 минуты». Отслеживай цепочку дней. Малый шаг, повторённый ежедневно, сильнее редкого марафона.", tips: ["Триггер + маленький ритуал = устойчивая привычка", "2 минуты ежедневно лучше 30 раз в неделю", "Не прерывай цепочку два дня подряд"] }
+                    { sub: "МОДУЛЬ 01", title: "Суть медитации: фокус, а не пустота", img: lessonArt("mind", "СУТЬ МЕДИТАЦИИ", "ФОКУС, А НЕ ПУСТОТА"), text: "Медитация — это не «ни о чём не думать», а тренировка внимания: ты замечаешь, куда ушёл ум, и мягко возвращаешь его к опоре (дыханию, звуку, телу). Мозг тренируется так же, как мышца. Новичку достаточно 2–5 минут в день — регулярность важнее длительности.", tips: ["Опора — это якорь: дыхание, звук, ощущение в теле", "Отвлёкся — это не ошибка, а само упражнение", "Начни с 2 минут, прибавляй по 30 секунд в неделю"], video: "F8gGLnwjKa8", videoSearch: "медитация для начинающих", videoLabel: "Курс медитации, урок 3 (на русском)", videos: [{ id: "nxe28UxAOds", search: "медитация урок 1", label: "Как медитировать?" }, { id: "nxe28UxAOds", search: "как медитировать начинающим", label: "Как начать медитировать" }] },
+                    { sub: "МОДУЛЬ 02", title: "Стресс: симпатика против парасимпатики", img: lessonArt("heart", "СТРЕСС", "СИМПАТИКА / ПАРАСИМПАТИКА"), text: "Симпатическая нервная система — «газ»: реакция «бей или беги», учащает пульс и дыхание. Парасимпатическая — «тормоз»: восстановление и спокойствие. Ключ к управлению стрессом — дыхание, потому что это единственный вегетативный процесс, которым можно управлять сознательно.", tips: ["Длинный выдох активирует парасимпатику", "Вдох — лёгкая стимуляция, выдох — расслабление", "Медленное дыхание снижает пульс в течение минуты"], video: "", videoSearch: "вегетативная нервная система стресс", videos: [{ id: "", search: "симпатическая парасимпатическая система", label: "Нервная система" }, { id: "", search: "стресс физиология", label: "Физиология" }] },
+                    { sub: "МОДУЛЬ 03", title: "Квадратное дыхание 4-4-4-4", img: lessonArt("breath", "4-4-4-4", "КВАДРАТНОЕ ДЫХАНИЕ"), text: "Формула: вдох 4 сек → задержка 4 сек → выдох 4 сек → пауза 4 сек. Ровный цикл успокаивает нервную систему, снижает тревогу и помогает вернуть фокус. Используется спецназом и пилотами для сохранения хладнокровия.", tips: ["Считай мысленно: 1-2-3-4 на каждой фазе", "Дыши через нос, выдох можно через рот", "Делай 4–5 циклов перед стрессовой ситуацией"], video: "", videoSearch: "квадратное дыхание 4-4-4-4", videoLabel: "Бокс-дыхание: практика", videos: [{ id: "", search: "квадратное дыхание практика", label: "Практика" }, { id: "", search: "box breathing русский", label: "Бокс-дыхание" }] },
+                    { sub: "МОДУЛЬ 04", title: "Дыхание 4-7-8 для сна", img: lessonArt("moon", "4-7-8", "ДЫХАНИЕ ДЛЯ СНА"), text: "Формула: вдох 4 сек → задержка 7 сек → выдох 8 сек. Длинный выдох и задержка замедляют сердцебиение и готовят тело ко сну. Метод придумал доктор Эндрю Вейл; делай перед сном 4–8 циклов, лёжа в постели.", tips: ["Вдох носом, выдох со звуком через рот", "Не форсируй: если тяжело — сокращай фазы", "Идеален за 10–15 минут до сна"], video: "423POFgN7G8", videoSearch: "дыхание 4-7-8", videoLabel: "Метод 4-7-8: как заснуть", videos: [{ id: "423POFgN7G8", search: "дыхание 4-7-8 практика", label: "Практика 4-7-8" }, { id: "423POFgN7G8", search: "дыхание для сна", label: "4-7-8 для сна" }] },
+                    { sub: "МОДУЛЬ 05", title: "Метод Вим Хофа: энергия", img: lessonArt("bolt", "ВИМ ХОФ", "ЭНЕРГИЯ И КОНТРОЛЬ"), text: "Техника Вим Хофа — серии глубоких вдохов и выдохов с задержками. Она бодрит, повышает энергию и концентрацию, а в сочетании с холодом тренирует иммунитет. ВАЖНО: делать только сидя или лёжа, никогда в воде и за рулём; при головокружении — остановиться.", tips: ["Практикуй сидя/лёжа, не стоя и не в воде", "30–40 циклов, затем задержка на комфорте", "Не гонись за рекордами по задержке дыхания"], video: "JvcbOnzZkyc", videoSearch: "дыхание вим хофа", videoLabel: "Метод Вима Хофа", videos: [{ id: "JvcbOnzZkyc", search: "вим хоф дыхание для начинающих", label: "Метод Вима Хофа" }, { id: "JvcbOnzZkyc", search: "дыхательные практики энергия", label: "Дыхание и энергия" }] },
+                    { sub: "МОДУЛЬ 06", title: "Сканирование тела и заземление", img: lessonArt("body", "СКАНИРОВАНИЕ ТЕЛА", "ЗАЗЕМЛЕНИЕ"), text: "Body scan — медленно проводишь внимание от макушки до стоп, отмечая напряжение и отпуская его. Заземление (grounding) возвращает в «здесь и сейчас» через ощущения: стопы на полу, вес тела, прикосновение. Помогает при тревоге и перед сном.", tips: ["Внимание — мягкое замечание, без оценки", "Начинай со стоп, иди вверх к голове", "3–5 минут достаточно для эффекта"], video: "z80Sy6znIDs", videoSearch: "сканирование тела медитация", videoLabel: "Сканирование тела: практика", videos: [{ id: "z80Sy6znIDs", search: "сканирование тела практика", label: "Сканирование тела" }, { id: "z80Sy6znIDs", search: "заземление техника", label: "Заземление" }] },
+                    { sub: "МОДУЛЬ 07", title: "Ловушки: не борьба, а возврат", img: lessonArt("target", "ЛОВУШКИ", "ВОЗВРАТ, А НЕ БОРЬБА"), text: "Частые ловушки: думать «у меня не получается», потому что мысли не исчезают; ждать особого состояния; ругать себя за отвлечения. Правильный настрой — любопытство и доброта к себе. Возврат внимания к дыханию и есть тренировка, а не провал.", tips: ["Мысли не враг — это нормальный шум ума", "Не оценивай практику как «хорошую/плохую»", "Регулярность бьёт длительность"], video: "", videoSearch: "осознанность внимание тренировка", videos: [{ id: "", search: "осознанность тренировка внимания", label: "Внимание" }, { id: "nxe28UxAOds", search: "медитация ошибки начинающих", label: "Как медитировать" }] },
+                    { sub: "МОДУЛЬ 08", title: "Привычка: минимум 5 минут в день", img: lessonArt("clock", "ПРИВЫЧКА", "5 МИНУТ В ДЕНЬ"), text: "Привяжи практику к существующей привычке: после чистки зубов утром или перед сном. Используй триггер: «После X — я дышу 2 минуты». Отслеживай цепочку дней. Малый шаг, повторённый ежедневно, сильнее редкого марафона.", tips: ["Триггер + маленький ритуал = устойчивая привычка", "2 минуты ежедневно лучше 30 раз в неделю", "Не прерывай цепочку два дня подряд"], video: "", videoSearch: "как формировать привычки", videos: [{ id: "nxe28UxAOds", search: "как начать медитировать каждый день", label: "Как медитировать" }, { id: "LhF3rK-xYJ4", search: "привычки медитура", label: "Как формировать привычки" }] },
+                    { sub: "МОДУЛЬ 09", title: "Кортизол: гормон стресса", img: lessonArt("heart", "КОРТИЗОЛ", "ГОРМОН СТРЕССА"), text: "Кортизол — не «плохой гормон»: утром он даёт энергию и мобилизует организм. Проблема начинается при хронически высоком уровне — плохой сон, набор веса, тревожность. Снижают кортизол сон, движение, регулярное питание и дыхательные практики, а не «сила воли».", tips: ["Кортизол полезен в краткосрочной перспективе", "Хронический стресс = постоянно высокий уровень", "Сон и прогулки снижают кортизол лучше любых добавок"], videos: [{ id: "Nu4Gyg6dUnk", search: "кортизол что это", label: "Кортизол: объяснение" }, { id: "", search: "как снизить стресс", label: "Антистресс" }] },
+                    { sub: "МОДУЛЬ 10", title: "Осознанность в повседневности", img: lessonArt("mind", "ОСОЗНАННОСТЬ", "MINDFULNESS В ЖИЗНИ"), text: "Осознанность (mindfulness) — это не только сидящая медитация: можно осознанно есть, ходить, мыть посуду. Смысл — всё внимание в текущем действии, без оценки и без «автопилота». Именно автопилот крадёт ощущение жизни и усиливает тревогу.", tips: ["Выбери одно рутинное дело в день для осознанности", "Замечай: 5 чувств — что ты видишь, слышишь, чувствуешь", "Одна минута полного внимания лучше часа рассеянного"], videos: [{ id: "n4My0aVWvaw", search: "осознанность в повседневной жизни", label: "Майндфулнесс: практика" }, { id: "n4My0aVWvaw", search: "майндфулнес упражнения", label: "Майндфулнесс: практика" }] },
+                    { sub: "МОДУЛЬ 11", title: "Тревога: как работает и что делать", img: lessonArt("target", "ТРЕВОГА", "ПОНИМАНИЕ И ДЕЙСТВИЕ"), text: "Тревога — реакция на предполагаемую угрозу в будущем. Она питается избеганием: чем больше мы избегаем, тем сильнее она становится. Работает обратное — постепенное столкновение с пугающим, дыхание и проверка мыслей на реальность. Тревога неприятна, но не опасна.", tips: ["Избегание усиливает тревогу, а не ослабляет", "Разделяй: что реально, а что додумано", "Дыхание удлиняет выдох — тревога снижается"], videos: [{ id: "NoJvYkItXF4", search: "тревога как справиться", label: "КПТ при тревоге" }, { id: "NoJvYkItXF4", search: "тревожность психология", label: "Тревога и КПТ" }] },
+                    { sub: "МОДУЛЬ 12", title: "КПТ: мысли → чувства → поведение", img: lessonArt("mind", "МОДЕЛЬ КПТ", "МЫСЛЬ — ЧУВСТВО — ДЕЙСТВИЕ"), text: "Когнитивно-поведенческая терапия (КПТ) основана на цепочке: мысль → чувство → поведение. Меняя нереалистичную мысль, ты меняешь эмоцию и действие. Схема для дневника: ситуация → автоматическая мысль → чувство → действие → более реалистичная мысль.", tips: ["Записывай автоматические мысли в момент тревоги", "Ищи доказательства «за» и «против» мысли", "Цель — реалистичная мысль, а не только позитивная"], videos: [{ id: "NoJvYkItXF4", search: "кпт техники", label: "Методики КПТ при тревоге" }, { id: "", search: "когнитивная терапия мысли", label: "Мысли" }] },
+                    { sub: "МОДУЛЬ 13", title: "Парадоксальная интенция", img: lessonArt("bolt", "ПАРАДОКС", "ОТПУСТИТЬ КОНТРОЛЬ"), text: "Метод Виктора Франкла: вместо борьбы с симптомом — намеренно его усилить или пожелать. При бессоннице советуют не пытаться уснуть, а лежать с открытыми глазами и стараться не заснуть. Снимается напряжение борьбы, и симптом ослабевает. Работает при тревоге и навязчивых состояниях.", tips: ["Борьба с симптомом часто его усиливает", "Формулируй намерение с юмором", "Метод дополняет терапию, а не заменяет её"], videos: [{ id: "RhuGZ8v69cY", search: "парадоксальная интенция", label: "Метод парадоксальной интенции" }, { id: "RhuGZ8v69cY", search: "техника остановки мыслей", label: "Парадоксальная интенция" }] },
+                    { sub: "МОДУЛЬ 14", title: "Выгорание: признаки и восстановление", img: lessonArt("clock", "ВЫГОРАНИЕ", "ИСТОЩЕНИЕ"), text: "Выгорание — не лень, а истощение на фоне длительного стресса. Три признака: эмоциональное истощение, цинизм/отстранённость и падение ощущения собственной эффективности. Восстановление требует снижения нагрузки, границ, отдыха и восстановления смысла — а не «взять себя в руки».", tips: ["Выгорание ≠ депрессия, но часто соседствует", "Снижай нагрузку до восстановления, а не после", "Восстановление — это месяцы, не дни"], videos: [{ id: "9KA0jk-Qtj4", search: "выгорание как восстановиться", label: "Как понять, что у вас выгорание" }, { id: "9KA0jk-Qtj4", search: "синдром выгорания", label: "Выгорание" }] },
+                    { sub: "МОДУЛЬ 15", title: "Сон и психика", img: lessonArt("moon", "СОН И ПСИХИКА", "ВОССТАНОВЛЕНИЕ"), text: "Сон — базовая ремонтная станция психики: во сне консолидируются воспоминания и регулируются эмоции. Хронический недосып повышает тревожность и раздражительность. Дыхание 4-7-8, отсутствие экранов и постоянное время подъёма — главные инструменты.", tips: ["Недосып усиливает эмоциональные реакции", "Стабильное время подъёма важнее времени отхода ко сну", "Дыхание 4-7-8 перед сном — быстрый способ"], videos: [{ id: "V6tLzhEbvhY", search: "сон и психика", label: "Мелатонин и сон" }, { id: "vf0-t_QJ1HU", search: "как улучшить сон", label: "Гигиена сна" }] },
+                    { sub: "МОДУЛЬ 16", title: "Эмоции: называть, а не подавлять", img: lessonArt("heart", "ЭМОЦИИ", "НАЗЫВАТЬ, А НЕ ПОДАВЛЯТЬ"), text: "Подавленные эмоции не исчезают — они накапливаются и прорываются. Называние эмоции словами снижает её интенсивность (эффект «name it to tame it»). Задай вопрос: «Что я сейчас чувствую и где это в теле?» Эмоция — сигнал о потребности, а не враг.", tips: ["Назови эмоцию точным словом", "Спроси: какая потребность за этим стоит?", "Проживание в теле снижает накал"], videos: [{ id: "", search: "как проживать эмоции", label: "Эмоции" }, { id: "", search: "называние эмоций", label: "Назвать эмоции" }] },
+                    { sub: "МОДУЛЬ 17", title: "Внимание: цифровая гигиена", img: lessonArt("target", "ЦИФРОВАЯ ГИГИЕНА", "ВНИМАНИЕ"), text: "Короткие видео и уведомления тренируют мозг на быструю награду и снижают устойчивость внимания. Цифровую гигиену можно укрепить: отключи лишние уведомления, убери телефон из спальни, делай паузы без экрана. Внимание — ресурс, который восстанавливается.", tips: ["Отключи неважные уведомления сегодня", "Телефон в другую комнату во время сна", "10 минут без экрана каждый час"], videos: [{ id: "", search: "цифровая гигиена", label: "Цифровая гигиена" }, { id: "", search: "внимание соцсети", label: "Внимание" }] },
+                    { sub: "МОДУЛЬ 18", title: "Движение как антистресс", img: lessonArt("body", "ДВИЖЕНИЕ", "АНТИСТРЕСС"), text: "Движение расходует гормоны стресса и повышает настроение: даже 10-минутная прогулка снижает тревогу. Силовые тренировки, ходьба и растяжка — простые способы регулировать состояние нервной системы без таблеток. Самый эффективный способ — тот, который ты реально делаешь.", tips: ["10-минутная прогулка заметно снижает тревогу", "Регулярность важнее интенсивности", "Движение на улице — двойной эффект"], videos: [{ id: "", search: "движение антистресс", label: "Движение" }, { id: "", search: "прогулка польза", label: "Прогулка" }] },
+                    { sub: "МОДУЛЬ 19", title: "Границы и стресс", img: lessonArt("shield", "ГРАНИЦЫ", "МЕНЬШЕ СТРЕССА"), text: "Большая часть хронического стресса — не работа, а межличностное напряжение. Личные границы снижают стресс: учись говорить «нет», просить о помощи и не брать чужые эмоции. Границы — акт заботы и о себе, и о других.", tips: ["«Нет» — полное предложение", "Проси о помощи прямо и конкретно", "Чужая эмоция — не твоя задача"], videos: [{ id: "Zj-XyY2TtAA", search: "личные границы стресс", label: "Защита от манипуляций" }, { id: "Zj-XyY2TtAA", search: "как говорить нет", label: "9 правил защиты" }] },
+                    { sub: "МОДУЛЬ 20", title: "План устойчивости: система", img: lessonArt("check", "ИТОГИ КУРСА", "СИСТЕМА УСТОЙЧИВОСТИ"), text: "Собери систему: ежедневное дыхание по 2 минуты, сон 7–9 часов, движение, границы, осознанность в рутине. Устойчивость — это не отсутствие стресса, а быстрое восстановление после него. Выбери 3 привычки и веди их 30 дней. Дальше — только регулярность.", tips: ["3 привычки минимум, а не 10", "Устойчивость = скорость восстановления", "Сдай тест и проверь усвоение"] , videos: [{ id: "9KA0jk-Qtj4", search: "устойчивость психики", label: "Выгорание и ресурс" }, { id: "9KA0jk-Qtj4", search: "план восстановления", label: "Восстановление" }] }
                 ],
                 quiz: [
                     { q: "Что является главным навыком в медитации?", opts: ["Заметить отвлечение и вернуть внимание", "Ни о чём не думать 30 минут", "Дышать как можно быстрее"], ans: 0 },
@@ -1018,27 +1111,51 @@
                     { q: "Где НЕЛЬЗЯ делать дыхание Вим Хофа?", opts: ["В воде и за рулём", "На улице", "Перед сном"], ans: 0 },
                     { q: "Что такое body scan?", opts: ["Проход вниманием по телу и расслабление", "Быстрый осмотр у врача", "Силовая тренировка"], ans: 0 },
                     { q: "Что делать, когда приходят мысли во время медитации?", opts: ["Мягко вернуть внимание к дыханию", "Остановить практику", "Прогнать их силой"], ans: 0 },
-                    { q: "Что важнее для устойчивой привычки?", opts: ["Регулярность, а не длительность", "Одна длинная сессия в месяц", "Идеальная тишина"], ans: 0 }
+                    { q: "Что важно для устойчивой привычки?", opts: ["Регулярность, а не длительность", "Одна длинная сессия в месяц", "Идеальная тишина"], ans: 0 },
+                    { q: "Кортизол — это…", opts: ["Гормон стресса, который утром даёт энергию", "Гормон сна", "Витамин"], ans: 0 },
+                    { q: "Что такое осознанность (mindfulness)?", opts: ["Внимание к текущему моменту без оценки", "Отключение мыслей", "Медитация только сидя"], ans: 0 },
+                    { q: "Что усиливает тревогу?", opts: ["Избегание пугающих ситуаций", "Дыхание с длинным выдохом", "Прогулка"], ans: 0 },
+                    { q: "Цепочка КПТ выглядит так:", opts: ["Мысль → чувство → поведение", "Чувство → мысль → еда", "Поведение → сон → мысль"], ans: 0 },
+                    { q: "Парадоксальная интенция — это…", opts: ["Намеренно усилить симптом, чтобы снять напряжение", "Игнорировать симптом", "Принимать таблетки"], ans: 0 },
+                    { q: "Три признака выгорания:", opts: ["Истощение, цинизм, падение эффективности", "Сонливость, голод, лень", "Головная боль, насморк, кашель"], ans: 0 },
+                    { q: "Почему сон важен для психики?", opts: ["Во сне регулируются эмоции и память", "Потому что это модно", "Он не важен"], ans: 0 },
+                    { q: "Что делать с эмоциями?", opts: ["Называть и проживать", "Подавлять", "Игнорировать"], ans: 0 },
+                    { q: "Цифровая гигиена включает:", opts: ["Отключение лишних уведомлений", "Больше коротких видео", "Телефон у кровати"], ans: 0 },
+                    { q: "Движение влияет на стресс так:", opts: ["Снижает его за счёт расхода гормонов", "Никак не влияет", "Всегда усиливает"], ans: 0 },
+                    { q: "Границы помогают от стресса, потому что…", opts: ["Снижают межличностное напряжение", "Изолируют от людей", "Делают тебя жёстче"], ans: 0 },
+                    { q: "Устойчивость — это…", opts: ["Скорость восстановления после стресса", "Полное отсутствие стресса", "Жёсткость характера"], ans: 0 }
                 ]
             },
             {
                 id: "c_psycho",
                 title: "Психоанализ и личные границы",
                 pillar: "connections",
-                xp: 280,
-                duration: "8 МОДУЛЕЙ",
-                skillName: "Психоанализ и здоровые границы",
+                xp: 460,
+                duration: "20 МОДУЛЕЙ",
+                skillName: "Психоанализ и здоровые границы (20 модулей)",
                 image: courseArt("shield", "ПСИХОАНАЛИЗ", "ГРАНИЦЫ И ОБЩЕНИЕ"),
-                desc: "8 модулей: защитные механизмы психики, когнитивные ловушки, личные границы, «Я-сообщения» и активное слушание.",
+                desc: "20 модулей: защитные механизмы, когнитивные ловушки, границы, «Я-сообщения», привязанность, манипуляции, конфликты и самооценка.",
                 lessons: [
-                    { sub: "МОДУЛЬ 01", title: "Что такое защитные механизмы", img: lessonArt("shield", "ЗАЩИТЫ ПСИХИКИ", "ВВЕДЕНИЕ"), text: "Защитные механизмы — автоматические способы психики защититься от тревоги и неприятных чувств. Они работают бессознательно и есть у всех. Понимать их — значит видеть собственные реакции и реакции других без осуждения. Психоанализ описывает их как способ справляться с внутренним конфликтом.", tips: ["Защиты — это не «плохо», это способ выживания психики", "Осознание защиты — первый шаг к выбору", "Наблюдай, не осуждай"] },
-                    { sub: "МОДУЛЬ 02", title: "Проекция: свои чувства в другом", img: lessonArt("target", "ПРОЕКЦИЯ", "ЧЬЁ ЭТО ЧУВСТВО?"), text: "Проекция — приписывание другим собственных неприемлемых чувств или мотивов. Пример: я раздражён, но считаю, что «это он на меня злится». Проективная идентификация идёт дальше — человек своим поведением провоцирует в другом те самые чувства. Распознать проекцию: спроси «Это моё чувство или его?».", tips: ["Вопрос: «Чьё это чувство — моё или его?»", "Сильная эмоция к едва знакомому человеку — маркер проекции", "Веди дневник раздражений и ищи общее"] },
-                    { sub: "МОДУЛЬ 03", title: "Рационализация, интеллектуализация, отрицание", img: lessonArt("mind", "РАЦИОНАЛИЗАЦИЯ", "ЛОГИКА ДЛЯ ЭМОЦИИ"), text: "Рационализация — придумывание «логичной» причины для эмоционального поступка («я не сдал, потому что не хотел»). Интеллектуализация — уход в рассуждения вместо проживания чувства. Отрицание — отказ признавать очевидное, чтобы не встретиться с болью. Все три прячут эмоцию за «разумным» фасадом.", tips: ["Лови фразу «просто я не хотел» после неудачи", "Чувство сначала прожить, потом объяснять", "Отрицание — самая грубая, но и самая нужная защита"] },
-                    { sub: "МОДУЛЬ 04", title: "Когнитивные ловушки мышления", img: lessonArt("mind", "ЛОВУШКИ МЫШЛЕНИЯ", "КАТАСТРОФИЗАЦИЯ"), text: "Когнитивные искажения — систематические ошибки мышления: катастрофизация («всё кончено»), чёрно-белое мышление, чтение мыслей («он наверняка считает меня глупым»), сверхобобщение («мне всегда не везёт»). Отследив ловушку, ты можешь проверить факты и сменить интерпретацию.", tips: ["Лови слова-абсолюты: «всегда», «никогда», «все»", "Проверяй: «Какие факты за и против этой мысли?»", "Заменяй «катастрофу» на конкретный реалистичный сценарий"], video: "", videoSearch: "когнитивные искажения ловушки мышления", videoLabel: "Введение в ловушки мышления" },
-                    { sub: "МОДУЛЬ 05", title: "Личные границы: что это и зачем", img: lessonArt("shield", "ЛИЧНЫЕ ГРАНИЦЫ", "ЧТО СО МНОЙ МОЖНО"), text: "Личные границы — это правила о том, что с тобой допустимо, а что нет: во времени, теле, эмоциях, вещах. Здоровые границы не отталкивают людей, а делают отношения честными. Их отсутствие ведёт к выгоранию и обидам. Граница — это просьба, а не требование.", tips: ["Границы бывают: физические, временные, эмоциональные", "Говори о границе заранее, а не когда лопнуло", "«Нет» — законченное предложение, не требующее оправданий"] },
-                    { sub: "МОДУЛЬ 06", title: "Формула «Я-сообщений»", img: lessonArt("speech", "Я-СООБЩЕНИЯ", "ФАКТ + ЧУВСТВО + ПРОСЬБА"), text: "Вместо «Ты всегда опаздываешь!» — «Когда ты опаздываешь, я чувствую неуважение, и мне бы хотелось, чтобы ты предупреждал заранее». Формула: Факт + Моя эмоция + Просьба. Это снижает защитную реакцию собеседника и повышает шанс договориться.", tips: ["Факт — без обобщений и оценок («ты опоздал на 20 минут»)", "Эмоция — про себя, не про него («я чувствую…»)", "Просьба — конкретная и выполнимая"] },
-                    { sub: "МОДУЛЬ 07", title: "Активное слушание и эмпатия", img: lessonArt("heart", "СЛУШАНИЕ", "ПОНИМАТЬ, А НЕ ОТВЕЧАТЬ"), text: "Активное слушание — слушать, чтобы понять, а не ответить: перефразируй («правильно ли я понял, что…»), отражай чувства («похоже, ты расстроен»), задавай открытые вопросы. Эмпатия — способность встать на место другого, не сливаясь с его эмоцией. Это фундамент доверия.", tips: ["Перефразируй, прежде чем возражать", "Открытые вопросы: «Что ты об этом думаешь?»", "Не перебивай и не давай совет без запроса"] },
-                    { sub: "МОДУЛЬ 08", title: "Привязанность и здоровые отношения", img: lessonArt("heart", "ПРИВЯЗАННОСТЬ", "БЛИЗОСТЬ И ГРАНИЦЫ"), text: "Стиль привязанности формируется в детстве и влияет на близость во взрослой жизни: надёжный, тревожный, избегающий. Здоровые отношения строятся на ясных границах, открытой коммуникации и взаимном уважении. Понимание своего стиля помогает выбирать и выстраивать отношения осознанно.", tips: ["Надёжная привязанность = баланс близости и автономии", "Тревожность в отношениях часто родом из детства", "Работа над собой меняет паттерны отношений"] }
+                    { sub: "МОДУЛЬ 01", title: "Что такое защитные механизмы", img: lessonArt("shield", "ЗАЩИТЫ ПСИХИКИ", "ВВЕДЕНИЕ"), text: "Защитные механизмы — автоматические способы психики защититься от тревоги и неприятных чувств. Они работают бессознательно и есть у всех. Понимать их — значит видеть собственные реакции и реакции других без осуждения. Психоанализ описывает их как способ справляться с внутренним конфликтом.", tips: ["Защиты — это не «плохо», это способ выживания психики", "Осознание защиты — первый шаг к выбору", "Наблюдай, не осуждай"], video: "bdpJHPAwDEA", videoSearch: "защитные механизмы психики", videos: [{ id: "bdpJHPAwDEA", search: "защитные механизмы психики урок", label: "Психологические защиты" }, { id: "sZUmv-_6C5c", search: "психоанализ введение", label: "Психоанализ Фрейда" }] },
+                    { sub: "МОДУЛЬ 02", title: "Проекция: свои чувства в другом", img: lessonArt("target", "ПРОЕКЦИЯ", "ЧЬЁ ЭТО ЧУВСТВО?"), text: "Проекция — приписывание другим собственных неприемлемых чувств или мотивов. Пример: я раздражён, но считаю, что «это он на меня злится». Проективная идентификация идёт дальше — человек своим поведением провоцирует в другом те самые чувства. Распознать проекцию: спроси «Это моё чувство или его?».", tips: ["Вопрос: «Чьё это чувство — моё или его?»", "Сильная эмоция к едва знакомому человеку — маркер проекции", "Веди дневник раздражений и ищи общее"], video: "bdpJHPAwDEA", videoSearch: "проекция психология защита", videoLabel: "Психологические защиты", videos: [{ id: "bdpJHPAwDEA", search: "проекция в психологии", label: "Проекция и защиты" }, { id: "bdpJHPAwDEA", search: "перенос проекция", label: "Перенос и проекция" }] },
+                    { sub: "МОДУЛЬ 03", title: "Рационализация, интеллектуализация, отрицание", img: lessonArt("mind", "РАЦИОНАЛИЗАЦИЯ", "ЛОГИКА ДЛЯ ЭМОЦИИ"), text: "Рационализация — придумывание «логичной» причины для эмоционального поступка («я не сдал, потому что не хотел»). Интеллектуализация — уход в рассуждения вместо проживания чувства. Отрицание — отказ признавать очевидное, чтобы не встретиться с болью. Все три прячут эмоцию за «разумным» фасадом.", tips: ["Лови фразу «просто я не хотел» после неудачи", "Чувство сначала прожить, потом объяснять", "Отрицание — самая грубая, но и самая нужная защита"], video: "bdpJHPAwDEA", videoSearch: "рационализация психология защита", videoLabel: "Психологические защиты", videos: [{ id: "bdpJHPAwDEA", search: "рационализация психология", label: "Психологические защиты" }, { id: "bdpJHPAwDEA", search: "отрицание защита", label: "Психологические защиты" }] },
+                    { sub: "МОДУЛЬ 04", title: "Когнитивные ловушки мышления", img: lessonArt("mind", "ЛОВУШКИ МЫШЛЕНИЯ", "КАТАСТРОФИЗАЦИЯ"), text: "Когнитивные искажения — систематические ошибки мышления: катастрофизация («всё кончено»), чёрно-белое мышление, чтение мыслей («он наверняка считает меня глупым»), сверхобобщение («мне всегда не везёт»). Отследив ловушку, ты можешь проверить факты и сменить интерпретацию.", tips: ["Лови слова-абсолюты: «всегда», «никогда», «все»", "Проверяй: «Какие факты за и против этой мысли?»", "Заменяй «катастрофу» на конкретный реалистичный сценарий"], video: "", videoSearch: "когнитивные искажения ловушки мышления", videoLabel: "Введение в ловушки мышления", videos: [{ id: "", search: "когнитивные искажения примеры", label: "Искажения" }, { id: "", search: "ловушки мышления урок", label: "Ловушки" }] },
+                    { sub: "МОДУЛЬ 05", title: "Личные границы: что это и зачем", img: lessonArt("shield", "ЛИЧНЫЕ ГРАНИЦЫ", "ЧТО СО МНОЙ МОЖНО"), text: "Личные границы — это правила о том, что с тобой допустимо, а что нет: во времени, теле, эмоциях, вещах. Здоровые границы не отталкивают людей, а делают отношения честными. Их отсутствие ведёт к выгоранию и обидам. Граница — это просьба, а не требование.", tips: ["Границы бывают: физические, временные, эмоциональные", "Говори о границе заранее, а не когда лопнуло", "«Нет» — законченное предложение, не требующее оправданий"], video: "Zj-XyY2TtAA", videoSearch: "личные границы психология", videoLabel: "Защита от манипуляций и границы", videos: [{ id: "Zj-XyY2TtAA", search: "личные границы что это", label: "Защита от манипуляций" }, { id: "Zj-XyY2TtAA", search: "здоровые границы", label: "9 правил защиты от манипуляций" }] },
+                    { sub: "МОДУЛЬ 06", title: "Формула «Я-сообщений»", img: lessonArt("speech", "Я-СООБЩЕНИЯ", "ФАКТ + ЧУВСТВО + ПРОСЬБА"), text: "Вместо «Ты всегда опаздываешь!» — «Когда ты опаздываешь, я чувствую неуважение, и мне бы хотелось, чтобы ты предупреждал заранее». Формула: Факт + Моя эмоция + Просьба. Это снижает защитную реакцию собеседника и повышает шанс договориться.", tips: ["Факт — без обобщений и оценок («ты опоздал на 20 минут»)", "Эмоция — про себя, не про него («я чувствую…»)", "Просьба — конкретная и выполнимая"], videos: [{ id: "", search: "я-сообщения техника", label: "Я-сообщения" }, { id: "", search: "ненормативная коммуникация", label: "Общение" }] },
+                    { sub: "МОДУЛЬ 07", title: "Активное слушание и эмпатия", img: lessonArt("heart", "СЛУШАНИЕ", "ПОНИМАТЬ, А НЕ ОТВЕЧАТЬ"), text: "Активное слушание — слушать, чтобы понять, а не ответить: перефразируй («правильно ли я понял, что…»), отражай чувства («похоже, ты расстроен»), задавай открытые вопросы. Эмпатия — способность встать на место другого, не сливаясь с его эмоцией. Это фундамент доверия.", tips: ["Перефразируй, прежде чем возражать", "Открытые вопросы: «Что ты об этом думаешь?»", "Не перебивай и не давай совет без запроса"], videos: [{ id: "vQyz1Y-8gtU", search: "активное слушание", label: "Как вести себя в конфликте" }, { id: "vQyz1Y-8gtU", search: "эмпатия психология", label: "Конфликты и слушание" }] },
+                    { sub: "МОДУЛЬ 08", title: "Привязанность и здоровые отношения", img: lessonArt("heart", "ПРИВЯЗАННОСТЬ", "БЛИЗОСТЬ И ГРАНИЦЫ"), text: "Стиль привязанности формируется в детстве и влияет на близость во взрослой жизни: надёжный, тревожный, избегающий. Здоровые отношения строятся на ясных границах, открытой коммуникации и взаимном уважении. Понимание своего стиля помогает выбирать и выстраивать отношения осознанно.", tips: ["Надёжная привязанность = баланс близости и автономии", "Тревожность в отношениях часто родом из детства", "Работа над собой меняет паттерны отношений"], video: "QasOmBm8bbk", videoSearch: "стили привязанности", videos: [{ id: "QasOmBm8bbk", search: "стили привязанности урок", label: "Типы привязанности" }, { id: "", search: "тревожно-избегающая привязанность", label: "Стили" }] },
+                    { sub: "МОДУЛЬ 09", title: "Фрейд, Эго и бессознательное", img: lessonArt("mind", "ФРЕЙД", "ЭГО И БЕССОЗНАТЕЛЬНОЕ"), text: "По Фрейду психика состоит из Ид (желания), Эго (реальность) и Супер-эго (нормы). Бессознательное хранит то, что вытеснено. Даже если не соглашаться с теорией целиком, модель объясняет внутренние конфликты между «хочу», «должен» и «реально могу».", tips: ["Конфликт «хочу / должен / могу» — внутренний", "Бессознательное проявляется в оговорках и оговорках", "Эго — посредник между желанием и реальностью"], videos: [{ id: "sZUmv-_6C5c", search: "фрейд теория личности", label: "Психоанализ Фрейда" }, { id: "sZUmv-_6C5c", search: "ид эго суперэго", label: "Ид/эго/суперэго" }] },
+                    { sub: "МОДУЛЬ 10", title: "Перенос и контрперенос", img: lessonArt("target", "ПЕРЕНОС", "СТАРЫЕ СХЕМЫ"), text: "Перенос — перенос чувств из прошлых отношений на текущих людей: например, на начальника как на строгого отца. Контрперенос — встречная реакция. Распознавание переноса помогает не путать «сейчас» с «тогда». Если реакция сильно не соответствует ситуации — вероятно, включился перенос.", tips: ["Чрезмерно сильная реакция — маркер переноса", "Спроси: «На кого это похоже из прошлого?»", "Работает и в паре, и в терапии"], videos: [{ id: "", search: "перенос в психотерапии", label: "Перенос" }, { id: "QasOmBm8bbk", search: "контрперенос", label: "Привязанность" }] },
+                    { sub: "МОДУЛЬ 11", title: "Тревога и избегание", img: lessonArt("bolt", "ТРЕВОГА", "ИЗБЕГАНИЕ"), text: "Тревога растёт из избегания: каждый отказ столкнуться с пугающим даёт краткое облегчение и усиливает страх на будущее. Работает постепенная экспозиция — маленькие шаги в сторону пугающего с поддержкой. Это тот же принцип, что и в психотерапии.", tips: ["Избегание = краткое облегчение, долгосрочное усиление", "Маленькие шаги в пугающее", "Не сдаваться после первого раза"], videos: [{ id: "NoJvYkItXF4", search: "тревога и избегание", label: "КПТ при тревоге" }, { id: "NoJvYkItXF4", search: "тревога психология", label: "Методики КПТ" }] },
+                    { sub: "МОДУЛЬ 12", title: "Выгорание и психология", img: lessonArt("clock", "ВЫГОРАНИЕ", "СМЫСЛ И ВОССТАНОВЛЕНИЕ"), text: "Выгорание часто связано с отсутствием смысла, границ и восстановления. Психотерапия помогает отделить «я устал» от «я не хочу». Начни с восстановления границ и сна, а не с новых целей. Выгорание лечится восстановлением, а не дисциплиной.", tips: ["Отличай усталость от потери смысла", "Границы важнее дополнительных усилий", "Восстановление — процесс, а не рывок"], videos: [{ id: "9KA0jk-Qtj4", search: "выгорание психология", label: "Выгорание: признаки" }, { id: "9KA0jk-Qtj4", search: "смысл и выгорание", label: "Как понять, что у вас выгорание" }] },
+                    { sub: "МОДУЛЬ 13", title: "Конфликты: конструктивно", img: lessonArt("speech", "КОНФЛИКТЫ", "КОНСТРУКТИВНО"), text: "Конфликт — не катастрофа, а точка роста. Конструктивно: отделяй человека от проблемы, говори о поведении, а не о личности, ищи общий интерес. Победа любой ценой разрушает отношения, а решение «выиграл-выиграл» их укрепляет.", tips: ["Проблема ≠ человек", "Говори о конкретном поведении", "Ищи общий интерес и взаимный выигрыш"], videos: [{ id: "vQyz1Y-8gtU", search: "конфликты как решать", label: "Как вести себя в конфликте" }, { id: "vQyz1Y-8gtU", search: "переговоры техники", label: "Разрешение конфликтов" }] },
+                    { sub: "МОДУЛЬ 14", title: "Манипуляции и защита", img: lessonArt("shield", "МАНИПУЛЯЦИИ", "ЗАЩИТА"), text: "Манипуляция — скрытое влияние через вину, долг, страх. Защита: замечать эмоциональный нажим, замедлять реакцию, задавать проясняющие вопросы и говорить «нет». Чувство вины — самый частый инструмент манипулятора.", tips: ["Пауза — лучший ответ на давление", "«Я подумаю» — законный ответ", "Чужая вина — не твоя ответственность"], videos: [{ id: "Zj-XyY2TtAA", search: "манипуляции защита от них", label: "9 правил защиты от манипуляций" }, { id: "Zj-XyY2TtAA", search: "чувство вины манипуляция", label: "Защита от манипуляций" }] },
+                    { sub: "МОДУЛЬ 15", title: "Самооценка: устойчивая", img: lessonArt("check", "САМООЦЕНКА", "УСТОЙЧИВОСТЬ"), text: "Устойчивая самооценка — не «я лучший», а «я принимаю себя разным». Она строится не на достижениях, а на самопринятии и реалистичном взгляде. Хрупкая самооценка требует постоянных побед, устойчивая выдерживает неудачи.", tips: ["Отделяй поступок от личности", "Хвали за усилия, а не только за результат", "Устойчивая самооценка терпит проигрыш"], videos: [{ id: "COCDTAiPbko", search: "самооценка психология", label: "Самооценка: причины и техники" }, { id: "COCDTAiPbko", search: "как полюбить себя", label: "Как полюбить себя" }] },
+                    { sub: "МОДУЛЬ 16", title: "Зависимости: механизм", img: lessonArt("bolt", "ЗАВИСИМОСТИ", "МЕХАНИЗМ"), text: "Зависимость — не только химия, но и стремление избежать неприятных чувств. Механизм: триггер → тяга → короткое облегчение → вина. Понимание цикла позволяет вставлять паузу между триггером и действием. Зависимость часто маскирует непереносимую эмоцию.", tips: ["Триггер → тяга → пауза → выбор", "Ищи эмоцию, которую «заглушает» привычка", "Замена привычки важнее запрета"], videos: [{ id: "LhF3rK-xYJ4", search: "зависимость психология", label: "Формирование привычек" }, { id: "LhF3rK-xYJ4", search: "механизм зависимости", label: "Механизм привычки" }] },
+                    { sub: "МОДУЛЬ 17", title: "Стыд против вины", img: lessonArt("heart", "СТЫД / ВИНА", "РАЗЛИЧИЕ"), text: "Вина — «я сделал плохо», стыд — «я плохой». Вина полезна и ведёт к действию, стыд парализует и требует скрытности. Работать со стыдом сложнее: нужны безопасные люди и принятие. Замена «я плохой» на «я сделал ошибку» — первый шаг.", tips: ["Вина: «я сделал плохо». Стыд: «я плохой»", "Вина мотивирует, стыд парализует", "Стыд лечится принятием и безопасностью"], videos: [{ id: "COCDTAiPbko", search: "стыд и вина разница", label: "Самооценка и стыд" }, { id: "COCDTAiPbko", search: "как работать со стыдом", label: "Работа со стыдом" }] },
+                    { sub: "МОДУЛЬ 18", title: "Прошлое: как оно влияет", img: lessonArt("clock", "ПРОШЛОЕ", "ДЕТСКИЕ СХЕМЫ"), text: "Детские сценарии и убеждения («я должен быть удобным», «мир опасен») продолжают управлять взрослыми реакциями. Их можно выявить и пересмотреть: отделить детский опыт от текущей реальности. Прошлое объясняет настоящее, но не приговаривает к нему.", tips: ["Выяви основные убеждения о себе", "Спроси: «Это правда сейчас?»", "Прошлое объясняет, но не определяет"], video: "RhuGZ8v69cY", videoSearch: "прошлое и психика", videoLabel: "Психология прошлого", videos: [{ id: "sZUmv-_6C5c", search: "детские сценарии", label: "Психоанализ Фрейда" }, { id: "sZUmv-_6C5c", search: "прошлое влияет", label: "Психоанализ: прошлое" }] },
+                    { sub: "МОДУЛЬ 19", title: "Забота о себе без вины", img: lessonArt("heart", "ЗАБОТА О СЕБЕ", "БЕЗ ВИНЫ"), text: "Забота о себе — не эгоизм, а условие заботы о других. Учись говорить «нет», просить о помощи и отдыхать без оправданий. Вина, возникающая при заботе о себе, — сигнал старых установок, а не правды о тебе.", tips: ["Забота о себе — не эгоизм", "Усталость — повод отдохнуть, а не провал", "Проси о помощи прямо"], videos: [{ id: "COCDTAiPbko", search: "забота о себе психология", label: "Самооценка и забота" }, { id: "COCDTAiPbko", search: "эгоизм или забота", label: "Забота о себе" }] },
+                    { sub: "МОДУЛЬ 20", title: "Итог: система здоровых отношений", img: lessonArt("check", "ИТОГИ КУРСА", "СИСТЕМА ОТНОШЕНИЙ"), text: "Ты прошёл 20 модулей: защиты, ловушки, границы, общение, перенос, конфликты и самооценка. Собери принципы: ясные границы, «Я-сообщения», активное слушание и уважение к себе. Проверь усвоение финальным тестом.", tips: ["Границы + общение = здоровые отношения", "Отделяй старое от нового", "Сдай тест и проверь себя"] , videos: [{ id: "QasOmBm8bbk", search: "здоровые отношения принципы", label: "Привязанность и отношения" }, { id: "QasOmBm8bbk", search: "психология отношений", label: "Типы привязанности" }] }
                 ],
                 quiz: [
                     { q: "Что такое проекция?", opts: ["Приписывание своих чувств другому", "Планирование дня", "Тренировка памяти"], ans: 0 },
@@ -1048,27 +1165,51 @@
                     { q: "Из чего состоит «Я-сообщение»?", opts: ["Факт + эмоция + просьба", "Критика + обвинение", "Угроза + условие"], ans: 0 },
                     { q: "Активное слушание — это…", opts: ["Слушать, чтобы понять, и перефразировать", "Ждать своей очереди говорить", "Давать советы"], ans: 0 },
                     { q: "Что помогает договариваться без конфликта?", opts: ["Я-сообщение", "Критика личности", "Игнорирование"], ans: 0 },
-                    { q: "Здоровая граница — это…", opts: ["Просьба о допустимом, а не требование", "Ультиматум", "Молчаливая обида"], ans: 0 }
+                    { q: "Здоровая граница — это…", opts: ["Просьба о допустимом, а не требование", "Ультиматум", "Молчаливая обида"], ans: 0 },
+                    { q: "Стиль привязанности формируется…", opts: ["В детстве", "Только в 40 лет", "Не формируется"], ans: 0 },
+                    { q: "В структуре Фрейда Ид отвечает за…", opts: ["Желания", "Нормы", "Реальность"], ans: 0 },
+                    { q: "Перенос — это…", opts: ["Чувства из прошлых отношений на текущего человека", "Смена темы", "Учёба"], ans: 0 },
+                    { q: "Что усиливает тревогу при избегании?", opts: ["Отказ сталкиваться с пугающим", "Постепенная экспозиция", "Дыхание"], ans: 0 },
+                    { q: "Конструктивный конфликт начинается с…", opts: ["Отделения человека от проблемы", "Критики личности", "Молчания"], ans: 0 },
+                    { q: "Главный инструмент манипулятора:", opts: ["Чувство вины", "Логика", "Юмор"], ans: 0 },
+                    { q: "Вина — это «я сделал плохо», а стыд — это…", opts: ["«я плохой»", "«я устал»", "«мне скучно»"], ans: 0 },
+                    { q: "Устойчивая самооценка строится на…", opts: ["Принятии себя разным", "Только на победах", "Мнении других"], ans: 0 },
+                    { q: "При заботе о себе чувство вины означает…", opts: ["Включаются старые установки", "Ты эгоист", "Нужно извиниться"], ans: 0 },
+                    { q: "Цикл зависимости:", opts: ["Триггер → тяга → облегчение → вина", "Сон → еда → отдых", "Работа → спорт → сон"], ans: 0 },
+                    { q: "Детские сценарии…", opts: ["Влияют, но не приговаривают", "Полностью определяют жизнь", "Не важны"], ans: 0 },
+                    { q: "Забота о себе — это…", opts: ["Условие заботы о других", "Эгоизм", "Слабость"], ans: 0 }
                 ]
             },
             {
                 id: "c_body",
                 title: "Биомеханика и восстановление",
                 pillar: "body",
-                xp: 280,
-                duration: "8 МОДУЛЕЙ",
-                skillName: "Сон, биомеханика и восстановление",
+                xp: 460,
+                duration: "20 МОДУЛЕЙ",
+                skillName: "Сон, биомеханика и восстановление (20 модулей)",
                 image: courseArt("body", "БИОМЕХАНИКА", "СОН И ВОССТАНОВЛЕНИЕ"),
-                desc: "8 модулей: циркадные ритмы, гигиена сна, прогрессия тренировок, мобильность, питание и восстановление.",
+                desc: "20 модулей: циркадные ритмы, гигиена сна, прогрессия, мобильность, питание, восстановление, осанка и протоколы энергии.",
                 lessons: [
-                    { sub: "МОДУЛЬ 01", title: "Циркадные ритмы и свет", img: lessonArt("sun", "ЦИРКАДНЫЕ РИТМЫ", "СВЕТ — ГЛАВНЫЙ СИНХРОНИЗАТОР"), text: "Циркадный ритм — внутренние «биологические часы» (~24 часа), которые управляют сном, гормонами и энергией. Главный синхронизатор — свет: утренний дневной свет запускает кортизол бодрости и настраивает мелатонин на вечер. 10–20 минут света на улице утром — самое мощное, что ты можешь сделать для сна.", tips: ["Утренний свет — в течение 30–60 минут после пробуждения", "Свет через окно в разы слабее уличного", "Вечером — приглуши свет, особенно синий"] },
-                    { sub: "МОДУЛЬ 02", title: "Гигиена сна: кофеин, экраны, режим", img: lessonArt("moon", "ГИГИЕНА СНА", "КОФЕИН / ЭКРАНЫ / РЕЖИМ"), text: "Кофеин имеет период полураспада ~5–6 часов: кофе в 16:00 всё ещё действует к ночи. Экраны перед сном подавляют мелатонин и возбуждают. Ложись и вставай в одно время даже в выходные — стабильность важнее длительности. Кровать — только для сна.", tips: ["Кофеин — до 12:00–14:00, не позже", "Экраны — выключи за 60–90 минут до сна", "Одно время подъёма каждый день, включая выходные"] },
-                    { sub: "МОДУЛЬ 03", title: "Мелатонин, кортизол и температура", img: lessonArt("moon", "ГОРМОНЫ СНА", "МЕЛАТОНИН / КОРТИЗОЛ"), text: "Мелатонин — гормон ночи, растёт в темноте, помогает заснуть. Кортизол — гормон бодрости, пик утром. Температура тела перед сном падает, поэтому прохладная спальня (18–20°C) помогает засыпанию. Тёплый душ вечером тоже ускоряет засыпание за счёт последующего охлаждения тела.", tips: ["Спальня: прохладно, темно, тихо", "Тёплый душ за 1–2 часа до сна", "Мелатонин вырабатывается в темноте, а не «из добавки»"] },
-                    { sub: "МОДУЛЬ 04", title: "Тренировки: прогрессия и суперкомпенсация", img: lessonArt("body", "ПРОГРЕССИЯ", "+5–10% В НЕДЕЛЮ"), text: "Тело адаптируется к регулярной нагрузке: принцип прогрессивной перегрузки — постепенно увеличивай нагрузку, объём или сложность. Добавляй 5–10% в неделю, а не вдвое. Суперкомпенсация: восстановление после нагрузки делает тебя сильнее, поэтому отдых — часть тренировки, а не её пропуск.", tips: ["+5–10% нагрузки в неделю", "Отдых и сон — часть тренировочного процесса", "Лучше стабильность, чем редкие рывки"] },
-                    { sub: "МОДУЛЬ 05", title: "Мобильность и растяжка", img: lessonArt("body", "МОБИЛЬНОСТЬ", "ПОЛНАЯ АМПЛИТУДА"), text: "Мобильность — сила и контроль в полной амплитуде движения. Она защищает суставы, улучшает осанку и качество тренировок. Динамическая разминка — перед нагрузкой, статическая растяжка — после. Ежедневные 10–15 минут мобильности дают больше, чем редкие часовые сессии.", tips: ["Динамика — до тренировки, статика — после", "Тренируй полную амплитуду движения", "10 минут ежедневно лучше часа раз в неделю"], video: "c0LYWIRQXOU", videoSearch: "мобильность суставов тренировка", videoLabel: "Утренняя зарядка на всё тело (на русском)" },
-                    { sub: "МОДУЛЬ 06", title: "База питания: белок, вода, тайминг", img: lessonArt("bolt", "ПИТАНИЕ", "БЕЛОК / ВОДА / БАЛАНС"), text: "Белок — строительный материал для мышц и сытости: ~1.6–2 г на кг массы для тренирующихся. Вода — основа всех процессов; лёгкое обезвоживание снижает энергию и фокус. Тайминг: еда вокруг тренировок поддерживает восстановление, но общий баланс за день важнее точных минут.", tips: ["Белок в каждый приём пищи", "Вода: 30–35 мл на кг массы в день", "Цельные продукты лучше добавок"] },
-                    { sub: "МОДУЛЬ 07", title: "Восстановление и перетренированность", img: lessonArt("clock", "ВОССТАНОВЛЕНИЕ", "СОН / ПИТАНИЕ / ОТДЫХ"), text: "Восстановление — сон, питание, активный отдых (ходьба, лёгкая растяжка). Признаки перетренированности: хроническая усталость, плохой сон, падение результатов, раздражительность. Если они появились — снизь нагрузку и увеличь сон. Растёшь ты не на тренировке, а в восстановлении.", tips: ["Сон 7–9 часов — главный фактор восстановления", "Активный отдых лучше полного бездействия", "Слушай сигналы: усталость — повод отдохнуть"] },
-                    { sub: "МОДУЛЬ 08", title: "Утренний протокол энергии", img: lessonArt("sun", "УТРЕННИЙ ПРОТОКОЛ", "СВЕТ + ВОДА + ДВИЖЕНИЕ"), text: "Собери утро из проверенных блоков: дневной свет, стакан воды, лёгкое движение, дыхание или 2 минуты фокуса, завтрак с белком. Порядок задаёт тон всему дню и стабилизирует ритмы. Выбери 3–4 блока и делай их каждый день до автоматизма.", tips: ["Свет + вода + движение в первые 30 минут", "Держи протокол простым, чтобы не бросить", "Один и тот же порядок каждый день"] }
+                    { sub: "МОДУЛЬ 01", title: "Циркадные ритмы и свет", img: lessonArt("sun", "ЦИРКАДНЫЕ РИТМЫ", "СВЕТ — ГЛАВНЫЙ СИНХРОНИЗАТОР"), text: "Циркадный ритм — внутренние «биологические часы» (~24 часа), которые управляют сном, гормонами и энергией. Главный синхронизатор — свет: утренний дневной свет запускает кортизол бодрости и настраивает мелатонин на вечер. 10–20 минут света на улице утром — самое мощное, что ты можешь сделать для сна.", tips: ["Утренний свет — в течение 30–60 минут после пробуждения", "Свет через окно в разы слабее уличного", "Вечером — приглуши свет, особенно синий"], video: "", videoSearch: "циркадные ритмы сон свет", videos: [{ id: "V6tLzhEbvhY", search: "циркадные ритмы урок", label: "Циркадные ритмы" }, { id: "vf0-t_QJ1HU", search: "свет и сон", label: "Свет и сон" }] },
+                    { sub: "МОДУЛЬ 02", title: "Гигиена сна: кофеин, экраны, режим", img: lessonArt("moon", "ГИГИЕНА СНА", "КОФЕИН / ЭКРАНЫ / РЕЖИМ"), text: "Кофеин имеет период полураспада ~5–6 часов: кофе в 16:00 всё ещё действует к ночи. Экраны перед сном подавляют мелатонин и возбуждают. Ложись и вставай в одно время даже в выходные — стабильность важнее длительности. Кровать — только для сна.", tips: ["Кофеин — до 12:00–14:00, не позже", "Экраны — выключи за 60–90 минут до сна", "Одно время подъёма каждый день, включая выходные"], video: "vf0-t_QJ1HU", videoSearch: "гигиена сна правила", videos: [{ id: "vf0-t_QJ1HU", search: "гигиена сна правила", label: "Гигиена сна" }, { id: "vf0-t_QJ1HU", search: "кофеин и сон", label: "Кофеин и сон" }] },
+                    { sub: "МОДУЛЬ 03", title: "Мелатонин, кортизол и температура", img: lessonArt("moon", "ГОРМОНЫ СНА", "МЕЛАТОНИН / КОРТИЗОЛ"), text: "Мелатонин — гормон ночи, растёт в темноте, помогает заснуть. Кортизол — гормон бодрости, пик утром. Температура тела перед сном падает, поэтому прохладная спальня (18–20°C) помогает засыпанию. Тёплый душ вечером тоже ускоряет засыпание за счёт последующего охлаждения тела.", tips: ["Спальня: прохладно, темно, тихо", "Тёплый душ за 1–2 часа до сна", "Мелатонин вырабатывается в темноте, а не «из добавки»"], video: "V6tLzhEbvhY", videoSearch: "мелатонин кортизол сон", videos: [{ id: "V6tLzhEbvhY", search: "мелатонин как работает", label: "Кортизол и стресс" }, { id: "Nu4Gyg6dUnk", search: "кортизол и сон", label: "Кортизол" }], videoLabel: "Мелатонин, кортизол и сон" },
+                    { sub: "МОДУЛЬ 04", title: "Тренировки: прогрессия и суперкомпенсация", img: lessonArt("body", "ПРОГРЕССИЯ", "+5–10% В НЕДЕЛЮ"), text: "Тело адаптируется к регулярной нагрузке: принцип прогрессивной перегрузки — постепенно увеличивай нагрузку, объём или сложность. Добавляй 5–10% в неделю, а не вдвое. Суперкомпенсация: восстановление после нагрузки делает тебя сильнее, поэтому отдых — часть тренировки, а не её пропуск.", tips: ["+5–10% нагрузки в неделю", "Отдых и сон — часть тренировочного процесса", "Лучше стабильность, чем редкие рывки"], video: "", videoSearch: "прогрессивная перегрузка тренировки", videos: [{ id: "uvjDhg2I7g4", search: "прогрессивная перегрузка", label: "Прогрессия нагрузки" }, { id: "uvjDhg2I7g4", search: "суперкомпенсация мышц", label: "Восстановление и рост" }] },
+                    { sub: "МОДУЛЬ 05", title: "Мобильность и растяжка", img: lessonArt("body", "МОБИЛЬНОСТЬ", "ПОЛНАЯ АМПЛИТУДА"), text: "Мобильность — сила и контроль в полной амплитуде движения. Она защищает суставы, улучшает осанку и качество тренировок. Динамическая разминка — перед нагрузкой, статическая растяжка — после. Ежедневные 10–15 минут мобильности дают больше, чем редкие часовые сессии.", tips: ["Динамика — до тренировки, статика — после", "Тренируй полную амплитуду движения", "10 минут ежедневно лучше часа раз в неделю"], video: "c0LYWIRQXOU", videoSearch: "мобильность суставов тренировка", videoLabel: "Утренняя зарядка на всё тело (на русском)", videos: [{ id: "Ndy3mCHHyLw", search: "мобильность суставов урок", label: "Мобильность, 10 минут" }, { id: "vN-b5DHzF14", search: "растяжка на все тело", label: "Растяжка" }] },
+                    { sub: "МОДУЛЬ 06", title: "База питания: белок, вода, тайминг", img: lessonArt("bolt", "ПИТАНИЕ", "БЕЛОК / ВОДА / БАЛАНС"), text: "Белок — строительный материал для мышц и сытости: ~1.6–2 г на кг массы для тренирующихся. Вода — основа всех процессов; лёгкое обезвоживание снижает энергию и фокус. Тайминг: еда вокруг тренировок поддерживает восстановление, но общий баланс за день важнее точных минут.", tips: ["Белок в каждый приём пищи", "Вода: 30–35 мл на кг массы в день", "Цельные продукты лучше добавок"], video: "1CCfDeEbYHE", videoSearch: "сколько белка нужно в день", videos: [{ id: "1CCfDeEbYHE", search: "сколько белка нужно", label: "Сколько белка нужно в день" }, { id: "", search: "водный режим", label: "Вода" }], videoLabel: "Сколько белка нужно в день" },
+                    { sub: "МОДУЛЬ 07", title: "Восстановление и перетренированность", img: lessonArt("clock", "ВОССТАНОВЛЕНИЕ", "СОН / ПИТАНИЕ / ОТДЫХ"), text: "Восстановление — сон, питание, активный отдых (ходьба, лёгкая растяжка). Признаки перетренированности: хроническая усталость, плохой сон, падение результатов, раздражительность. Если они появились — снизь нагрузку и увеличь сон. Растёшь ты не на тренировке, а в восстановлении.", tips: ["Сон 7–9 часов — главный фактор восстановления", "Активный отдых лучше полного бездействия", "Слушай сигналы: усталость — повод отдохнуть"], videos: [{ id: "9KA0jk-Qtj4", search: "перетренированность признаки", label: "Перетренированность" }, { id: "Ndy3mCHHyLw", search: "восстановление спорт", label: "Восстановление" }] },
+                    { sub: "МОДУЛЬ 08", title: "Утренний протокол энергии", img: lessonArt("sun", "УТРЕННИЙ ПРОТОКОЛ", "СВЕТ + ВОДА + ДВИЖЕНИЕ"), text: "Собери утро из проверенных блоков: дневной свет, стакан воды, лёгкое движение, дыхание или 2 минуты фокуса, завтрак с белком. Порядок задаёт тон всему дню и стабилизирует ритмы. Выбери 3–4 блока и делай их каждый день до автоматизма.", tips: ["Свет + вода + движение в первые 30 минут", "Держи протокол простым, чтобы не бросить", "Один и тот же порядок каждый день"], videos: [{ id: "LhF3rK-xYJ4", search: "утренние привычки", label: "Утренние привычки" }, { id: "", search: "как начать утро", label: "Начало дня" }] },
+                    { sub: "МОДУЛЬ 09", title: "Осанка и сидение", img: lessonArt("body", "ОСАНКА", "СИДЕНИЕ И СПИНА"), text: "Долгое сидение сокращает мышцы таза и груди, ослабляет спину. Осанка — не «стоять ровно», а способность легко менять положение. Каждые 30–40 минут вставай, разминай шею и плечи, укрепляй спину. Осознанная смена позы важнее идеальной осанки.", tips: ["Каждые 30–40 минут — встать", "Экран на уровне глаз", "Укрепляй спину и ягодицы"], video: "5mOpoYnXxpE", videoSearch: "осанка упражнения для спины", videos: [{ id: "5mOpoYnXxpE", search: "осанка как исправить", label: "Осанка: упражнения стоя" }, { id: "5mOpoYnXxpE", search: "упражнения для спины", label: "Спина" }], videoLabel: "Осанка: упражнения стоя" },
+                    { sub: "МОДУЛЬ 10", title: "Силовые: база для начинающих", img: lessonArt("bolt", "СИЛОВЫЕ", "БАЗА ДЛЯ НАЧИНАЮЩИХ"), text: "Основные движения: приседание, становая тяга, жим, тяга, отжимание. Техника важнее веса: учись на лёгких весах, снимай себя на видео. 2–3 тренировки в неделю с отдыхом дают эффект. Большая ошибка новичка — гнаться за весом и бросать технику.", tips: ["Сначала техника, потом вес", "2–3 тренировки в неделю с отдыхом", "Прорабатывай основные движения"], video: "uvjDhg2I7g4", videoSearch: "силовые тренировки для начинающих техника", videos: [{ id: "uvjDhg2I7g4", search: "силовые для начинающих", label: "Силовая для начинающих" }, { id: "uvjDhg2I7g4", search: "техника приседаний", label: "Техника приседаний" }], videoLabel: "Силовая для начинающих" },
+                    { sub: "МОДУЛЬ 11", title: "Кардио и сердце", img: lessonArt("heart", "КАРДИО", "СЕРДЦЕ И ВЫНОСЛИВОСТЬ"), text: "Кардио тренирует сердце и сосуды: быстрая ходьба, бег, велосипед. Легкое кардио (зона 2) — разговорный темп — улучшает метаболизм и восстановление. Начинай с 20–30 минут и увеличивай постепенно. Кардио не «сжигает» плохую еду — это партнёр силовых.", tips: ["Зона 2 — можешь говорить, но не петь", "Начинай с 20–30 минут", "Кардио + силовые лучше одного вида"], videos: [{ id: "vN-b5DHzF14", search: "кардио для начинающих", label: "Мобильность и движение" }, { id: "vN-b5DHzF14", search: "зона 2 кардио", label: "Кардио и движение" }] },
+                    { sub: "МОДУЛЬ 12", title: "Стресс и тело", img: lessonArt("heart", "СТРЕСС", "ТЕЛО И ГОРМОНЫ"), text: "Хронический стресс повышает кортизол и ухудшает сон, аппетит и восстановление. Тело — часть проблемы и часть решения: движение расходует гормоны стресса, дыхание снижает их уровень. Заметь, где стресс живёт в теле: шея, плечи, живот.", tips: ["Стресс живёт в теле: найди зажимы", "Движение снижает кортизол", "Дыхание с длинным выдохом — быстро в спокойствие"], videos: [{ id: "Nu4Gyg6dUnk", search: "стресс и тело", label: "Кортизол и стресс" }, { id: "Nu4Gyg6dUnk", search: "как стресс влияет", label: "Влияние стресса" }] },
+                    { sub: "МОДУЛЬ 13", title: "Питьевой режим и электролиты", img: lessonArt("bolt", "ВОДА", "ЭЛЕКТРОЛИТЫ"), text: "Обезвоживание даже на 1–2% снижает силу, выносливость и концентрацию. Вода нужна, но при потоотделении теряются и электролиты (натрий, калий). Пей по жажде и по цвету мочи, при длительных тренировках — с электролитами.", tips: ["30–35 мл воды на кг массы", "Цвет мочи — простой индикатор", "При длинных тренировках — электролиты"], videos: [{ id: "1CCfDeEbYHE", search: "электролиты спорт", label: "Питание и вода" }, { id: "1CCfDeEbYHE", search: "питьевой режим", label: "Водный режим" }] },
+                    { sub: "МОДУЛЬ 14", title: "Восстановление после тренировки", img: lessonArt("clock", "ВОССТАНОВЛЕНИЕ", "ПОСЛЕ НАГРУЗКИ"), text: "После нагрузки: белок в течение 1–2 часов, сон, лёгкое движение при закрепощённости. Soreness (мышечная боль) — норма, но сильная боль требует отдыха. Восстановление — это не слабость, а часть тренировки. Чем лучше восстанавливаешься, тем больше тренируешься.", tips: ["Белок после тренировки", "Сон — главный восстановитель", "Лёгкое движение при болях, а не полный покой"], videos: [{ id: "Ndy3mCHHyLw", search: "восстановление после тренировки", label: "Растяжка: восстановление" }, { id: "1CCfDeEbYHE", search: "белок после тренировки", label: "Сколько белка нужно" }] },
+                    { sub: "МОДУЛЬ 15", title: "Дневной свет и режим дня", img: lessonArt("sun", "ДНЕВНОЙ РИТМ", "СВЕТ И РЕЖИМ"), text: "Дневной свет регулирует не только сон, но и настроение и аппетит. Минимум 20–30 минут на улице днём помогают держать циркадный ритм стабильным, особенно в тёмный сезон. Яркий свет утром и приглушённый вечером — принцип.", tips: ["20–30 минут на улице днём", "Утром — ярко, вечером — приглушённо", "Сезонная лампа — для тёмных месяцев"], videos: [{ id: "V6tLzhEbvhY", search: "дневной свет польза", label: "Свет и сон" }, { id: "vf0-t_QJ1HU", search: "режим дня", label: "Гигиена сна и режим" }] },
+                    { sub: "МОДУЛЬ 16", title: "Сон: качество и циклы", img: lessonArt("moon", "КАЧЕСТВО СНА", "ЦИКЛЫ"), text: "Сон — смена циклов (~90 минут): глубокий сон и REM. Просыпаться легче в конце цикла, поэтому ориентируйся на ~7.5 часов + время на засыпание. Качество сна важнее «08:00–23:00»: постоянство, темнота и прохлада дают больше длительности.", tips: ["Цикл ~90 минут", "7–8 часов + время на засыпание", "Темнота и прохлада решают качество"], videos: [{ id: "V6tLzhEbvhY", search: "фазы сна", label: "Фазы сна и гормоны" }, { id: "V6tLzhEbvhY", search: "глубокий сон", label: "Глубокий сон" }] },
+                    { sub: "МОДУЛЬ 17", title: "Отдых и «зелёное время»", img: lessonArt("sun", "ОТДЫХ", "ПРИРОДА"), text: "Время на природе снижает стресс и улучшает внимание. «Зелёное время» — 10–20 минут в день среди деревьев/парка — работает даже без тренировки. Отдых — это не бездействие, а восстановление ресурса внимания.", tips: ["10–20 минут на природе в день", "Прогулка = отдых внимания", "Природа снижает кортизол"], videos: [{ id: "n4My0aVWvaw", search: "время на природе", label: "Практика восстановления" }, { id: "9KA0jk-Qtj4", search: "отдых и восстановление", label: "Восстановление после выгорания" }] },
+                    { sub: "МОДУЛЬ 18", title: "Профилактика травм", img: lessonArt("body", "ТРАВМЫ", "ПРОФИЛАКТИКА"), text: "Травмы чаще связаны не с «хрупкостью», а с резкой нагрузкой, усталостью и плохой техникой. Разминка, постепенная прогрессия, сон и внимание к сигналам тела снижают риск. Боль — сигнал, а не повод «терпеть».", tips: ["Разминка перед нагрузкой", "Прогрессия, а не рывки", "Боль — сигнал остановиться"], videos: [{ id: "Ndy3mCHHyLw", search: "профилактика травм", label: "Растяжка: профилактика" }, { id: "vN-b5DHzF14", search: "разминка перед тренировкой", label: "Разминка и мобильность" }] },
+                    { sub: "МОДУЛЬ 19", title: "Энергия: дофамин и мотивация", img: lessonArt("bolt", "ДОФАМИН", "МОТИВАЦИЯ"), text: "Дофамин — про предвкушение и мотивацию, а не удовольствие. Прыжки между стимулами (соцсети, короткие видео) снижают чувствительность к тихой мотивации. Помогают: скука заранее, один источник стимула, движение. Мотивация строится через маленькие победы.", tips: ["Дофамин — про предвкушение", "Один источник стимула за раз", "Маленькие победы поднимают мотивацию"], videos: [{ id: "LhF3rK-xYJ4", search: "дофамин и мотивация", label: "Мотивация и привычки" }, { id: "LhF3rK-xYJ4", search: "мотивация психология", label: "Мотивация" }] },
+                    { sub: "МОДУЛЬ 20", title: "Итог: система здоровья", img: lessonArt("check", "ИТОГИ КУРСА", "СИСТЕМА ЗДОРОВЬЯ"), text: "Собери систему: сон 7–9 часов, свет утром, движение, белок и вода, мобильность и восстановление. Не нужно делать всё идеально — нужно делать базу стабильно. Проверь усвоение тестом и выбери 3 привычки на месяц.", tips: ["База стабильнее идеала", "3 привычки на месяц", "Сдай тест и проверь себя"] , videos: [{ id: "LhF3rK-xYJ4", search: "здоровый образ жизни система", label: "Система привычек" }, { id: "LhF3rK-xYJ4", search: "здоровые привычки", label: "Здоровые привычки" }] }
                 ],
                 quiz: [
                     { q: "Что синхронизирует циркадные ритмы?", opts: ["Свет", "Кофе", "Музыка"], ans: 0 },
@@ -1078,7 +1219,19 @@
                     { q: "На сколько безопасно увеличивать нагрузку в неделю?", opts: ["5–10%", "50%", "200%"], ans: 0 },
                     { q: "Что такое мобильность?", opts: ["Сила и контроль в полной амплитуде", "Скорость бега", "Только растяжка"], ans: 0 },
                     { q: "Сколько белка нужно тренирующемуся?", opts: ["~1.6–2 г/кг", "~0.1 г/кг", "Не нужно совсем"], ans: 0 },
-                    { q: "Признак перетренированности:", opts: ["Хроническая усталость и падение результатов", "Хороший аппетит", "Прилив энергии"], ans: 0 }
+                    { q: "Признак перетренированности:", opts: ["Хроническая усталость и падение результатов", "Хороший аппетит", "Прилив энергии"], ans: 0 },
+                    { q: "Осанка — это способность…", opts: ["Легко менять положение тела", "Стоять ровно часами", "Сидеть неподвижно"], ans: 0 },
+                    { q: "Что важнее в первых силовых тренировках?", opts: ["Техника, а не вес", "Максимальный вес", "Скорость"], ans: 0 },
+                    { q: "Зона 2 кардио — это когда…", opts: ["Можешь говорить, но не петь", "Не можешь говорить", "Бежишь на максимум"], ans: 0 },
+                    { q: "Обезвоживание 1–2%…", opts: ["Снижает силу и концентрацию", "Не влияет", "Улучшает форму"], ans: 0 },
+                    { q: "После тренировки полезно…", opts: ["Съесть белок и выспаться", "Ничего не есть", "Сразу новый тяжелый подход"], ans: 0 },
+                    { q: "Длительность сна-цикла примерно…", opts: ["90 минут", "10 минут", "5 часов"], ans: 0 },
+                    { q: "Дыхание 4-7-8 помогает…", opts: ["Быстрее заснуть", "Проснуться", "Набрать вес"], ans: 0 },
+                    { q: "Что делать каждые 30–40 минут сидения?", opts: ["Вставать и разминаться", "Ещё сидеть", "Пить кофе"], ans: 0 },
+                    { q: "Электролиты нужны при…", opts: ["Длительных тренировках с потоотделением", "Никогда", "Только зимой"], ans: 0 },
+                    { q: "Дофамин — это…", opts: ["Предвкушение и мотивация", "Гормон сна", "Витамин"], ans: 0 },
+                    { q: "Как снизить риск травм?", opts: ["Разминка + постепенная прогрессия", "Резкие рывки", "Терпеть боль"], ans: 0 },
+                    { q: "Итог курса:", opts: ["База стабильно + 3 привычки", "Идеал везде и сразу", "Ничего делать не надо"], ans: 0 }
                 ]
             }
         ];
@@ -1097,6 +1250,7 @@
             lbFilter: "total",
             englishDay: 1,
             englishMax: 1,
+            watchedVideos: {},
             completedCourses: [],
             skills: [],
             stats: {
@@ -1118,145 +1272,271 @@
         let quizAnswers = {};
         let breathTimer = null;
 
-        /* === МЯГКИЙ АУДИО-ДВИЖОК === */
+        /* === ПРОДВИНУТЫЙ АУДИО-ДВИЖОК: SFX + МУЗЫКА ПОД КАЖДЫЙ КУРС === */
         let audioCtx = null;
         let masterSfxGain = null;
         let masterMusicGain = null;
+        let musicFilter = null;
         let musicInterval = null;
         let musicStep = 0;
+        let currentTheme = "default";
+
+        /* Музыкальные темы: аккорды в Гц + арпеджио + настройки */
+        const MUSIC_THEMES = {
+            default: {
+                name: "ГЛАВНЫЙ КОНТУР",
+                chords: [[220.0, 261.63, 329.63, 493.88], [174.61, 220.0, 261.63, 329.63], [130.81, 196.0, 246.94, 293.66], [196.0, 246.94, 293.66, 329.63]],
+                arp: [523.25, 659.25, 587.33, 493.88, 440.0, 523.25, 659.25, 783.99],
+                bass: [110.0, 87.31, 65.41, 98.0],
+                wave: "sine", arpWave: "triangle", filter: 680, pad: 0.13, arpGain: 0.11, tempo: 2000, drums: false
+            },
+            english: {
+                name: "FOCUS // АНГЛИЙСКИЙ",
+                chords: [[261.63, 329.63, 392.0, 523.25], [246.94, 311.13, 369.99, 493.88], [220.0, 277.18, 329.63, 440.0], [196.0, 246.94, 293.66, 392.0]],
+                arp: [523.25, 587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33],
+                bass: [130.81, 123.47, 110.0, 98.0],
+                wave: "sine", arpWave: "sine", filter: 1200, pad: 0.10, arpGain: 0.10, tempo: 1600, drums: true
+            },
+            meditation: {
+                name: "DEEP CALM // МЕДИТАЦИЯ",
+                chords: [[174.61, 261.63, 349.23, 440.0], [155.56, 233.08, 311.13, 392.0], [130.81, 196.0, 261.63, 329.63], [146.83, 220.0, 293.66, 349.23]],
+                arp: [349.23, 392.0, 440.0, 523.25, 440.0, 392.0, 349.23, 311.13],
+                bass: [87.31, 77.78, 65.41, 73.42],
+                wave: "sine", arpWave: "sine", filter: 520, pad: 0.16, arpGain: 0.06, tempo: 3400, drums: false
+            },
+            psycho: {
+                name: "INSIGHT // ПСИХОЛОГИЯ",
+                chords: [[196.0, 233.08, 293.66, 349.23], [174.61, 220.0, 261.63, 329.63], [164.81, 196.0, 246.94, 311.13], [146.83, 185.0, 220.0, 293.66]],
+                arp: [392.0, 466.16, 587.33, 698.46, 587.33, 466.16, 392.0, 349.23],
+                bass: [98.0, 87.31, 82.41, 73.42],
+                wave: "triangle", arpWave: "sine", filter: 900, pad: 0.12, arpGain: 0.09, tempo: 2400, drums: false
+            },
+            body: {
+                name: "PULSE // ТЕЛО",
+                chords: [[220.0, 277.18, 329.63, 440.0], [196.0, 246.94, 293.66, 392.0], [174.61, 220.0, 261.63, 349.23], [165.0, 207.65, 246.94, 329.63]],
+                arp: [440.0, 523.25, 659.25, 523.25, 440.0, 392.0, 523.25, 659.25],
+                bass: [110.0, 98.0, 87.31, 82.41],
+                wave: "triangle", arpWave: "triangle", filter: 1000, pad: 0.11, arpGain: 0.10, tempo: 1400, drums: true
+            }
+        };
+
+        function themeForCourse(courseId) {
+            if (courseId === "c_english") return "english";
+            if (courseId === "c_meditation") return "meditation";
+            if (courseId === "c_psycho") return "psycho";
+            if (courseId === "c_body") return "body";
+            return "default";
+        }
 
         function ensureAudio() {
             if (!audioCtx) {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (!AC) return null;
                 audioCtx = new AC();
+                const comp = audioCtx.createDynamicsCompressor();
+                comp.threshold.value = -18;
+                comp.ratio.value = 4;
+                comp.connect(audioCtx.destination);
 
                 masterSfxGain = audioCtx.createGain();
-                masterSfxGain.gain.value = (state.sfxVol / 100) * 0.28;
-                masterSfxGain.connect(audioCtx.destination);
+                masterSfxGain.gain.value = (state.sfxVol / 100) * 0.30;
+                masterSfxGain.connect(comp);
 
                 masterMusicGain = audioCtx.createGain();
-                masterMusicGain.gain.value = (state.musicVol / 100) * 0.16;
-                const filter = audioCtx.createBiquadFilter();
-                filter.type = "lowpass";
-                filter.frequency.value = 680;
-                masterMusicGain.connect(filter);
-                filter.connect(audioCtx.destination);
+                masterMusicGain.gain.value = (state.musicVol / 100) * 0.18;
+                musicFilter = audioCtx.createBiquadFilter();
+                musicFilter.type = "lowpass";
+                musicFilter.frequency.value = 680;
+                musicFilter.Q.value = 0.7;
+                masterMusicGain.connect(musicFilter);
+                musicFilter.connect(comp);
             }
             if (audioCtx.state === "suspended") audioCtx.resume();
             return audioCtx;
         }
 
+        function applyMusicTheme(theme) {
+            currentTheme = theme;
+            const t = MUSIC_THEMES[theme] || MUSIC_THEMES.default;
+            if (musicFilter && audioCtx) musicFilter.frequency.setTargetAtTime(t.filter, audioCtx.currentTime, 0.4);
+        }
+
+        /* Универсальный тон с ADSR-огибающей */
+        function tone(freq, opts) {
+            const c = ensureAudio();
+            if (!c) return;
+            const o = opts || {};
+            const now = c.currentTime + (o.delay || 0);
+            const dur = o.dur || 0.18;
+            const osc = c.createOscillator();
+            const g = c.createGain();
+            osc.type = o.wave || "sine";
+            osc.frequency.setValueAtTime(freq, now);
+            if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, now + dur);
+            if (o.detune) osc.detune.setValueAtTime(o.detune, now);
+            const peak = o.peak == null ? 0.2 : o.peak;
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(peak, now + (o.attack || 0.012));
+            g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+            let dest = o.music ? masterMusicGain : masterSfxGain;
+            if (o.pan != null && c.createStereoPanner) {
+                const p = c.createStereoPanner();
+                p.pan.value = o.pan;
+                osc.connect(g); g.connect(p); p.connect(dest);
+            } else {
+                osc.connect(g); g.connect(dest);
+            }
+            osc.start(now);
+            osc.stop(now + dur + 0.02);
+        }
+
+        /* Короткий шумовой всплеск (для кликов/удара) */
+        function noiseBurst(dur, peak, filterFreq) {
+            const c = ensureAudio();
+            if (!c) return;
+            const len = Math.floor(c.sampleRate * dur);
+            const buf = c.createBuffer(1, len, c.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+            const src = c.createBufferSource();
+            src.buffer = buf;
+            const f = c.createBiquadFilter();
+            f.type = "bandpass";
+            f.frequency.value = filterFreq || 1800;
+            f.Q.value = 1.2;
+            const g = c.createGain();
+            g.gain.value = peak == null ? 0.08 : peak;
+            src.connect(f); f.connect(g); g.connect(masterSfxGain);
+            src.start();
+        }
+
+        /* --- SFX --- */
         function playSoftClick(freq = 523.25) {
             if (!state.sfx) return;
-            const ctx = ensureAudio();
-            if (!ctx) return;
-            const now = ctx.currentTime;
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(freq, now);
-            osc.frequency.exponentialRampToValueAtTime(freq * 1.15, now + 0.08);
-            g.gain.setValueAtTime(0.001, now);
-            g.gain.linearRampToValueAtTime(0.22, now + 0.015);
-            g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-            osc.connect(g);
-            g.connect(masterSfxGain);
-            osc.start(now);
-            osc.stop(now + 0.16);
+            tone(freq, { wave: "sine", dur: 0.14, peak: 0.20, to: freq * 1.18 });
+            tone(freq * 2, { wave: "sine", dur: 0.06, peak: 0.05, pan: 0.2 });
+            noiseBurst(0.035, 0.028, 3200);
+        }
+
+        function playCloseModal() {
+            if (!state.sfx) return;
+            tone(392, { wave: "sine", dur: 0.14, peak: 0.13, to: 294 });
+            tone(220, { wave: "sine", dur: 0.2, peak: 0.08, delay: 0.05 });
+        }
+
+        function playTabSwitch(side) {
+            if (!state.sfx) return;
+            const base = side === "right" ? 520 : 400;
+            tone(base, { wave: "triangle", dur: 0.12, peak: 0.16 });
+            tone(base * 1.5, { wave: "sine", dur: 0.16, delay: 0.05, peak: 0.10 });
+            noiseBurst(0.05, 0.04, 2400);
         }
 
         function playSuccessChord() {
             if (!state.sfx) return;
-            const ctx = ensureAudio();
-            if (!ctx) return;
-            [523.25, 659.25, 783.99, 987.77].forEach((freq, idx) => {
-                const now = ctx.currentTime + idx * 0.07;
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = "triangle";
-                osc.frequency.setValueAtTime(freq, now);
-                g.gain.setValueAtTime(0.001, now);
-                g.gain.linearRampToValueAtTime(0.22, now + 0.02);
-                g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-                osc.connect(g);
-                g.connect(masterSfxGain);
-                osc.start(now);
-                osc.stop(now + 0.6);
+            [523.25, 659.25, 783.99, 987.77, 1318.5].forEach((f, i) => {
+                tone(f, { wave: "triangle", dur: 0.6, peak: 0.2, delay: i * 0.07 });
+                tone(f * 0.5, { wave: "sine", dur: 0.5, peak: 0.07, delay: i * 0.07 });
             });
+        }
+
+        function playLevelUp() {
+            if (!state.sfx) return;
+            const seq = [392.0, 523.25, 659.25, 783.99, 1046.5];
+            seq.forEach((f, i) => tone(f, { wave: "triangle", dur: 0.45, peak: 0.22, delay: i * 0.09 }));
+            seq.forEach((f, i) => tone(f * 2, { wave: "sine", dur: 0.3, peak: 0.05, delay: i * 0.09 }));
+            noiseBurst(0.25, 0.05, 3000);
         }
 
         function playGentleError() {
             if (!state.sfx) return;
-            const ctx = ensureAudio();
-            if (!ctx) return;
-            const now = ctx.currentTime;
-            const osc = ctx.createOscillator();
-            const g = ctx.createGain();
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(220, now);
-            osc.frequency.exponentialRampToValueAtTime(165, now + 0.18);
-            g.gain.setValueAtTime(0.001, now);
-            g.gain.linearRampToValueAtTime(0.25, now + 0.02);
-            g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-            osc.connect(g);
-            g.connect(masterSfxGain);
-            osc.start(now);
-            osc.stop(now + 0.25);
+            tone(233.08, { wave: "sine", dur: 0.2, peak: 0.22, to: 174.61 });
+            tone(155.56, { wave: "triangle", dur: 0.26, peak: 0.12, delay: 0.06 });
+        }
+
+        function playAnswerCorrect() {
+            if (!state.sfx) return;
+            tone(659.25, { wave: "sine", dur: 0.14, peak: 0.18 });
+            tone(987.77, { wave: "sine", dur: 0.22, peak: 0.14, delay: 0.07 });
+        }
+
+        function playAnswerWrong() {
+            if (!state.sfx) return;
+            tone(311.13, { wave: "triangle", dur: 0.18, peak: 0.18, to: 246.94 });
+        }
+
+        function playDayUnlock() {
+            if (!state.sfx) return;
+            tone(880, { wave: "sine", dur: 0.2, peak: 0.16 });
+            tone(1174.66, { wave: "sine", dur: 0.3, peak: 0.12, delay: 0.08 });
+        }
+
+        function playBreathPhase(phase) {
+            if (!state.sfx) return;
+            const map = { inhale: 349.23, hold: 440.0, exhale: 261.63, rest: 220.0 };
+            tone(map[phase] || 330, { wave: "sine", dur: 0.35, peak: 0.10, attack: 0.08 });
+        }
+
+        function playOpenModal() {
+            if (!state.sfx) return;
+            tone(392, { wave: "sine", dur: 0.16, peak: 0.14 });
+            tone(587.33, { wave: "sine", dur: 0.24, peak: 0.12, delay: 0.06 });
+        }
+
+        /* --- МУЗЫКА --- */
+        function scheduleChord(freqs, now, theme) {
+            const c = audioCtx;
+            freqs.forEach((freq, i) => {
+                const osc = c.createOscillator();
+                const g = c.createGain();
+                osc.type = theme.wave;
+                osc.frequency.setValueAtTime(freq, now);
+                g.gain.setValueAtTime(0.0001, now);
+                g.gain.linearRampToValueAtTime(theme.pad, now + 1.2 + i * 0.15);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 4.6);
+                osc.connect(g); g.connect(masterMusicGain);
+                osc.start(now); osc.stop(now + 4.8);
+            });
         }
 
         function playAmbientStep() {
             if (!state.music) return;
-            const ctx = ensureAudio();
-            if (!ctx) return;
-            const now = ctx.currentTime;
-            const chords = [
-                [220.0, 261.63, 329.63, 493.88],
-                [174.61, 220.0, 261.63, 329.63],
-                [130.81, 196.0, 246.94, 293.66],
-                [196.0, 246.94, 293.66, 329.63]
-            ];
-            const melody = [523.25, 659.25, 587.33, 493.88, 440.0, 523.25, 659.25, 783.99];
+            const c = ensureAudio();
+            if (!c) return;
+            const theme = MUSIC_THEMES[currentTheme] || MUSIC_THEMES.default;
+            const now = c.currentTime;
+            const chordIdx = Math.floor(musicStep / 2) % theme.chords.length;
 
             if (musicStep % 2 === 0) {
-                const chord = chords[Math.floor(musicStep / 2) % chords.length];
-                chord.forEach(freq => {
-                    const osc = ctx.createOscillator();
-                    const g = ctx.createGain();
-                    osc.type = "sine";
-                    osc.frequency.setValueAtTime(freq, now);
-                    g.gain.setValueAtTime(0.001, now);
-                    g.gain.linearRampToValueAtTime(0.14, now + 0.9);
-                    g.gain.exponentialRampToValueAtTime(0.001, now + 3.8);
-                    osc.connect(g);
-                    g.connect(masterMusicGain);
-                    osc.start(now);
-                    osc.stop(now + 4.0);
-                });
+                scheduleChord(theme.chords[chordIdx], now, theme);
+                const bassFreq = theme.bass[Math.floor(musicStep / 4) % theme.bass.length];
+                tone(bassFreq, { music: true, wave: "sine", dur: 3.4, peak: 0.10, attack: 0.4 });
             }
 
-            const bOsc = ctx.createOscillator();
-            const bGain = ctx.createGain();
-            bOsc.type = "triangle";
-            bOsc.frequency.setValueAtTime(melody[musicStep % melody.length], now + 0.2);
-            bGain.gain.setValueAtTime(0.001, now + 0.2);
-            bGain.gain.linearRampToValueAtTime(0.12, now + 0.25);
-            bGain.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
-            bOsc.connect(bGain);
-            bGain.connect(masterMusicGain);
-            bOsc.start(now + 0.2);
-            bOsc.stop(now + 2.0);
+            const arpNote = theme.arp[musicStep % theme.arp.length];
+            tone(arpNote, { music: true, wave: theme.arpWave, dur: 1.6, peak: theme.arpGain, delay: 0.15, pan: Math.sin(musicStep) * 0.35 });
+
+            if (theme.drums && musicStep % 2 === 0) {
+                tone(70, { music: true, wave: "sine", dur: 0.18, peak: 0.10, to: 45 });
+            }
+
             musicStep++;
+        }
+
+        function startMusicLoop() {
+            clearInterval(musicInterval);
+            const theme = MUSIC_THEMES[currentTheme] || MUSIC_THEMES.default;
+            playAmbientStep();
+            musicInterval = setInterval(playAmbientStep, theme.tempo);
         }
 
         function toggleMusic() {
             state.music = !state.music;
             if (state.music) {
                 ensureAudio();
-                clearInterval(musicInterval);
-                playAmbientStep();
-                musicInterval = setInterval(playAmbientStep, 2000);
-                showToast("МУЗЫКА ВКЛЮЧЕНА");
+                const th = MUSIC_THEMES[currentTheme] || MUSIC_THEMES.default;
+                startMusicLoop();
+                showToast(`МУЗЫКА ВКЛ // ${th.name}`);
             } else {
                 clearInterval(musicInterval);
                 musicInterval = null;
@@ -1276,7 +1556,7 @@
         function setMusicVol(val) {
             state.musicVol = parseInt(val, 10);
             if (masterMusicGain && audioCtx) {
-                masterMusicGain.gain.setTargetAtTime((state.musicVol / 100) * 0.16, audioCtx.currentTime, 0.05);
+                masterMusicGain.gain.setTargetAtTime((state.musicVol / 100) * 0.18, audioCtx.currentTime, 0.05);
             }
             document.getElementById("lbl-music-vol").innerText = `${state.musicVol}%`;
             saveState();
@@ -1285,7 +1565,7 @@
         function setSfxVol(val) {
             state.sfxVol = parseInt(val, 10);
             if (masterSfxGain && audioCtx) {
-                masterSfxGain.gain.setTargetAtTime((state.sfxVol / 100) * 0.28, audioCtx.currentTime, 0.05);
+                masterSfxGain.gain.setTargetAtTime((state.sfxVol / 100) * 0.30, audioCtx.currentTime, 0.05);
             }
             document.getElementById("lbl-sfx-vol").innerText = `${state.sfxVol}%`;
             saveState();
@@ -1313,6 +1593,7 @@
             state.stats = JSON.parse(JSON.stringify(DEFAULT_STATE.stats));
             state.englishDay = 1;
             state.englishMax = 1;
+            state.watchedVideos = {};
             playGentleError();
             saveState();
             renderAll();
@@ -1383,7 +1664,10 @@
         }
 
         function switchView(name) {
-            playSoftClick(480);
+            const order = ["home", "courses", "arena", "profile"];
+            const cur = (document.querySelector(".dock-btn.active") || {}).dataset;
+            const dir = cur && order.indexOf(name) > order.indexOf(cur.view) ? "right" : "left";
+            playTabSwitch(dir);
             document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
             document.getElementById(`view-${name}`).classList.add("active");
             document.querySelectorAll(".dock-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
@@ -1529,7 +1813,9 @@
                 if (!state.englishDay) state.englishDay = 1;
                 if (!state.englishMax) state.englishMax = 1;
             }
-            playSoftClick(580);
+            playOpenModal();
+            applyMusicTheme(themeForCourse(c.id));
+            if (state.music) startMusicLoop();
             document.getElementById("mc-title").innerText = c.title.toUpperCase();
             renderCourseLessons(c);
             document.getElementById("modal-course").classList.add("open");
@@ -1545,7 +1831,7 @@
                         ${l.img ? `<img class="lesson-img" src="${l.img}" alt="${l.title}">` : ""}
                         <div style="color:var(--text); line-height:1.55;">${l.text}</div>
                         ${l.tips ? `<ul class="tips-list">${l.tips.map(t => `<li>${t}</li>`).join("")}</ul>` : ""}
-                        ${l.video ? videoBlock(l.video, l.videoSearch || l.title, l.videoLabel) : ""}
+                        ${(l.video || l.videos || l.videoSearch) ? videoBlock(l.video, l.videoSearch || l.title, l.videoLabel, l.videos) : ""}
                     </div>
                 `).join("")}
                 ${c.hasBreathingWidget ? `
@@ -1558,24 +1844,69 @@
             `;
         }
 
+        /* === ПОСЛЕДОВАТЕЛЬНАЯ РАЗБЛОКИРОВКА ДНЕЙ === */
+        function dayVideoKey(c, n) { return c.id + ":d" + n; }
+
+        function isDayVideoWatched(c, n) {
+            return !!(state.watchedVideos && state.watchedVideos[dayVideoKey(c, n)]);
+        }
+
+        function isDayUnlocked(c, n) {
+            if (n <= 1) return true;
+            // день открыт, только если все предыдущие дни пройдены (видео просмотрено)
+            for (let i = 1; i < n; i++) {
+                if (!isDayVideoWatched(c, i)) return false;
+            }
+            return true;
+        }
+
+        function currentDayIndex(c) {
+            for (let i = 1; i <= c.days.length; i++) {
+                if (!isDayVideoWatched(c, i)) return i;
+            }
+            return c.days.length;
+        }
+
+        function markDayVideoWatched(c, n) {
+            if (!state.watchedVideos) state.watchedVideos = {};
+            const key = dayVideoKey(c, n);
+            if (state.watchedVideos[key]) return false;
+            state.watchedVideos[key] = true;
+            if (n + 1 > (state.englishMax || 1) && n < c.days.length) state.englishMax = n + 1;
+            saveState();
+            return true;
+        }
+
         function renderDayPlan(c) {
-            const day = state.englishDay || 1;
-            const max = state.englishMax || 1;
+            let day = state.englishDay || 1;
+            // не даём смотреть закрытый день
+            if (!isDayUnlocked(c, day)) day = currentDayIndex(c);
             const d = c.days[day - 1];
+            const watched = isDayVideoWatched(c, day);
+            const nextUnlocked = watched && day < c.days.length;
+            const doneCount = c.days.filter((_, i) => isDayVideoWatched(c, i + 1)).length;
             const weeks = ["НЕДЕЛЯ 01 // ФУНДАМЕНТ", "НЕДЕЛЯ 02 // ДЕЙСТВИЯ И ВРЕМЯ", "НЕДЕЛЯ 03 // ПРОШЛОЕ И БУДУЩЕЕ", "НЕДЕЛЯ 04 // СЛОВАРЬ И ПРАКТИКА"];
             const week = weeks[Math.floor((day - 1) / 7)] || "";
+            const lockedCount = c.days.filter((_, i) => !isDayUnlocked(c, i + 1)).length;
             document.getElementById("mc-body").innerHTML = `
                 <div class="day-nav">
                     <button class="t-btn" onclick="gotoDay(${day - 1})" ${day <= 1 ? 'style="visibility:hidden;"' : ''}>← ПРЕД.</button>
                     <span class="day-label">ДЕНЬ ${day} / ${c.days.length}</span>
                     <button class="t-btn" onclick="gotoDay(${day + 1})" ${day >= c.days.length ? 'style="visibility:hidden;"' : ''}>СЛЕД. →</button>
                 </div>
-                <div class="day-progress"><div class="day-progress-fill" style="width:${(max / c.days.length) * 100}%;"></div></div>
+                <div class="day-progress"><div class="day-progress-fill" style="width:${(doneCount / c.days.length) * 100}%;"></div></div>
+                <div style="display:flex; justify-content:space-between; font-size:9px; color:var(--ash); margin-bottom:8px; letter-spacing:0.06em;">
+                    <span>ПРОЙДЕНО: <b style="color:var(--amber);">${doneCount} / ${c.days.length}</b></span>
+                    <span>${lockedCount ? `ЗАКРЫТО: ${lockedCount}` : "ВСЕ ДНИ ОТКРЫТЫ"}</span>
+                </div>
                 <div class="day-grid">
                     ${c.days.map((_, i) => {
                         const n = i + 1;
-                        const cls = n === day ? 'cur' : (n <= max ? 'done' : '');
-                        return `<button class="day-chip ${cls}" onclick="gotoDay(${n})">${n}</button>`;
+                        const unlocked = isDayUnlocked(c, n);
+                        const w = isDayVideoWatched(c, n);
+                        const cls = n === day ? 'cur' : (w ? 'done' : (unlocked ? '' : 'locked'));
+                        const label = w ? '✓' : (unlocked ? n : '🔒');
+                        return `<button class="day-chip ${cls}" onclick="gotoDay(${n})" title="${unlocked ? "День " + n : "Сначала пройди предыдущие дни"}">${label}</button>`;
                     }).join("")}
                 </div>
                 <div class="lesson-box">
@@ -1589,21 +1920,39 @@
                         <div class="vocab-grid">${d.vocab.map(v => `<div class="vocab-row"><span class="en">${v[0]}</span><span class="ru">${v[1]}</span></div>`).join("")}</div>
                     ` : ""}
                     ${d.tips ? `<ul class="tips-list">${d.tips.map(t => `<li>${t}</li>`).join("")}</ul>` : ""}
-                    ${d.video ? videoBlock(d.video, d.videoSearch || d.title, d.videoLabel) : ""}
+                    <div class="video-req ${watched ? 'video-ok' : 'video-must'}">
+                        ${watched
+                            ? `<span class="video-req-badge">✓ ВИДЕО ПРОСМОТРЕНО</span><span class="video-req-txt">День засчитан. Переходи к следующему.</span>`
+                            : `<span class="video-req-badge">! ОБЯЗАТЕЛЬНО</span><span class="video-req-txt">Посмотри видеоурок, чтобы открыть следующий день.</span>`}
+                    </div>
+                    <div data-video-day="${day}">${(d.video || d.videos || d.videoSearch) ? videoBlock(d.video, d.videoSearch || d.title, d.videoLabel, d.videos, day) : ""}</div>
                     <div style="margin-top:12px;">
-                        <button class="t-btn t-btn-amber" style="width:100%;" onclick="gotoDay(${day + 1})" ${day >= c.days.length ? 'disabled' : ''}>${day >= c.days.length ? 'КУРС ПРОЙДЕН — ПЕРЕЙДИ К ТЕСТУ' : 'СЛЕДУЮЩИЙ ДЕНЬ →'}</button>
+                        ${watched
+                            ? (day >= c.days.length
+                                ? `<button class="t-btn t-btn-amber" style="width:100%;" onclick="renderCourseQuiz()">КУРС ПРОЙДЕН — ПЕРЕЙДИ К ТЕСТУ</button>`
+                                : `<button class="t-btn t-btn-amber" style="width:100%;" onclick="gotoDay(${day + 1})">СЛЕДУЮЩИЙ ДЕНЬ →</button>`)
+                            : `<button class="t-btn" style="width:100%; opacity:0.55; cursor:not-allowed;" onclick="blockedNextDay(${day})">🔒 СНАЧАЛА ПОСМОТРИ ВИДЕО</button>`}
                     </div>
                 </div>
                 <button class="t-btn t-btn-amber" style="width:100%; margin-top:4px;" onclick="renderCourseQuiz()">ПЕРЕЙТИ К ФИНАЛЬНОМУ ТЕСТУ (${c.quiz.length} ВОПРОСОВ)</button>
             `;
         }
 
+        function blockedNextDay(day) {
+            playGentleError();
+            showToast("СНАЧАЛА ПОСМОТРИ ВИДЕО ДНЯ " + day);
+        }
+
         function gotoDay(n) {
             const c = activeCourse;
             if (!c || !c.hasDayPlan) return;
             n = Math.max(1, Math.min(c.days.length, n));
+            if (!isDayUnlocked(c, n)) {
+                playGentleError();
+                showToast("ДЕНЬ " + n + " ЗАКРЫТ // ПРОЙДИ ДНИ ДО НЕГО");
+                return;
+            }
             state.englishDay = n;
-            if (n > (state.englishMax || 1)) state.englishMax = n;
             playSoftClick(480);
             saveState();
             renderDayPlan(c);
@@ -1612,12 +1961,17 @@
         function startBreathing() {
             clearInterval(breathTimer);
             const phases = ["ВДОХ (4с)", "ЗАДЕРЖКА (4с)", "ВЫДОХ (4с)", "ПАУЗА (4с)"];
+            const keys = ["inhale", "hold", "exhale", "rest"];
             let sec = 0;
             const el = document.getElementById("breath-status");
             playSoftClick(520);
+            playBreathPhase("inhale");
+            let lastPhase = 0;
             breathTimer = setInterval(() => {
                 if (!el) { clearInterval(breathTimer); return; }
-                el.innerText = `${phases[Math.floor(sec / 4) % 4]} — ${4 - (sec % 4)}с`;
+                const phaseIdx = Math.floor(sec / 4) % 4;
+                if (phaseIdx !== lastPhase) { lastPhase = phaseIdx; playBreathPhase(keys[phaseIdx]); }
+                el.innerText = `${phases[phaseIdx]} — ${4 - (sec % 4)}с`;
                 sec++;
                 if (sec >= 16) {
                     clearInterval(breathTimer);
@@ -1656,6 +2010,12 @@
             renderCourseQuiz();
         }
 
+        function pickAnswerSound(qi, oi) {
+            const c = activeCourse;
+            if (c && c.quiz[qi] && c.quiz[qi].ans === oi) playAnswerCorrect();
+            else playAnswerWrong();
+        }
+
         function submitQuiz() {
             const c = activeCourse;
             if (!c) return;
@@ -1669,11 +2029,14 @@
             }
 
             if (!state.completedCourses.includes(c.id)) {
+                const beforeLvl = Math.floor(state.stats[c.pillar].xp / 100);
                 state.completedCourses.push(c.id);
                 state.stats[c.pillar].xp += c.xp;
+                const afterLvl = Math.floor(state.stats[c.pillar].xp / 100);
                 if (!state.skills.includes(c.skillName)) state.skills.push(c.skillName);
                 burstParticles();
-                playSuccessChord();
+                if (afterLvl > beforeLvl) playLevelUp();
+                else playSuccessChord();
                 showToast(`ТЕСТ СДАН! +${c.xp} XP И НОВЫЙ НАВЫК`);
             } else {
                 playSuccessChord();
@@ -1743,7 +2106,7 @@
         }
 
         function openSettings() {
-            playSoftClick(540);
+            playOpenModal();
             syncSettingsUI();
             document.getElementById("modal-settings").classList.add("open");
         }
@@ -1753,6 +2116,10 @@
             document.getElementById("btn-music").classList.toggle("active", state.music);
             document.getElementById("sw-music").innerText = state.music ? "ВКЛ" : "ВЫКЛ";
             document.getElementById("sw-music").classList.toggle("active", state.music);
+            const thName = (MUSIC_THEMES[currentTheme] || MUSIC_THEMES.default).name;
+            const lblTheme = document.getElementById("lbl-theme");
+            if (lblTheme) lblTheme.innerText = "Тема: " + thName.toLowerCase();
+            renderThemePicker();
             document.getElementById("sw-sfx").innerText = state.sfx ? "ВКЛ" : "ВЫКЛ";
             document.getElementById("sw-sfx").classList.toggle("active", state.sfx);
             document.getElementById("sw-fx").innerText = state.fxEnabled ? "ВКЛ" : "ВЫКЛ";
@@ -1764,9 +2131,28 @@
             document.getElementById("inp-username").value = state.username;
         }
 
+        function renderThemePicker() {
+            const el = document.getElementById("theme-picker");
+            if (!el) return;
+            el.innerHTML = Object.keys(MUSIC_THEMES).map(k => `
+                <button class="t-btn ${currentTheme === k ? "t-btn-amber" : ""}" style="font-size:9px; padding:6px 4px;" onclick="selectTheme('${k}')">${MUSIC_THEMES[k].name.split(" // ")[0]}</button>
+            `).join("");
+        }
+
+        function selectTheme(key) {
+            applyMusicTheme(key);
+            playSoftClick(620);
+            if (state.music) startMusicLoop();
+            syncSettingsUI();
+            showToast("ТЕМА: " + (MUSIC_THEMES[key] || MUSIC_THEMES.default).name);
+        }
+
         function closeModals() {
             clearInterval(breathTimer);
+            playCloseModal();
             document.querySelectorAll(".modal-backdrop").forEach(m => m.classList.remove("open"));
+            applyMusicTheme("default");
+            if (state.music) startMusicLoop();
         }
 
         function renderAll() {
