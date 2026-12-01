@@ -43,10 +43,14 @@
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="color-scheme" content="dark">
 
-    <!-- Адрес бэкенда. Только https. Пустая строка = офлайн-режим
-         (прогресс остаётся в localStorage, сервер не вызывается).
-         Значение проверяется по whitelist-регексу в API_BASE_URL. -->
-    <meta name="api-base" content="">
+    <!-- Адрес бэкенда (Render). Только https; проверяется whitelist-регексом
+         в API_BASE_URL. Через него приложение узнаёт статус доступа:
+         пробный период / подписка / блокировка. -->
+    <meta name="api-base" content="https://life-os-backend-mthw.onrender.com">
+
+    <!-- Ссылка на бота: нужна для оплаты подписки (кнопка «Открыть оплату»).
+         Формат строго https://t.me/<username>. -->
+    <meta name="bot-url" content="https://t.me/Obsession_Learn_Bot">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
@@ -747,13 +751,110 @@
             pointer-events: none;
             z-index: 450;
         }
+
+        /* ===== ЭКРАН БЛОКИРОВКИ (нет доступа) ===== */
+        .access-gate {
+            position: fixed;
+            inset: 0;
+            z-index: 900;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: var(--bg);
+            overflow-y: auto;
+        }
+        .access-gate[hidden] { display: none; }
+        .access-gate-box {
+            width: 100%;
+            max-width: 380px;
+            border: 1px solid var(--line-bright);
+            background: var(--bg-panel);
+            padding: 22px 18px;
+            text-align: center;
+        }
+        .access-gate-icon {
+            font-size: 34px;
+            line-height: 1;
+            margin-bottom: 10px;
+        }
+        .access-gate-title {
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 19px;
+            font-weight: 700;
+            color: var(--amber-bright);
+            letter-spacing: 0.04em;
+            margin-bottom: 8px;
+        }
+        .access-gate-text {
+            font-size: 11px;
+            color: var(--ash);
+            line-height: 1.6;
+            margin-bottom: 14px;
+        }
+        .access-gate-plans {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            margin-bottom: 16px;
+        }
+        .access-plan-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border: 1px solid var(--line);
+            background: var(--bg-panel-2);
+            padding: 9px 11px;
+            font-size: 11px;
+        }
+        .access-plan-row.best {
+            border-color: var(--amber-dim);
+            background: rgba(226, 190, 125, 0.07);
+        }
+        .access-plan-price { color: var(--amber-bright); font-weight: 700; }
+        .access-plan-badge {
+            font-size: 9px;
+            color: #8fd6b4;
+            margin-left: 6px;
+        }
+        .access-gate-btn { width: 100%; }
+        .access-gate-foot {
+            margin-top: 10px;
+            font-size: 9px;
+            color: var(--ash);
+            line-height: 1.5;
+        }
     </style>
 </head>
 <body>
     <canvas id="fx-canvas"></canvas>
     <div class="toast" id="toast">СИСТЕМА ГОТОВА</div>
 
-    <div class="hud-shell">
+    <!--
+      ЭКРАН БЛОКИРОВКИ.
+      Показывается, когда пробный период закончился и нет активной подписки.
+      Это удобство для пользователя, а НЕ защита: его легко убрать через
+      DevTools. Настоящая защита — на сервере: /courses/complete и
+      /workouts/submit требуют действующий доступ и отвечают 402.
+    -->
+    <div id="access-gate" class="access-gate" hidden>
+        <div class="access-gate-box">
+            <div class="access-gate-icon">⏳</div>
+            <div class="access-gate-title" id="gate-title">ПРОБНЫЙ ПЕРИОД ЗАВЕРШЁН</div>
+            <div class="access-gate-text" id="gate-text">
+                Доступ к тренажёру открывается по подписке.
+            </div>
+            <div id="gate-plans" class="access-gate-plans"></div>
+            <button class="t-btn t-btn-amber access-gate-btn" onclick="openBotForPayment()">
+                ОТКРЫТЬ ОПЛАТУ В БОТЕ
+            </button>
+            <div class="access-gate-foot" id="gate-foot">
+                Оплата проходит в Telegram Stars.
+            </div>
+        </div>
+    </div>
+
+    <div class="hud-shell" id="hud-shell">
         <!-- ВЕРХНЯЯ ПАНЕЛЬ КАК НА РЕФЕРЕНСЕ -->
         <div class="top-strip">
             <div class="top-left">
@@ -3294,6 +3395,14 @@
             return /^https:\/\/[a-z0-9.\-]+(:\d+)?(\/[^\s]*)?$/i.test(raw) ? raw.replace(/\/+$/, "") : "";
         })();
 
+        /* Ссылка на бота — для оплаты подписки и вызова экрана оплаты.
+           Только t.me, чтобы в href нельзя было подставить чужой домен. */
+        const BOT_URL = (function () {
+            const meta = document.querySelector('meta[name="bot-url"]');
+            const raw = (meta && meta.getAttribute("content")) || "";
+            return /^https:\/\/t\.me\/[A-Za-z0-9_]{4,32}$/.test(raw) ? raw : "";
+        })();
+
         /* Запрос к API с проверкой подписи на сервере.
            Возвращает {ok, status, data, reason}. */
         async function apiFetch(path, options) {
@@ -3323,6 +3432,113 @@
             }
         }
 
+        /* ===== КОНТРОЛЬ ДОСТУПА =====
+           После трёх дней пробного периода приложение закрывается, пока нет
+           подписки. Сервер — источник истины: GET /access возвращает
+           allowed/reason/trial_days_left.
+
+           Если сервер недоступен, приложение НЕ блокируем: иначе пользователь
+           с оплаченной подпиской остался бы без доступа из-за сетевого сбоя.
+           Серверная защита при этом никуда не девается. */
+        let ACCESS_STATE = { checked: false, allowed: true, available: false };
+
+        function showAccessGate(info) {
+            const gate = document.getElementById("access-gate");
+            const shell = document.getElementById("hud-shell");
+            if (!gate) return;
+            gate.hidden = false;
+            if (shell) shell.style.display = "none";
+
+            const title = document.getElementById("gate-title");
+            const text = document.getElementById("gate-text");
+            const foot = document.getElementById("gate-foot");
+            if (title) title.textContent = "ПРОБНЫЙ ПЕРИОД ЗАВЕРШЁН";
+            if (text) {
+                text.textContent =
+                    "Доступ к тренажёру открывается по подписке. " +
+                    "Все тарифы — в боте, оплата в Telegram Stars.";
+            }
+            if (foot) {
+                foot.textContent = info && info.trial_days
+                    ? "Пробный период длится " + info.trial_days + " дня."
+                    : "Оплата проходит в Telegram Stars.";
+            }
+            renderGatePlans(info);
+        }
+
+        function hideAccessGate() {
+            const gate = document.getElementById("access-gate");
+            const shell = document.getElementById("hud-shell");
+            if (gate) gate.hidden = true;
+            if (shell) shell.style.display = "";
+        }
+
+        function renderGatePlans(info) {
+            const el = document.getElementById("gate-plans");
+            if (!el) return;
+            const plans = (info && Array.isArray(info.plans)) ? info.plans : [];
+            if (!plans.length) { el.innerHTML = ""; return; }
+            el.innerHTML = plans.map(p => `
+                <div class="access-plan-row ${p.featured ? "best" : ""}">
+                    <span>${escHtml(p.title)}${p.discount_percent > 0
+                        ? `<span class="access-plan-badge">−${escHtml(p.discount_percent)}%</span>` : ""}</span>
+                    <span class="access-plan-price">${escHtml(p.price_stars)} ⭐</span>
+                </div>
+            `).join("");
+        }
+
+        /* Открывает бота для оплаты. В Telegram — по ссылке t.me/<бот>,
+           иначе — как обычную ссылку. */
+        function openBotForPayment() {
+            playSoftClick(520);
+            const tg = window.Telegram?.WebApp;
+            const botUrl = BOT_URL;
+            if (!botUrl) {
+                showToast("ССЫЛКА НА БОТА НЕ ЗАДАНА");
+                return;
+            }
+            try {
+                if (tg && typeof tg.openTelegramLink === "function") {
+                    tg.openTelegramLink(botUrl);
+                    return;
+                }
+            } catch (e) {}
+            try { window.open(botUrl, "_blank", "noopener,noreferrer"); } catch (e) {}
+        }
+
+        async function checkAccess() {
+            if (!API_BASE_URL) {
+                // Офлайн-режим: приложение работает локально, доступа не лишаем.
+                ACCESS_STATE = { checked: true, allowed: true, available: false };
+                return;
+            }
+            const [acc, plans] = await Promise.all([
+                apiFetch("/access"),
+                apiFetch("/plans"),
+            ]);
+
+            if (!acc.ok || !acc.data) {
+                // Сеть или сервер недоступны — не блокируем.
+                ACCESS_STATE = { checked: true, allowed: true, available: false };
+                return;
+            }
+
+            const data = acc.data;
+            const info = {
+                trial_days: Number(data.trial_days) || 0,
+                plans: (plans.ok && plans.data && Array.isArray(plans.data.plans)) ? plans.data.plans : [],
+            };
+            ACCESS_STATE = {
+                checked: true,
+                allowed: data.available === false ? true : data.allowed === true,
+                available: data.available !== false,
+                reason: data.reason,
+            };
+
+            if (!ACCESS_STATE.allowed) showAccessGate(info);
+            else hideAccessGate();
+        }
+
         (function init() {
             document.body.classList.toggle("fx-minimal", !state.fxEnabled);
             const tg = window.Telegram?.WebApp;
@@ -3343,6 +3559,8 @@
                 } catch (e) {}
             }
             renderAll();
+            // Проверяем доступ асинхронно, чтобы не задерживать первый рендер.
+            checkAccess().catch(() => {});
         })();
     </script>
 </body>
