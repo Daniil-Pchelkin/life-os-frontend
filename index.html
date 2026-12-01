@@ -845,7 +845,7 @@
                 Доступ к тренажёру открывается по подписке.
             </div>
             <div id="gate-plans" class="access-gate-plans"></div>
-            <button class="t-btn t-btn-amber access-gate-btn" onclick="openBotForPayment()">
+            <button class="t-btn t-btn-amber access-gate-btn" onclick="gateAction()">
                 ОТКРЫТЬ ОПЛАТУ В БОТЕ
             </button>
             <div class="access-gate-foot" id="gate-foot">
@@ -3452,6 +3452,24 @@
             const title = document.getElementById("gate-title");
             const text = document.getElementById("gate-text");
             const foot = document.getElementById("gate-foot");
+
+            if (info && info.unavailable) {
+                // Сервер не смог проверить доступ. Честно объясняем и даём
+                // кнопку повтора — это чаще всего «заснувший» Render.
+                if (title) title.textContent = "СЕРВЕР НЕ ОТВЕТИЛ";
+                if (text) {
+                    text.textContent =
+                        "Не удалось проверить статус подписки. Приложение скоро " +
+                        "проснётся — нажмите «Повторить». Если повтор не помогает, " +
+                        "оформите подписку в боте.";
+                }
+                if (foot) foot.textContent = "Проверка доступа обязательна.";
+                renderGatePlans(info);
+                const btn = document.querySelector(".access-gate-btn");
+                if (btn) btn.textContent = "ПОВТОРИТЬ ПРОВЕРКУ";
+                return;
+            }
+
             if (title) title.textContent = "ПРОБНЫЙ ПЕРИОД ЗАВЕРШЁН";
             if (text) {
                 text.textContent =
@@ -3464,6 +3482,8 @@
                     : "Оплата проходит в Telegram Stars.";
             }
             renderGatePlans(info);
+            const b2 = document.querySelector(".access-gate-btn");
+            if (b2) b2.textContent = "ОТКРЫТЬ ОПЛАТУ В БОТЕ";
         }
 
         function hideAccessGate() {
@@ -3487,6 +3507,24 @@
             `).join("");
         }
 
+        /* Главная кнопка на экране блокировки:
+           * если сервер не ответил — повторяем проверку;
+           * иначе — открываем бота для оплаты. */
+        function gateAction() {
+            if (ACCESS_STATE && ACCESS_STATE.available === false && ACCESS_STATE.allowed === false
+                && (ACCESS_STATE.reason === "network" || ACCESS_STATE.reason === "server_error")) {
+                playSoftClick(520);
+                const btn = document.querySelector(".access-gate-btn");
+                if (btn) { btn.disabled = true; btn.textContent = "ПРОВЕРЯЮ..."; }
+                ACCESS_STATE = { checked: false, allowed: false, available: false };
+                checkAccess().catch(() => {}).finally(() => {
+                    if (btn) btn.disabled = false;
+                });
+                return;
+            }
+            openBotForPayment();
+        }
+
         /* Открывает бота для оплаты. В Telegram — по ссылке t.me/<бот>,
            иначе — как обычную ссылку. */
         function openBotForPayment() {
@@ -3508,30 +3546,63 @@
 
         async function checkAccess() {
             if (!API_BASE_URL) {
-                // Офлайн-режим: приложение работает локально, доступа не лишаем.
-                ACCESS_STATE = { checked: true, allowed: true, available: false };
+                // Адрес API не настроен вовсе — это ошибка конфигурации,
+                // а не «сервер недоступен». Оставляем доступ: не наказываем
+                // пользователя за то, что владелец не дописал настройку.
+                ACCESS_STATE = { checked: true, allowed: true, available: false, reason: "no_api" };
+                hideAccessGate();
                 return;
             }
-            const [acc, plans] = await Promise.all([
-                apiFetch("/access"),
-                apiFetch("/plans"),
-            ]);
 
-            if (!acc.ok || !acc.data) {
-                // Сеть или сервер недоступны — не блокируем.
-                ACCESS_STATE = { checked: true, allowed: true, available: false };
+            // Пробуем несколько раз: бесплатный Render «засыпает» после
+            // 15 минут простоя, и первый запрос может отвалиться по таймауту.
+            let acc = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                acc = await apiFetch("/access");
+                if (acc.ok && acc.data) break;
+                // 401/402/403 — это ответ сервера, повторять бессмысленно
+                if (acc.status >= 400 && acc.status < 500) break;
+                await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
+            }
+
+            // Ответа от сервера нет — закрываем доступ.
+            //
+            // Раньше здесь было «не блокируем, чтобы не задеть оплативших».
+            // Это оказалось ошибкой: при неверной настройке (нет БД, не тот
+            // адрес) приложение открывалось БЕСПЛАТНО ВСЕМ. Платёжный код
+            // должен падать закрыто: без подтверждённого доступа — нет доступа.
+            if (!acc || !acc.ok || !acc.data) {
+                ACCESS_STATE = {
+                    checked: true, allowed: false, available: false,
+                    reason: acc && acc.reason === "network" ? "network" : "server_error",
+                };
+                showAccessGate({
+                    trial_days: 0,
+                    plans: SUB_STATE.plans,
+                    unavailable: true,
+                    status: acc ? acc.status : 0,
+                });
                 return;
             }
 
             const data = acc.data;
+
+            // Сервер сам сказал, что проверка недоступна (нет БД и т.п.)
+            if (data.available === false) {
+                ACCESS_STATE = { checked: true, allowed: false, available: false, reason: "unavailable" };
+                showAccessGate({ trial_days: Number(data.trial_days) || 0,
+                                 plans: SUB_STATE.plans, unavailable: true });
+                return;
+            }
+
             const info = {
                 trial_days: Number(data.trial_days) || 0,
-                plans: (plans.ok && plans.data && Array.isArray(plans.data.plans)) ? plans.data.plans : [],
+                plans: SUB_STATE.plans,
             };
             ACCESS_STATE = {
                 checked: true,
-                allowed: data.available === false ? true : data.allowed === true,
-                available: data.available !== false,
+                allowed: data.allowed === true,
+                available: true,
                 reason: data.reason,
             };
 
