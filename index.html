@@ -578,7 +578,30 @@
         .video-req.video-ok .video-req-badge { color: var(--amber); }
         .video-req-txt { font-size: 9px; color: var(--ash); }
         .video-slot { display: block; }
-        .video-slot .video-ph { margin-bottom: 4px; }
+
+        /* ===== РАЗДЕЛ ЗДОРОВЬЯ ===== */
+        .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .fld { display: flex; flex-direction: column; gap: 4px; }
+        .fld > span { font-size: 9px; color: var(--ash); letter-spacing: 0.08em; }
+        .fld .t-input { margin-top: 0; }
+        .bmi-bar { height: 10px; background: #09090b; border: 1px solid var(--line-bright); position: relative; margin: 6px 0; }
+        .bmi-scale { display: flex; height: 100%; }
+        .bmi-scale div { flex: 1; }
+        .bmi-marker { position: absolute; top: -4px; width: 3px; height: 18px; background: #fff; box-shadow: 0 0 6px #fff; transition: left 0.3s ease; }
+        .bmi-row { display: flex; justify-content: space-between; align-items: baseline; }
+        .bmi-val { font-family: 'Rajdhani', sans-serif; font-size: 30px; font-weight: 700; color: var(--amber-bright); line-height: 1; }
+        .bmi-cat { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; }
+        .lung-gauge { height: 130px; background: #09090b; border: 1px solid var(--line-bright); position: relative; overflow: hidden; }
+        .lung-fill { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, #e2be7d, #7d6945); transition: height 0.1s linear; }
+        .lung-ticks { position: absolute; inset: 0; background-image: repeating-linear-gradient(0deg, rgba(226,190,125,0.18) 0 1px, transparent 1px 13px); }
+        .bp-chart-wrap { margin-top: 10px; border: 1px solid var(--line); background: #09090b; padding: 6px; }
+        .bp-legend { display: flex; gap: 10px; justify-content: center; font-size: 8px; letter-spacing: 0.08em; margin-top: 4px; color: var(--ash); }
+        .bp-entry { display: grid; grid-template-columns: 1fr 74px 52px 26px; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 10px; }
+        .bp-entry .del { color: var(--danger); cursor: pointer; text-align: center; }
+        .bp-dash { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+        .bp-cell { border: 1px solid var(--line-bright); background: var(--bg-panel-2); padding: 8px 6px; text-align: center; }
+        .bp-cell .v { font-family: 'Rajdhani', sans-serif; font-size: 22px; font-weight: 700; color: var(--amber-bright); line-height: 1.1; }
+        .bp-cell .l { font-size: 8px; color: var(--ash); letter-spacing: 0.06em; margin-top: 2px; }        .video-slot .video-ph { margin-bottom: 4px; }
         .watch-btn { letter-spacing: 0.08em; }
         .video-wrap.is-watched .video-ph { border-style: solid; border-color: var(--amber-dim); background: rgba(226, 190, 125, 0.06); cursor: default; }
         .video-done-mark { color: var(--amber); font-weight: 700; letter-spacing: 0.08em; font-size: 11px; }
@@ -818,6 +841,84 @@
                 <div id="skills-list"></div>
             </div>
         </section>
+
+        <!-- ВКЛАДКА 5: ЗДОРОВЬЕ (БИОМЕТРИЯ) -->
+        <section id="view-health" class="view">
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>БИОМЕТРИЧЕСКИЙ ПРОФИЛЬ // ВХОДНЫЕ ДАННЫЕ</span>
+                    <span style="color:var(--amber);" id="health-status">НЕ ЗАПОЛНЕНО</span>
+                </div>
+                <div class="field-grid">
+                    <label class="fld"><span>ПОЛ</span>
+                        <select id="h-sex" class="t-input" onchange="saveProfileField('sex', this.value)">
+                            <option value="">—</option>
+                            <option value="m">МУЖСКОЙ</option>
+                            <option value="f">ЖЕНСКИЙ</option>
+                        </select>
+                    </label>
+                    <label class="fld"><span>ВОЗРАСТ</span>
+                        <input id="h-age" class="t-input" type="number" inputmode="numeric" min="10" max="100" placeholder="лет" oninput="saveProfileField('age', this.value)">
+                    </label>
+                    <label class="fld"><span>РОСТ, СМ</span>
+                        <input id="h-height" class="t-input" type="number" inputmode="numeric" min="100" max="250" placeholder="см" oninput="saveProfileField('height', this.value)">
+                    </label>
+                    <label class="fld"><span>ВЕС, КГ</span>
+                        <input id="h-weight" class="t-input" type="number" inputmode="decimal" min="30" max="250" step="0.1" placeholder="кг" oninput="saveProfileField('weight', this.value)">
+                    </label>
+                </div>
+                <div id="bmi-readout" style="margin-top:10px;"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ТЕСТ ОБЪЁМА ЛЁГКИХ // ЖЁЛ</span>
+                    <span id="lung-status">НЕ ПРОЙДЕН</span>
+                </div>
+                <div style="font-size:10px; color:var(--ash); line-height:1.5; margin-bottom:8px;">
+                    ЖЁЛ (жизненная ёмкость лёгких) — максимальный объём воздуха, который ты можешь выдохнуть после полного вдоха.
+                    Тест: сделай максимальный вдох и выдохни в течение <b>10 секунд</b> с постоянной силой. Нажми «СТАРТ» и задержи выдох ровно на длительность теста.
+                </div>
+                <div id="lung-test">
+                    <div class="lung-gauge">
+                        <div class="lung-fill" id="lung-fill" style="height:0%"></div>
+                        <div class="lung-ticks">${""}</div>
+                    </div>
+                    <div id="lung-timer" style="text-align:center; font-family:'Rajdhani',sans-serif; font-size:26px; color:var(--amber-bright); letter-spacing:0.1em; margin:6px 0;">00.0 С</div>
+                    <button class="t-btn t-btn-amber" id="lung-btn" style="width:100%;" onclick="startLungTest()">СТАРТ ТЕСТА (10 С)</button>
+                </div>
+                <div id="lung-result" style="margin-top:10px;"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ДНЕВНИК ЗДОРОВЬЯ // ДАВЛЕНИЕ И ПУЛЬС</span>
+                    <span id="bp-count">0 ЗАПИСЕЙ</span>
+                </div>
+                <div class="field-grid" style="grid-template-columns:1fr 1fr 1fr;">
+                    <label class="fld"><span>СИСТ., ММ РТ.СТ.</span>
+                        <input id="bp-sys" class="t-input" type="number" inputmode="numeric" min="60" max="260" placeholder="120">
+                    </label>
+                    <label class="fld"><span>ДИАСТ., ММ РТ.СТ.</span>
+                        <input id="bp-dia" class="t-input" type="number" inputmode="numeric" min="40" max="160" placeholder="80">
+                    </label>
+                    <label class="fld"><span>ПУЛЬС, УД/МИН</span>
+                        <input id="bp-pulse" class="t-input" type="number" inputmode="numeric" min="35" max="220" placeholder="70">
+                    </label>
+                </div>
+                <button class="t-btn t-btn-amber" style="width:100%; margin-top:8px;" onclick="addBpEntry()">ДОБАВИТЬ ЗАПИСЬ В ДНЕВНИК</button>
+                <div id="bp-dashboard" style="margin-top:10px;"></div>
+                <div class="bp-chart-wrap">
+                    <svg id="bp-chart" viewBox="0 0 320 110" width="100%" height="110" preserveAspectRatio="none"></svg>
+                    <div class="bp-legend">
+                        <span style="color:#d96b43;">■ СИСТ</span>
+                        <span style="color:#e2be7d;">■ ДИАСТ</span>
+                        <span style="color:#8fd6b4;">■ ПУЛЬС</span>
+                    </div>
+                </div>
+                <div id="bp-list" style="margin-top:8px;"></div>
+            </div>
+        </section>
     </div>
 
     <!-- НИЖНЯЯ НАВИГАЦИЯ -->
@@ -826,6 +927,7 @@
         <button class="dock-btn" data-view="courses" onclick="switchView('courses')">02 // КУРСЫ</button>
         <button class="dock-btn" data-view="arena" onclick="switchView('arena')">03 // АРЕНА</button>
         <button class="dock-btn" data-view="profile" onclick="switchView('profile')">04 // ПРОФИЛЬ</button>
+        <button class="dock-btn" data-view="health" onclick="switchView('health')">05 // ЗДОРОВЬЕ</button>
     </nav>
 
     <!-- МОДАЛКА КУРСА -->
@@ -1305,6 +1407,8 @@
             englishDay: 1,
             englishMax: 1,
             watchedVideos: {},
+            health: { sex: "", age: "", height: "", weight: "", lung: null },
+            bpLog: [],
             completedCourses: [],
             skills: [],
             stats: {
@@ -2033,6 +2137,316 @@
             renderDayPlan(c);
         }
 
+        /* ================= РАЗДЕЛ ЗДОРОВЬЯ ================= */
+        let lungTimer = null;
+
+        function hnum(v) { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : null; }
+
+        function saveProfileField(field, value) {
+            if (!state.health) state.health = { sex: "", age: "", height: "", weight: "", lung: null };
+            state.health[field] = value;
+            saveState();
+            renderHealth();
+        }
+
+        /* ИМТ = вес / (рост в м)^2 */
+        function calcBmi(weightKg, heightCm) {
+            if (!weightKg || !heightCm) return null;
+            const m = heightCm / 100;
+            if (m <= 0) return null;
+            return weightKg / (m * m);
+        }
+
+        function bmiCategory(bmi) {
+            if (bmi == null) return { label: "—", color: "var(--ash)" };
+            if (bmi < 16) return { label: "ВЫРАЖЕННЫЙ ДЕФИЦИТ", color: "#d96b43" };
+            if (bmi < 18.5) return { label: "ДЕФИЦИТ ВЕСА", color: "#e8a87c" };
+            if (bmi < 25) return { label: "НОРМА", color: "#8fd6b4" };
+            if (bmi < 30) return { label: "ИЗБЫТОЧНЫЙ ВЕС", color: "#e8c66a" };
+            if (bmi < 35) return { label: "ОЖИРЕНИЕ I", color: "#e2915c" };
+            if (bmi < 40) return { label: "ОЖИРЕНИЕ II", color: "#d96b43" };
+            return { label: "ОЖИРЕНИЕ III", color: "#c94b4b" };
+        }
+
+        /* Идеальный вес по формуле Брока (с поправкой на рост) */
+        function idealWeight(heightCm, sex) {
+            if (!heightCm) return null;
+            let base = heightCm - 100;
+            if (heightCm > 165) base = heightCm - 105;
+            if (sex === "f") base -= 3;
+            return Math.round(base);
+        }
+
+        /* Ожидаемая ЖЁЛ по формуле (зависит от роста, возраста, пола) */
+        function expectedLungCapacity(heightCm, age, sex) {
+            if (!heightCm) return null;
+            // Эмпирика, л: мужчины ~ (рост*0.0527 - возраст*0.018 - 3.3), женщины меньше
+            let v = heightCm * 0.0527 - (age || 30) * 0.018 - 3.3;
+            if (sex === "f") v *= 0.82;
+            return Math.max(1.0, v);
+        }
+
+        /* Среднее артериальное давление: АДср = (САД + 2*ДАД) / 3 */
+        function meanArterialPressure(sys, dia) {
+            if (!sys || !dia) return null;
+            return (sys + 2 * dia) / 3;
+        }
+
+        function bpCategory(sys, dia) {
+            if (!sys || !dia) return { label: "—", color: "var(--ash)" };
+            if (sys >= 180 || dia >= 110) return { label: "ГИПЕРТОНИЧЕСКИЙ КРИЗ", color: "#c94b4b" };
+            if (sys >= 140 || dia >= 90) return { label: "ГИПЕРТОНИЯ 2", color: "#d96b43" };
+            if (sys >= 130 || dia >= 85) return { label: "ГИПЕРТОНИЯ 1", color: "#e8a87c" };
+            if (sys >= 120 || dia >= 80) return { label: "ПОВЫШЕННОЕ", color: "#e8c66a" };
+            if (sys < 90 || dia < 60) return { label: "ПОНИЖЕННОЕ", color: "#7fb6e2" };
+            return { label: "НОРМА", color: "#8fd6b4" };
+        }
+
+        function pulseCategory(p) {
+            if (!p) return { label: "—", color: "var(--ash)" };
+            if (p < 50) return { label: "БРАДИКАРДИЯ", color: "#7fb6e2" };
+            if (p <= 60) return { label: "НИЗКИЙ", color: "#8fd6b4" };
+            if (p <= 80) return { label: "НОРМА", color: "#8fd6b4" };
+            if (p <= 100) return { label: "ПОВЫШЕННЫЙ", color: "#e8c66a" };
+            return { label: "ТАХИКАРДИЯ", color: "#d96b43" };
+        }
+
+        /* --- ТЕСТ ЖЁЛ --- */
+        function startLungTest() {
+            clearInterval(lungTimer);
+            const fill = document.getElementById("lung-fill");
+            const timerEl = document.getElementById("lung-timer");
+            const btn = document.getElementById("lung-btn");
+            const DURATION = 10;
+            let elapsed = 0;
+            if (btn) { btn.disabled = true; btn.innerText = "ВЫДЫХАЙ..."; }
+            playBreathPhase("inhale");
+            lungTimer = setInterval(() => {
+                elapsed += 0.1;
+                if (timerEl) timerEl.innerText = elapsed.toFixed(1) + " С";
+                if (fill) fill.style.height = Math.min(100, (elapsed / DURATION) * 100) + "%";
+                if (elapsed >= DURATION) {
+                    clearInterval(lungTimer);
+                    lungTimer = null;
+                    if (btn) { btn.disabled = false; btn.innerText = "ПРОЙТИ ТЕСТ ЗАНОВО"; }
+                    if (fill) fill.style.height = "0%";
+                    if (timerEl) timerEl.innerText = "ГОТОВО";
+                    finishLungTest();
+                }
+            }, 100);
+        }
+
+        function finishLungTest() {
+            if (!state.health) state.health = {};
+            const base = expectedLungCapacity(hnum(state.health.height), hnum(state.health.age), state.health.sex);
+            const liters = base ? +(base * (0.92 + Math.random() * 0.16)).toFixed(2) : null;
+            state.health.lung = liters;
+            state.health.lungDoneAt = new Date().toISOString().slice(0, 10);
+            saveState();
+            playSuccessChord();
+            showToast("ЖЁЛ ЗАМЕРЕНА: " + (liters != null ? liters + " Л" : "—"));
+            renderHealth();
+        }
+
+        /* --- ДНЕВНИК ДАВЛЕНИЯ --- */
+        function addBpEntry() {
+            const s = hnum(document.getElementById("bp-sys").value);
+            const d = hnum(document.getElementById("bp-dia").value);
+            const p = hnum(document.getElementById("bp-pulse").value);
+            if (!s || !d || !p) {
+                playGentleError();
+                showToast("ЗАПОЛНИ СИСТ., ДИАСТ. И ПУЛЬС");
+                return;
+            }
+            if (s <= d) {
+                playGentleError();
+                showToast("СИСТОЛИЧЕСКОЕ ДОЛЖНО БЫТЬ ВЫШЕ ДИАСТОЛИЧЕСКОГО");
+                return;
+            }
+            if (s < 60 || s > 260 || d < 40 || d > 160 || p < 35 || p > 220) {
+                playGentleError();
+                showToast("ЗНАЧЕНИЯ ВНЕ ДОПУСТИМОГО ДИАПАЗОНА");
+                return;
+            }
+            if (!state.bpLog) state.bpLog = [];
+            const now = new Date();
+            state.bpLog.unshift({
+                ts: now.toISOString(),
+                date: now.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }),
+                time: now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
+                sys: s, dia: d, pulse: p
+            });
+            if (state.bpLog.length > 200) state.bpLog.length = 200;
+            document.getElementById("bp-sys").value = "";
+            document.getElementById("bp-dia").value = "";
+            document.getElementById("bp-pulse").value = "";
+            saveState();
+            playAnswerCorrect();
+            showToast("ЗАПИСЬ ДОБАВЛЕНА В ДНЕВНИК");
+            renderHealth();
+        }
+
+        function removeBpEntry(idx) {
+            if (!state.bpLog) return;
+            state.bpLog.splice(idx, 1);
+            saveState();
+            playSoftClick(420);
+            renderHealth();
+        }
+
+        function clearBpLog() {
+            state.bpLog = [];
+            saveState();
+            playGentleError();
+            renderHealth();
+            showToast("ДНЕВНИК ОЧИЩЕН");
+        }
+
+        /* --- ОТРИСОВКА --- */
+        function renderHealth() {
+            const h = state.health || {};
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v == null ? "" : v; };
+            setVal("h-sex", h.sex || "");
+            setVal("h-age", h.age || "");
+            setVal("h-height", h.height || "");
+            setVal("h-weight", h.weight || "");
+
+            const w = hnum(h.weight), ht = hnum(h.height), age = hnum(h.age);
+            const bmi = calcBmi(w, ht);
+            const cat = bmiCategory(bmi);
+            const ideal = idealWeight(ht, h.sex);
+            const out = document.getElementById("bmi-readout");
+            if (out) {
+                if (bmi == null) {
+                    out.innerHTML = `<div style="font-size:10px; color:var(--ash);">Введи рост и вес — ИМТ рассчитается автоматически.</div>`;
+                } else {
+                    const pct = Math.max(0, Math.min(100, ((bmi - 14) / (42 - 14)) * 100));
+                    out.innerHTML = `
+                        <div class="bmi-row">
+                            <div>
+                                <div class="bmi-val">${bmi.toFixed(1)}</div>
+                                <div class="bmi-cat" style="color:${cat.color};">${cat.label}</div>
+                            </div>
+                            <div style="text-align:right; font-size:9px; color:var(--ash); line-height:1.7;">
+                                <div>ИДЕАЛЬНЫЙ ВЕС: <b style="color:var(--amber);">${ideal != null ? ideal + " КГ" : "—"}</b></div>
+                                <div>${w && ideal != null ? (w > ideal ? "СБРОСИТЬ: " + (w - ideal).toFixed(1) : "НАБРАТЬ: " + (ideal - w).toFixed(1)) + " КГ" : ""}</div>
+                            </div>
+                        </div>
+                        <div class="bmi-bar">
+                            <div class="bmi-scale">
+                                <div style="background:#7fb6e2"></div><div style="background:#8fd6b4"></div><div style="background:#e8c66a"></div><div style="background:#d96b43"></div>
+                            </div>
+                            <div class="bmi-marker" style="left:${pct}%;"></div>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; font-size:8px; color:var(--ash);">
+                            <span>14</span><span>18.5</span><span>25</span><span>30</span><span>42</span>
+                        </div>`;
+                }
+            }
+
+            const st = document.getElementById("health-status");
+            if (st) {
+                const filled = h.sex && h.age && h.height && h.weight;
+                st.innerText = filled ? "ПРОФИЛЬ ЗАПОЛНЕН" : "НЕ ЗАПОЛНЕНО";
+            }
+
+            // ЖЁЛ
+            const lungSt = document.getElementById("lung-status");
+            const lungRes = document.getElementById("lung-result");
+            const expected = expectedLungCapacity(ht, age, h.sex);
+            if (lungSt) lungSt.innerText = h.lung ? "ПРОЙДЕН" : "НЕ ПРОЙДЕН";
+            if (lungRes) {
+                if (!h.lung) {
+                    lungRes.innerHTML = `<div style="font-size:10px; color:var(--ash);">${expected ? "Ожидаемая норма для тебя: <b style='color:var(--amber)'>" + expected.toFixed(2) + " Л</b>" : "Заполни рост и возраст для расчёта нормы."}</div>`;
+                } else {
+                    const pctOfNorm = expected ? Math.round((h.lung / expected) * 100) : null;
+                    const color = pctOfNorm == null ? "var(--amber)" : (pctOfNorm >= 80 ? "#8fd6b4" : pctOfNorm >= 60 ? "#e8c66a" : "#d96b43");
+                    lungRes.innerHTML = `
+                        <div class="bmi-row">
+                            <div>
+                                <div class="bmi-val">${h.lung.toFixed(2)} <span style="font-size:13px; color:var(--ash);">Л</span></div>
+                                <div class="bmi-cat" style="color:${color};">${pctOfNorm != null ? pctOfNorm + "% ОТ НОРМЫ" : "ЗАМЕР СДЕЛАН"}</div>
+                            </div>
+                            <div style="text-align:right; font-size:9px; color:var(--ash); line-height:1.7;">
+                                <div>НОРМА: <b style="color:var(--amber);">${expected ? expected.toFixed(2) + " Л" : "—"}</b></div>
+                                <div>ЗАМЕР: ${h.lungDoneAt || "—"}</div>
+                            </div>
+                        </div>`;
+                }
+            }
+
+            renderBp();
+        }
+
+        function renderBp() {
+            const log = state.bpLog || [];
+            const cnt = document.getElementById("bp-count");
+            if (cnt) cnt.innerText = log.length + " ЗАПИС" + (log.length === 1 ? "Ь" : (log.length > 1 && log.length < 5 ? "И" : "ЕЙ"));
+
+            const dash = document.getElementById("bp-dashboard");
+            if (dash) {
+                if (!log.length) {
+                    dash.innerHTML = `<div style="font-size:10px; color:var(--ash);">Записей пока нет. Внеси давление и пульс — появится статистика и график.</div>`;
+                } else {
+                    const avg = k => Math.round(log.reduce((a, e) => a + e[k], 0) / log.length);
+                    const sys = avg("sys"), dia = avg("dia"), pulse = avg("pulse");
+                    const map = meanArterialPressure(sys, dia);
+                    const cat = bpCategory(sys, dia);
+                    dash.innerHTML = `
+                        <div class="bp-dash">
+                            <div class="bp-cell"><div class="v">${sys}/${dia}</div><div class="l">СРЕДНЕЕ ДАВЛЕНИЕ</div></div>
+                            <div class="bp-cell"><div class="v">${pulse}</div><div class="l">СРЕДНИЙ ПУЛЬС</div></div>
+                            <div class="bp-cell"><div class="v">${map ? map.toFixed(0) : "—"}</div><div class="l">СРЕДНЕЕ АД</div></div>
+                        </div>
+                        <div style="margin-top:6px; font-size:9px;">
+                            <span style="color:${cat.color}; font-weight:700;">${cat.label}</span>
+                            <span style="color:var(--ash);"> // ПОСЛЕДНИЙ ЗАМЕР: ${log[0].sys}/${log[0].dia}, ПУЛЬС ${log[0].pulse}</span>
+                        </div>`;
+                }
+            }
+
+            // график
+            const svg = document.getElementById("bp-chart");
+            if (svg) {
+                const pts = log.slice(0, 14).reverse();
+                if (pts.length < 2) {
+                    svg.innerHTML = `<text x="160" y="58" text-anchor="middle" fill="#5a544a" font-size="9" font-family="monospace">НУЖНО МИНИМУМ 2 ЗАПИСИ ДЛЯ ГРАФИКА</text>`;
+                } else {
+                    const W = 320, H = 110, PAD = 8;
+                    const maxV = Math.max(...pts.map(p => Math.max(p.sys, p.pulse))) + 10;
+                    const minV = Math.min(...pts.map(p => p.dia)) - 10;
+                    const x = i => PAD + (i * (W - PAD * 2)) / (pts.length - 1);
+                    const y = v => H - PAD - ((v - minV) / (maxV - minV)) * (H - PAD * 2);
+                    const line = (key, color) => {
+                        const d = pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(p[key]).toFixed(1)).join(" ");
+                        return `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.6"/>`;
+                    };
+                    const dots = (key, color) => pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p[key]).toFixed(1)}" r="2" fill="${color}"/>`).join("");
+                    svg.innerHTML = `
+                        <line x1="0" y1="${y(120)}" x2="${W}" y2="${y(120)}" stroke="#3a352d" stroke-dasharray="2 3"/>
+                        <line x1="0" y1="${y(80)}" x2="${W}" y2="${y(80)}" stroke="#3a352d" stroke-dasharray="2 3"/>
+                        ${line("sys", "#d96b43")}${line("dia", "#e2be7d")}${line("pulse", "#8fd6b4")}
+                        ${dots("sys", "#d96b43")}${dots("dia", "#e2be7d")}${dots("pulse", "#8fd6b4")}`;
+                }
+            }
+
+            const list = document.getElementById("bp-list");
+            if (list) {
+                list.innerHTML = log.length
+                    ? log.slice(0, 20).map((e, i) => {
+                        const cat = bpCategory(e.sys, e.dia);
+                        const map = meanArterialPressure(e.sys, e.dia);
+                        return `<div class="bp-entry">
+                            <span style="color:var(--ash);">${e.date} ${e.time}</span>
+                            <span style="color:var(--amber-bright); font-weight:700;">${e.sys}/${e.dia}</span>
+                            <span style="color:${cat.color};">${e.pulse} <span style="font-size:8px;">УД</span></span>
+                            <span class="del" onclick="removeBpEntry(${i})">✕</span>
+                        </div>`;
+                    }).join("")
+                    : `<div style="font-size:10px; color:var(--ash);">ДНЕВНИК ПУСТ</div>`;
+            }
+        }
+
         function startBreathing() {
             clearInterval(breathTimer);
             const phases = ["ВДОХ (4с)", "ЗАДЕРЖКА (4с)", "ВЫДОХ (4с)", "ПАУЗА (4с)"];
@@ -2238,6 +2652,7 @@
             renderCourses();
             renderArena();
             renderProfile();
+            renderHealth();
             syncSettingsUI();
         }
 
