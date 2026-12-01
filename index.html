@@ -458,7 +458,8 @@
             background: #0d0d10;
             border-top: 1px solid var(--line-bright);
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-auto-flow: column;
+            grid-auto-columns: 1fr;
             max-width: 960px;
             margin: 0 auto;
             z-index: 60;
@@ -470,12 +471,28 @@
             border-right: 1px solid var(--line);
             color: var(--ash);
             font-family: 'JetBrains Mono', monospace;
-            font-size: 10px;
+            font-size: 9px;
             font-weight: 600;
-            padding: 11px 4px;
+            padding: 10px 2px;
             cursor: pointer;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.02em;
             text-transform: uppercase;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: 1.25;
+        }
+
+        .dock-btn .dock-num {
+            display: block;
+            font-size: 8px;
+            opacity: 0.55;
+            letter-spacing: 0.06em;
+        }
+
+        @media (max-width: 400px) {
+            .dock-btn { font-size: 8px; padding: 9px 1px; letter-spacing: 0; }
+            .dock-btn .dock-num { display: none; }
         }
 
         .dock-btn:last-child { border-right: none; }
@@ -601,7 +618,23 @@
         .bp-dash { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
         .bp-cell { border: 1px solid var(--line-bright); background: var(--bg-panel-2); padding: 8px 6px; text-align: center; }
         .bp-cell .v { font-family: 'Rajdhani', sans-serif; font-size: 22px; font-weight: 700; color: var(--amber-bright); line-height: 1.1; }
-        .bp-cell .l { font-size: 8px; color: var(--ash); letter-spacing: 0.06em; margin-top: 2px; }        .video-slot .video-ph { margin-bottom: 4px; }
+        .bp-cell .l { font-size: 8px; color: var(--ash); letter-spacing: 0.06em; margin-top: 2px; }
+
+        /* ===== РЕКОРДЫ ===== */
+        .rec-card { border: 1px solid var(--line-bright); background: var(--bg-panel-2); padding: 9px 10px; margin-bottom: 6px; }
+        .rec-head { display: flex; justify-content: space-between; align-items: baseline; }
+        .rec-name { font-size: 10px; font-weight: 700; color: var(--amber-bright); letter-spacing: 0.05em; }
+        .rec-badge { font-size: 8px; font-weight: 700; letter-spacing: 0.08em; }
+        .rec-value { font-family: 'Rajdhani', sans-serif; font-size: 24px; font-weight: 700; color: var(--text); line-height: 1.15; }
+        .rec-unit { font-size: 10px; color: var(--ash); font-family: 'JetBrains Mono', monospace; }
+        .rec-empty { font-size: 58%; color: #4a453d; font-family: 'JetBrains Mono', monospace; letter-spacing: 0.05em; }
+        .rec-bars { display: flex; gap: 3px; margin: 4px 0; }
+        .rec-bar { flex: 1; height: 4px; background: #1a1815; }
+        .rec-desc { font-size: 8px; color: var(--ash); }
+        .rec-input-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+        .rec-input-label { flex: 1; font-size: 10px; color: var(--text); }
+        .stat-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 10px; }
+        .lung-label { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-family: 'Rajdhani', sans-serif; font-size: 18px; font-weight: 700; color: var(--amber-bright); letter-spacing: 0.15em; text-shadow: 0 0 8px #000; }        .video-slot .video-ph { margin-bottom: 4px; }
         .watch-btn { letter-spacing: 0.08em; }
         .video-wrap.is-watched .video-ph { border-style: solid; border-color: var(--amber-dim); background: rgba(226, 190, 125, 0.06); cursor: default; }
         .video-done-mark { color: var(--amber); font-weight: 700; letter-spacing: 0.08em; font-size: 11px; }
@@ -876,16 +909,24 @@
                     <span id="lung-status">НЕ ПРОЙДЕН</span>
                 </div>
                 <div style="font-size:10px; color:var(--ash); line-height:1.5; margin-bottom:8px;">
-                    ЖЁЛ (жизненная ёмкость лёгких) — максимальный объём воздуха, который ты можешь выдохнуть после полного вдоха.
-                    Тест: сделай максимальный вдох и выдохни в течение <b>10 секунд</b> с постоянной силой. Нажми «СТАРТ» и задержи выдох ровно на длительность теста.
+                    <b style="color:var(--amber);">Как работает:</b> сделай максимально полный вдох, затем нажми «НАЧАТЬ ВЫДОХ»
+                    и выдыхай в трубку/к экрану ровно столько, сколько сможешь, но не останавливаясь.
+                    Приложение замеряет <b>длительность выдоха</b> и пересчитывает её в объём по твоему росту, возрасту и полу.
+                    Чем дольше и ровнее выдох — тем больше ЖЁЛ.
                 </div>
                 <div id="lung-test">
                     <div class="lung-gauge">
                         <div class="lung-fill" id="lung-fill" style="height:0%"></div>
-                        <div class="lung-ticks">${""}</div>
+                        <div class="lung-ticks"></div>
+                        <div class="lung-label" id="lung-label">ГОТОВ</div>
                     </div>
                     <div id="lung-timer" style="text-align:center; font-family:'Rajdhani',sans-serif; font-size:26px; color:var(--amber-bright); letter-spacing:0.1em; margin:6px 0;">00.0 С</div>
-                    <button class="t-btn t-btn-amber" id="lung-btn" style="width:100%;" onclick="startLungTest()">СТАРТ ТЕСТА (10 С)</button>
+                    <div id="lung-actions" style="display:flex; gap:6px;">
+                        <button class="t-btn t-btn-amber" id="lung-btn" style="flex:1;" onclick="startLungTest()">НАЧАТЬ ВЫДОХ</button>
+                    </div>
+                    <div style="font-size:8px; color:var(--ash); margin-top:6px; text-align:center;">
+                        ТЕСТ АКТИВЕН 30 СЕКУНД: ПРОДОЛЖАЙ ДАВИТЬ «ВЫДЫХАЮ», ПОКА МОЖЕШЬ
+                    </div>
                 </div>
                 <div id="lung-result" style="margin-top:10px;"></div>
             </div>
@@ -919,15 +960,54 @@
                 <div id="bp-list" style="margin-top:8px;"></div>
             </div>
         </section>
+
+        <!-- ВКЛАДКА 6: РЕКОРДЫ -->
+        <section id="view-records" class="view">
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ЛИЧНЫЕ РЕКОРДЫ // ФИЗИЧЕСКИЕ ПОКАЗАТЕЛИ</span>
+                    <span style="color:var(--amber);" id="rec-total">0 РЕКОРДОВ</span>
+                </div>
+                <div style="font-size:9px; color:var(--ash); margin-bottom:8px;">
+                    Внеси лучший результат — приложение сравнит его с нормативом и посчитает рейтинг.
+                </div>
+                <div id="records-grid"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ВВОД РЕЗУЛЬТАТА</span>
+                    <span>ОБНОВИ СВОЙ РЕКОРД</span>
+                </div>
+                <div id="record-inputs"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>СТАТИСТИКА // ОБЩИЙ ИНДЕКС СИЛЫ</span>
+                    <span id="rec-level">УР. 1</span>
+                </div>
+                <div id="records-stats"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ИСТОРИЯ РЕКОРДОВ</span>
+                    <span id="rec-hist-count">0 ЗАПИСЕЙ</span>
+                </div>
+                <div id="record-history"></div>
+            </div>
+        </section>
     </div>
 
     <!-- НИЖНЯЯ НАВИГАЦИЯ -->
     <nav class="bottom-dock">
-        <button class="dock-btn active" data-view="home" onclick="switchView('home')">01 // СКАНЕР</button>
-        <button class="dock-btn" data-view="courses" onclick="switchView('courses')">02 // КУРСЫ</button>
-        <button class="dock-btn" data-view="arena" onclick="switchView('arena')">03 // АРЕНА</button>
-        <button class="dock-btn" data-view="profile" onclick="switchView('profile')">04 // ПРОФИЛЬ</button>
-        <button class="dock-btn" data-view="health" onclick="switchView('health')">05 // ЗДОРОВЬЕ</button>
+        <button class="dock-btn active" data-view="home" onclick="switchView('home')"><span class="dock-num">01</span>СКАНЕР</button>
+        <button class="dock-btn" data-view="courses" onclick="switchView('courses')"><span class="dock-num">02</span>КУРСЫ</button>
+        <button class="dock-btn" data-view="arena" onclick="switchView('arena')"><span class="dock-num">03</span>АРЕНА</button>
+        <button class="dock-btn" data-view="profile" onclick="switchView('profile')"><span class="dock-num">04</span>ПРОФИЛЬ</button>
+        <button class="dock-btn" data-view="health" onclick="switchView('health')"><span class="dock-num">05</span>ЗДОРОВЬЕ</button>
+        <button class="dock-btn" data-view="records" onclick="switchView('records')"><span class="dock-num">06</span>РЕКОРДЫ</button>
     </nav>
 
     <!-- МОДАЛКА КУРСА -->
@@ -1409,6 +1489,8 @@
             watchedVideos: {},
             health: { sex: "", age: "", height: "", weight: "", lung: null },
             bpLog: [],
+            records: {},
+            recordHistory: [],
             completedCourses: [],
             skills: [],
             stats: {
@@ -2138,7 +2220,6 @@
         }
 
         /* ================= РАЗДЕЛ ЗДОРОВЬЯ ================= */
-        let lungTimer = null;
 
         function hnum(v) { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : null; }
 
@@ -2211,43 +2292,87 @@
             return { label: "ТАХИКАРДИЯ", color: "#d96b43" };
         }
 
-        /* --- ТЕСТ ЖЁЛ --- */
+        /* --- ТЕСТ ЖЁЛ (интерактивный: реальная длительность выдоха) --- */
+        let lungTimer = null;
+        let lungState = null;
+
         function startLungTest() {
             clearInterval(lungTimer);
             const fill = document.getElementById("lung-fill");
             const timerEl = document.getElementById("lung-timer");
-            const btn = document.getElementById("lung-btn");
-            const DURATION = 10;
-            let elapsed = 0;
-            if (btn) { btn.disabled = true; btn.innerText = "ВЫДЫХАЙ..."; }
-            playBreathPhase("inhale");
+            const label = document.getElementById("lung-label");
+            const actions = document.getElementById("lung-actions");
+            const MAX_S = 30;              // максимум, который разрешаем удерживать
+            const NORM_S = 6;              // "эталонный" выдох для нормы
+
+            lungState = { elapsed: 0, started: true };
+            if (fill) fill.style.height = "0%";
+            if (label) label.innerText = "ВЫДЫХАЙ";
+            playBreathPhase("exhale");
+
+            if (actions) {
+                actions.innerHTML = `<button class="t-btn t-btn-amber" style="flex:1; font-size:11px; padding:16px 4px;" onclick="stopLungTest()">ВЫДЫХАЮ — ОТПУСТИТЬ КОГДА ЗАКОНЧИШЬ</button>`;
+            }
+
             lungTimer = setInterval(() => {
-                elapsed += 0.1;
-                if (timerEl) timerEl.innerText = elapsed.toFixed(1) + " С";
-                if (fill) fill.style.height = Math.min(100, (elapsed / DURATION) * 100) + "%";
-                if (elapsed >= DURATION) {
-                    clearInterval(lungTimer);
-                    lungTimer = null;
-                    if (btn) { btn.disabled = false; btn.innerText = "ПРОЙТИ ТЕСТ ЗАНОВО"; }
-                    if (fill) fill.style.height = "0%";
-                    if (timerEl) timerEl.innerText = "ГОТОВО";
-                    finishLungTest();
-                }
+                if (!lungState) return;
+                lungState.elapsed += 0.1;
+                const s = lungState.elapsed;
+                if (timerEl) timerEl.innerText = s.toFixed(1) + " С";
+                if (fill) fill.style.height = Math.min(100, (s / MAX_S) * 100) + "%";
+                if (s >= MAX_S) stopLungTest();
             }, 100);
         }
 
-        function finishLungTest() {
-            if (!state.health) state.health = {};
-            const base = expectedLungCapacity(hnum(state.health.height), hnum(state.health.age), state.health.sex);
-            const liters = base ? +(base * (0.92 + Math.random() * 0.16)).toFixed(2) : null;
-            state.health.lung = liters;
-            state.health.lungDoneAt = new Date().toISOString().slice(0, 10);
-            saveState();
-            playSuccessChord();
-            showToast("ЖЁЛ ЗАМЕРЕНА: " + (liters != null ? liters + " Л" : "—"));
-            renderHealth();
+        function stopLungTest() {
+            clearInterval(lungTimer);
+            lungTimer = null;
+            const held = lungState ? lungState.elapsed : 0;
+            lungState = null;
+
+            const fill = document.getElementById("lung-fill");
+            const timerEl = document.getElementById("lung-timer");
+            const label = document.getElementById("lung-label");
+            const actions = document.getElementById("lung-actions");
+            if (fill) fill.style.height = "0%";
+            if (label) label.innerText = "ГОТОВ";
+            if (timerEl) timerEl.innerText = held.toFixed(1) + " С";
+            if (actions) {
+                actions.innerHTML = `<button class="t-btn t-btn-amber" id="lung-btn" style="flex:1;" onclick="startLungTest()">ПРОЙТИ ЗАНОВО</button>`;
+            }
+
+            if (held < 1.5) {
+                playGentleError();
+                showToast("СЛИШКОМ КОРОТКИЙ ВЫДОХ // ПОПРОБУЙ СНОВА");
+                return;
+            }
+            finishLungTest(held);
         }
 
+        /* Объём = базовая ЖЁЛ * коэффициент длительности выдоха.
+           6 с выдоха = 100% нормы; 3 с = ~70%; 12 с = ~125%. */
+        function finishLungTest(heldSeconds) {
+            if (!state.health) state.health = {};
+            const h = state.health;
+            const base = expectedLungCapacity(hnum(h.height), hnum(h.age), h.sex) || 4.0;
+
+            // коэффициент: асимптотически растёт, но с потолком 1.35
+            const ratio = Math.min(1.35, 0.45 + 0.55 * (heldSeconds / 6));
+            const liters = +(base * ratio).toFixed(2);
+
+            h.lung = liters;
+            h.lungHeld = +heldSeconds.toFixed(1);
+            h.lungDoneAt = new Date().toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit" });
+            if (!h.lungHistory) h.lungHistory = [];
+            h.lungHistory.unshift({ liters, held: h.lungHeld, date: h.lungDoneAt });
+            if (h.lungHistory.length > 20) h.lungHistory.length = 20;
+
+            saveState();
+            playSuccessChord();
+            burstParticles();
+            showToast("ЖЁЛ: " + liters.toFixed(2) + " Л // ВЫДОХ " + heldSeconds.toFixed(1) + " С");
+            renderHealth();
+        }
         /* --- ДНЕВНИК ДАВЛЕНИЯ --- */
         function addBpEntry() {
             const s = hnum(document.getElementById("bp-sys").value);
@@ -2357,10 +2482,11 @@
             if (lungSt) lungSt.innerText = h.lung ? "ПРОЙДЕН" : "НЕ ПРОЙДЕН";
             if (lungRes) {
                 if (!h.lung) {
-                    lungRes.innerHTML = `<div style="font-size:10px; color:var(--ash);">${expected ? "Ожидаемая норма для тебя: <b style='color:var(--amber)'>" + expected.toFixed(2) + " Л</b>" : "Заполни рост и возраст для расчёта нормы."}</div>`;
+                    lungRes.innerHTML = `<div style="font-size:10px; color:var(--ash);">${expected ? "Ожидаемая норма для тебя: <b style='color:var(--amber)'>" + expected.toFixed(2) + " Л</b> (выдох ≈ 6 с)" : "Заполни рост и возраст для расчёта нормы."}</div>`;
                 } else {
                     const pctOfNorm = expected ? Math.round((h.lung / expected) * 100) : null;
-                    const color = pctOfNorm == null ? "var(--amber)" : (pctOfNorm >= 80 ? "#8fd6b4" : pctOfNorm >= 60 ? "#e8c66a" : "#d96b43");
+                    const color = pctOfNorm == null ? "var(--amber)" : (pctOfNorm >= 95 ? "#8fd6b4" : pctOfNorm >= 80 ? "#e8c66a" : "#d96b43");
+                    const hist = (h.lungHistory || []).slice(0, 3);
                     lungRes.innerHTML = `
                         <div class="bmi-row">
                             <div>
@@ -2369,9 +2495,18 @@
                             </div>
                             <div style="text-align:right; font-size:9px; color:var(--ash); line-height:1.7;">
                                 <div>НОРМА: <b style="color:var(--amber);">${expected ? expected.toFixed(2) + " Л" : "—"}</b></div>
+                                <div>ВЫДОХ: <b style="color:var(--amber-bright);">${h.lungHeld != null ? h.lungHeld + " С" : "—"}</b></div>
                                 <div>ЗАМЕР: ${h.lungDoneAt || "—"}</div>
                             </div>
-                        </div>`;
+                        </div>
+                        ${hist.length > 1 ? `<div style="margin-top:8px; font-size:9px; color:var(--ash);">
+                            <div style="margin-bottom:3px; letter-spacing:0.08em;">ИСТОРИЯ ЗАМЕРОВ</div>
+                            ${hist.map(x => `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid var(--line);">
+                                <span>${x.date}</span>
+                                <span style="color:var(--amber-bright); font-weight:700;">${x.liters.toFixed(2)} Л</span>
+                                <span>${x.held} С</span>
+                            </div>`).join("")}
+                        </div>` : ""}`;
                 }
             }
 
@@ -2444,6 +2579,190 @@
                         </div>`;
                     }).join("")
                     : `<div style="font-size:10px; color:var(--ash);">ДНЕВНИК ПУСТ</div>`;
+            }
+        }
+
+        /* ================= РЕКОРДЫ И СТАТИСТИКА ================= */
+        /* Нормативы: beginner -> elite (значения в единицах упражнения) */
+        const RECORD_DEFS = [
+            { id: "pushups",   name: "ОТЖИМАНИЯ",        unit: "РАЗ",  icon: "body",  norm: [10, 25, 45, 65],  desc: "максимум за один подход" },
+            { id: "pullups",   name: "ПОДТЯГИВАНИЯ",     unit: "РАЗ",  icon: "body",  norm: [2, 8, 15, 25],   desc: "максимум за один подход" },
+            { id: "squats",    name: "ПРИСЕДАНИЯ",       unit: "РАЗ",  icon: "body",  norm: [20, 40, 70, 100], desc: "максимум за один подход" },
+            { id: "plank",     name: "ПЛАНКА",           unit: "СЕК",  icon: "clock", norm: [30, 60, 120, 240], desc: "максимальное удержание" },
+            { id: "abs",       name: "ПРЕСС",            unit: "РАЗ",  icon: "body",  norm: [15, 30, 50, 70],  desc: "подъёмы корпуса" },
+            { id: "jump",      name: "ПРЫЖКИ НА МЕСТЕ",  unit: "РАЗ",  icon: "bolt",  norm: [30, 60, 100, 150], desc: "за 1 минуту" },
+            { id: "burpees",   name: "БЕРПИ",            unit: "РАЗ",  icon: "bolt",  norm: [5, 15, 30, 50],   desc: "максимум за подход" },
+            { id: "run",       name: "БЕГ 1 КМ",         unit: "МИН",  icon: "target",norm: [12, 8, 6, 4.5], desc: "время в минутах (меньше = лучше)", lowerBetter: true },
+            { id: "lung",      name: "ЗАДЕРЖКА ДЫХАНИЯ", unit: "СЕК",  icon: "breath",norm: [20, 40, 60, 90],  desc: "на вдохе, без напряжения" },
+            { id: "flex",      name: "НАКЛОН ВПЕРЁД",    unit: "СМ",   icon: "body",  norm: [0, 5, 12, 20],    desc: "от пола, стоя" }
+        ];
+
+        /* Рейтинг результата: 0..4 (новичок..элита) */
+        function recordRank(def, value) {
+            if (value == null || value === "" || !isFinite(value)) return -1;
+            const n = def.norm;
+            if (def.lowerBetter) {
+                if (value <= n[3]) return 4;
+                if (value <= n[2]) return 3;
+                if (value <= n[1]) return 2;
+                if (value <= n[0]) return 1;
+                return 0;
+            }
+            if (value >= n[3]) return 4;
+            if (value >= n[2]) return 3;
+            if (value >= n[1]) return 2;
+            if (value >= n[0]) return 1;
+            return 0;
+        }
+
+        const RANK_META = [
+            { label: "НОВИЧОК", color: "#7c776e" },
+            { label: "БАЗА",    color: "#e8a87c" },
+            { label: "СРЕДНИЙ", color: "#e8c66a" },
+            { label: "СИЛЬНЫЙ", color: "#8fd6b4" },
+            { label: "ЭЛИТА",   color: "#e2be7d" }
+        ];
+
+        function saveRecord(id) {
+            const def = RECORD_DEFS.find(d => d.id === id);
+            const el = document.getElementById("rec-in-" + id);
+            if (!def || !el) return;
+            const raw = el.value;
+            const val = hnum(raw);
+            if (val == null || val <= 0) {
+                playGentleError();
+                showToast("ВВЕДИ КОРРЕКТНОЕ ЗНАЧЕНИЕ");
+                return;
+            }
+            if (!state.records) state.records = {};
+            const prev = state.records[id];
+            if (prev != null && !def.lowerBetter && val <= prev) {
+                playGentleError();
+                showToast("ЭТО НЕ РЕКОРД // ЛУЧШИЙ: " + prev + " " + def.unit);
+                return;
+            }
+            if (prev != null && def.lowerBetter && val >= prev) {
+                playGentleError();
+                showToast("ЭТО НЕ РЕКОРД // ЛУЧШИЙ: " + prev + " " + def.unit);
+                return;
+            }
+            state.records[id] = val;
+            if (!state.recordHistory) state.recordHistory = [];
+            state.recordHistory.unshift({
+                id, value: val, unit: def.unit,
+                ts: new Date().toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })
+            });
+            if (state.recordHistory.length > 100) state.recordHistory.length = 100;
+            el.value = "";
+            saveState();
+            playLevelUp();
+            burstParticles();
+            showToast("НОВЫЙ РЕКОРД: " + def.name + " " + val + " " + def.unit);
+            renderRecords();
+        }
+
+        function removeRecord(id) {
+            if (!state.records) return;
+            delete state.records[id];
+            saveState();
+            playSoftClick(420);
+            renderRecords();
+        }
+
+        /* Общий индекс силы: сумма рангов / максимум */
+        function strengthIndex() {
+            let sum = 0, max = 0;
+            RECORD_DEFS.forEach(d => {
+                const v = state.records ? state.records[d.id] : null;
+                const r = recordRank(d, v);
+                max += 4;
+                if (r >= 0) sum += r;
+            });
+            return { sum, max, pct: max ? Math.round((sum / max) * 100) : 0 };
+        }
+
+        function renderRecords() {
+            const recs = state.records || {};
+            const filled = RECORD_DEFS.filter(d => recs[d.id] != null).length;
+            const totalEl = document.getElementById("rec-total");
+            if (totalEl) totalEl.innerText = filled + " / " + RECORD_DEFS.length + " РЕКОРДОВ";
+
+            // карточки рекордов
+            const grid = document.getElementById("records-grid");
+            if (grid) {
+                grid.innerHTML = RECORD_DEFS.map(d => {
+                    const v = recs[d.id];
+                    const rank = recordRank(d, v);
+                    const meta = rank >= 0 ? RANK_META[rank] : null;
+                    return `<div class="rec-card">
+                        <div class="rec-head">
+                            <span class="rec-name">${d.name}</span>
+                            <span class="rec-badge" style="color:${meta ? meta.color : "var(--ash)"};">${meta ? meta.label : "—"}</span>
+                        </div>
+                        <div class="rec-value">${v != null ? v + ' <span class="rec-unit">' + d.unit + "</span>" : '<span class="rec-empty">НЕТ ДАННЫХ</span>'}</div>
+                        <div class="rec-bars">${[0, 1, 2, 3].map(i => `<div class="rec-bar ${rank > i ? "on" : ""}" style="${rank > i ? "background:" + RANK_META[i + 1].color : ""}"></div>`).join("")}</div>
+                        <div class="rec-desc">${d.desc}</div>
+                    </div>`;
+                }).join("");
+            }
+
+            // поля ввода
+            const inputs = document.getElementById("record-inputs");
+            if (inputs) {
+                inputs.innerHTML = RECORD_DEFS.map(d => `
+                    <div class="rec-input-row">
+                        <span class="rec-input-label">${d.name} <small style="color:var(--ash)">(${d.unit})</small></span>
+                        <input id="rec-in-${d.id}" class="t-input" type="number" inputmode="decimal" step="0.1" placeholder="${recs[d.id] != null ? recs[d.id] : "—"}" style="width:70px; margin:0;">
+                        <button class="t-btn" style="padding:6px 8px;" onclick="saveRecord('${d.id}')">OK</button>
+                        ${recs[d.id] != null ? `<button class="t-btn" style="padding:6px 6px; color:var(--danger);" onclick="removeRecord('${d.id}')">✕</button>` : ""}
+                    </div>`).join("");
+            }
+
+            // статистика
+            const si = strengthIndex();
+            const lvl = Math.floor(si.pct / 20) + 1;
+            const lvlEl = document.getElementById("rec-level");
+            if (lvlEl) lvlEl.innerText = "УР. " + lvl;
+            const stats = document.getElementById("records-stats");
+            if (stats) {
+                const byRank = [0, 0, 0, 0, 0];
+                RECORD_DEFS.forEach(d => { const r = recordRank(d, recs[d.id]); if (r >= 0) byRank[r]++; });
+                stats.innerHTML = `
+                    <div class="bmi-row" style="margin-bottom:8px;">
+                        <div>
+                            <div class="bmi-val">${si.pct}<span style="font-size:14px; color:var(--ash);">%</span></div>
+                            <div class="bmi-cat" style="color:var(--amber);">ОБЩИЙ ИНДЕКС СИЛЫ</div>
+                        </div>
+                        <div style="text-align:right; font-size:9px; color:var(--ash); line-height:1.7;">
+                            <div>РЕКОРДОВ: <b style="color:var(--amber)">${filled}/${RECORD_DEFS.length}</b></div>
+                            <div>СУММА БАЛЛОВ: <b style="color:var(--amber)">${si.sum}/${si.max}</b></div>
+                        </div>
+                    </div>
+                    <div class="xp-track"><div class="xp-fill" style="width:${si.pct}%;"></div></div>
+                    <div style="margin-top:10px;">
+                        ${RANK_META.map((m, i) => `<div class="stat-row">
+                            <span style="color:${m.color};">■ ${m.label}</span>
+                            <span style="color:var(--amber-bright); font-weight:700;">${byRank[i]}</span>
+                        </div>`).join("")}
+                    </div>`;
+            }
+
+            // история
+            const hist = state.recordHistory || [];
+            const histEl = document.getElementById("record-history");
+            const histCount = document.getElementById("rec-hist-count");
+            if (histCount) histCount.innerText = hist.length + " ЗАПИСЕЙ";
+            if (histEl) {
+                histEl.innerHTML = hist.length
+                    ? hist.slice(0, 25).map(h => {
+                        const def = RECORD_DEFS.find(d => d.id === h.id);
+                        return `<div class="tele-row" style="grid-template-columns:1fr 70px 60px;">
+                            <span>${def ? def.name : h.id}</span>
+                            <span style="text-align:right; color:var(--amber-bright); font-weight:700;">${h.value} ${h.unit}</span>
+                            <span style="text-align:right; color:var(--ash); font-size:8px;">${h.ts}</span>
+                        </div>`;
+                    }).join("")
+                    : `<div style="font-size:10px; color:var(--ash);">ИСТОРИЯ ПУСТА — ВНЕСИ ПЕРВЫЙ РЕКОРД</div>`;
             }
         }
 
@@ -2653,6 +2972,7 @@
             renderArena();
             renderProfile();
             renderHealth();
+            renderRecords();
             syncSettingsUI();
         }
 
