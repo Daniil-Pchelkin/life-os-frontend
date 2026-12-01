@@ -32,7 +32,15 @@
         form-action 'none';
         frame-ancestors https://web.telegram.org https://*.telegram.org;
     ">
-    <meta name="referrer" content="no-referrer">
+    <!--
+      Referrer policy.
+      ВАЖНО: здесь НЕЛЬЗЯ ставить no-referrer. YouTube-плеер отказывается
+      воспроизводить видео, если умебед-запрос приходит без Referer —
+      пользователь видит «Ошибка воспроизведения» / Error 153.
+      strict-origin-when-cross-origin отдаёт только origin (https://site.com),
+      без пути и query — этого достаточно YouTube и безопасно для нас.
+    -->
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="color-scheme" content="dark">
 
     <!-- Адрес бэкенда. Только https. Пустая строка = офлайн-режим
@@ -913,6 +921,17 @@
 
             <div class="t-panel">
                 <div class="micro-row">
+                    <span>ПОДПИСКА // ДОСТУП</span>
+                    <span style="color:var(--amber);" id="sub-badge">ПРОВЕРКА...</span>
+                </div>
+                <div id="sub-body">
+                    <div style="font-size:10px; color:var(--ash);">Загрузка статуса подписки...</div>
+                </div>
+                <div id="sub-plans" style="margin-top:10px;"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
                     <span>ПОДТВЕРЖДЁННЫЕ УМЕНИЯ И НАВЫКИ</span>
                     <span>ПО ИТОГАМ ТЕСТОВ</span>
                 </div>
@@ -1329,7 +1348,13 @@
             if (!id) { showToast("ВИДЕО НЕДОСТУПНО"); return; }
             playSoftClick(660);
             const search = slot.dataset.search ? encodeURIComponent(slot.dataset.search) : "";
-            slot.innerHTML = `<iframe class="video-frame" src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="Видео-урок" frameborder="0" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" referrerpolicy="no-referrer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe><a class="video-ext" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>`;
+            // ВАЖНО про атрибуты iframe:
+            //  * sandbox НЕ ставим. YouTube-плееру нужен полноценный доступ к
+            //    своим скриптам и storage; в песочнице воспроизведение падает.
+            //  * referrerpolicy НЕ должен быть no-referrer — иначе YouTube
+            //    отдаёт «ошибка воспроизведения» (Error 153). Указываем
+            //    origin, как рекомендует сам YouTube.
+            slot.innerHTML = `<iframe class="video-frame" src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1" title="Видео-урок" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe><a class="video-ext" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>`;
             const frame = slot.querySelector(".video-frame");
 
             // Если iframe не загрузился за отведённое время — предлагаем подборку
@@ -3105,11 +3130,84 @@
             skillsEl.innerHTML = state.skills.length
                 ? state.skills.map(s => `
                     <div class="tele-row" style="grid-template-columns:1fr 110px;">
-                        <span style="color:var(--amber-bright);">${s}</span>
+                        <span style="color:var(--amber-bright);">${escHtml(s)}</span>
                         <span style="text-align:right; color:var(--amber);">[ПОДТВЕРЖДЕНО]</span>
                     </div>
                 `).join("")
                 : `<div style="color:var(--ash); font-size:10px;">ПРОЙДИТЕ ЛЮБОЙ КУРС И СДАЙТЕ ТЕСТ ВО ВКЛАДКЕ «КУРСЫ», ЧТОБЫ ОТКРЫТЬ УМЕНИЯ.</div>`;
+
+            renderSubscription();
+        }
+
+        /* ===== ПОДПИСКА =====
+           Статус и тарифы приходят с сервера. Цены здесь только для показа:
+           реальную сумму проверяет бот при оплате (pre_checkout_query),
+           поэтому подмена цены в клиенте ничего не даёт. */
+        let SUB_STATE = { loaded: false, active: false, available: false, days_left: 0, plans: [] };
+
+        async function renderSubscription() {
+            const badge = document.getElementById("sub-badge");
+            const body = document.getElementById("sub-body");
+            const plansEl = document.getElementById("sub-plans");
+            if (!badge || !body) return;
+
+            if (!API_BASE_URL) {
+                badge.innerText = "ОФЛАЙН";
+                body.innerHTML = `<div style="font-size:10px; color:var(--ash);">Подписка оформляется в боте командой /plans.</div>`;
+                if (plansEl) plansEl.innerHTML = "";
+                return;
+            }
+
+            if (!SUB_STATE.loaded) {
+                await loadSubscription();
+            }
+
+            if (!SUB_STATE.available) {
+                badge.innerText = "НЕДОСТУПНО";
+                body.innerHTML = `<div style="font-size:10px; color:var(--ash);">Статус подписки временно недоступен.</div>`;
+                return;
+            }
+
+            badge.innerText = SUB_STATE.active ? "АКТИВНА" : "НЕТ";
+            badge.style.color = SUB_STATE.active ? "#8fd6b4" : "var(--ash)";
+
+            body.innerHTML = SUB_STATE.active
+                ? `<div class="bmi-row">
+                       <div>
+                           <div class="bmi-val" style="color:#8fd6b4;">АКТИВНА</div>
+                           <div class="bmi-cat" style="color:var(--ash);">осталось дней: ${escHtml(SUB_STATE.days_left)}</div>
+                       </div>
+                   </div>`
+                : `<div style="font-size:10px; color:var(--ash);">Подписка не оформлена. Все тарифы — в боте: команда /plans.</div>`;
+
+            if (plansEl) {
+                plansEl.innerHTML = SUB_STATE.plans.length
+                    ? SUB_STATE.plans.map(p => `
+                        <div class="tele-row" style="grid-template-columns:1fr 90px;">
+                            <span>${escHtml(p.title)}${p.discount_percent > 0 ? ` <span style="color:#8fd6b4;">−${escHtml(p.discount_percent)}%</span>` : ""}</span>
+                            <span style="text-align:right; color:var(--amber-bright);">${escHtml(p.price_stars)} ⭐</span>
+                        </div>`).join("")
+                      + `<div style="font-size:9px; color:var(--ash); margin-top:6px;">Оплата — в боте командой /plans</div>`
+                    : "";
+            }
+        }
+
+        async function loadSubscription() {
+            const [sub, plans] = await Promise.all([
+                apiFetch("/subscription"),
+                apiFetch("/plans"),
+            ]);
+            SUB_STATE.loaded = true;
+            if (sub.ok && sub.data) {
+                SUB_STATE.available = !!sub.data.available;
+                SUB_STATE.active = !!sub.data.active;
+                SUB_STATE.days_left = Number(sub.data.days_left) || 0;
+            } else {
+                SUB_STATE.available = false;
+            }
+            if (plans.ok && plans.data && Array.isArray(plans.data.plans)) {
+                SUB_STATE.plans = plans.data.plans;
+            }
         }
 
         function previewIdea(title) {
