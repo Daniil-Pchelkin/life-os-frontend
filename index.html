@@ -916,12 +916,162 @@
             50%      { opacity: 1; }
         }
 
-        /* Уважаем системную настройку «уменьшить движение» */
+        /* ===== ДОПОЛНИТЕЛЬНЫЕ ЭФФЕКТЫ ===== */
+
+        /* Бегущий блик по полосе опыта */
+        .top-progress-fill::after,
+        .xp-fill::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg,
+                transparent, rgba(245, 223, 176, 0.55), transparent);
+            animation: shine 2.6s ease-in-out infinite;
+        }
+        .top-progress-fill, .xp-fill { position: relative; overflow: hidden; }
+        @keyframes shine {
+            0%   { transform: translateX(-100%); }
+            60%  { transform: translateX(100%); }
+            100% { transform: translateX(100%); }
+        }
+
+        /* Активная вкладка нижнего меню: подсветка и лёгкий подскок иконки */
+        .dock-btn.active {
+            box-shadow: inset 0 0 0 1px rgba(226, 190, 125, 0.45),
+                        0 0 18px rgba(226, 190, 125, 0.18);
+        }
+        .dock-btn.active > * {
+            animation: dockPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes dockPop {
+            0%   { transform: scale(0.82); }
+            60%  { transform: scale(1.12); }
+            100% { transform: scale(1); }
+        }
+
+        /* Появление панелей со световой полосой слева */
+        .t-panel {
+            position: relative;
+            animation: panelIn 0.42s ease backwards;
+        }
+        @keyframes panelIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: none; }
+        }
+        .t-panel::after {
+            content: "";
+            position: absolute;
+            left: 0; top: 0; bottom: 0;
+            width: 2px;
+            background: linear-gradient(180deg,
+                transparent, var(--amber-dim), transparent);
+            animation: edgeSweep 3.4s ease-in-out infinite;
+            pointer-events: none;
+        }
+        @keyframes edgeSweep {
+            0%, 100% { opacity: 0.15; transform: translateY(-30%); }
+            50%      { opacity: 0.75; transform: translateY(30%); }
+        }
+
+        /* Карточка курса реагирует на нажатие */
+        .course-card {
+            transition: transform 0.18s ease, box-shadow 0.22s ease;
+        }
+        .course-card:active {
+            transform: scale(0.985);
+            box-shadow: 0 0 18px rgba(226, 190, 125, 0.16);
+        }
+
+        /* Строка телеметрии подсвечивается */
+        .tele-row { transition: background-color 0.18s ease, box-shadow 0.18s ease; }
+        .tele-row:hover {
+            background-color: rgba(226, 190, 125, 0.05);
+            box-shadow: inset 2px 0 0 var(--amber-dim);
+        }
+
+        /* Волна от нажатия (создаётся в JS) */
+        .tap-ripple {
+            position: fixed;
+            width: 12px; height: 12px;
+            border-radius: 50%;
+            border: 1.5px solid var(--amber);
+            pointer-events: none;
+            z-index: 895;
+            animation: tapRipple 0.55s ease-out forwards;
+        }
+        @keyframes tapRipple {
+            from { transform: scale(0.4); opacity: 0.85; }
+            to   { transform: scale(6); opacity: 0; }
+        }
+
+        /* Число, которое «набегает» при обновлении (XP, уровень) */
+        .num-bump {
+            animation: numBump 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+            display: inline-block;
+        }
+        @keyframes numBump {
+            0%   { transform: translateY(0) scale(1); }
+            35%  { transform: translateY(-3px) scale(1.16); color: #f5dfb0; }
+            100% { transform: translateY(0) scale(1); }
+        }
+
+        /* Появление модального окна: затемнение + панель */
+        .modal-backdrop.open {
+            animation: fadeIn 0.22s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        /* Непрерывное «сканирование» кольца вокруг аватара */
+        .avatar-ring {
+            position: relative;
+        }
+        .avatar-ring::after {
+            content: "";
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            border: 1px solid var(--amber-dim);
+            border-top-color: var(--amber-bright);
+            animation: ringSpin 3.2s linear infinite;
+            pointer-events: none;
+        }
+        @keyframes ringSpin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Мягкое покачивание иконки в пустых состояниях */
+        .empty-wobble {
+            animation: emptyWobble 3.6s ease-in-out infinite;
+        }
+        @keyframes emptyWobble {
+            0%, 100% { transform: rotate(-3deg); }
+            50%      { transform: rotate(3deg); }
+        }
+
+        /* Системная настройка «уменьшить движение».
+           Раньше здесь стоял селектор `*`, который гасил ВСЕ анимации
+           целиком. Telegram WebView нередко сообщает prefers-reduced-motion:
+           reduce — и приложение выглядело полностью статичным, хотя
+           эффекты включены. Теперь отключаем только бесконечную
+           декоративную анимацию (сетка, пульсация, скан-линия), а
+           отклик на действия оставляем — он короткий и не укачивает. */
         @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after {
-                animation-duration: 0.01ms !important;
-                animation-iteration-count: 1 !important;
-                transition-duration: 0.01ms !important;
+            body::before,
+            .pulse-glow,
+            .scan-beam,
+            .ecg-path {
+                animation: none !important;
+            }
+            .view.active,
+            .tele-row,
+            .course-card,
+            .xp-float,
+            .level-up-burst .ring,
+            .level-up-burst .label {
+                animation-duration: 0.18s !important;
             }
         }
 
@@ -1004,6 +1154,78 @@
             color: var(--ash);
             line-height: 1.5;
         }
+
+        /* ===== НОВЫЕ МОДУЛИ ===== */
+        .interest-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .interest-chip {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            letter-spacing: 0.04em;
+            padding: 7px 9px;
+            background: var(--bg-panel-2);
+            color: var(--ash);
+            border: 1px solid var(--line);
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+        .interest-chip.on {
+            color: #0b0b0d;
+            background: var(--amber);
+            border-color: var(--amber-bright);
+            font-weight: 700;
+        }
+
+        .coach-card {
+            border: 1px solid var(--line);
+            background: var(--bg-panel-2);
+            padding: 10px 11px;
+            margin-bottom: 8px;
+            animation: cardIn 0.35s ease backwards;
+        }
+        .coach-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+        .coach-icon { font-size: 15px; }
+        .coach-title {
+            font-size: 11px; font-weight: 700; color: var(--amber-bright);
+            letter-spacing: 0.03em;
+        }
+        .coach-text { font-size: 10px; color: var(--text); line-height: 1.5; }
+
+        .quest-row {
+            display: flex; align-items: center; gap: 9px;
+            padding: 9px 4px;
+            border-bottom: 1px solid var(--line);
+            cursor: pointer;
+            font-size: 11px;
+            transition: background-color 0.16s ease;
+        }
+        .quest-row:active { background: rgba(226, 190, 125, 0.06); }
+        .quest-row.done .quest-text { color: var(--ash); text-decoration: line-through; }
+        .quest-mark { color: var(--amber); font-size: 13px; width: 14px; }
+        .quest-text { flex: 1; }
+
+        .duel-row {
+            border: 1px solid var(--line);
+            background: var(--bg-panel-2);
+            padding: 9px 10px;
+            margin-bottom: 7px;
+        }
+        .duel-top { display: flex; justify-content: space-between; align-items: center; }
+        .duel-name { font-size: 11px; color: var(--amber-bright); cursor: pointer; }
+        .duel-name small { color: var(--ash); font-size: 8px; }
+        .duel-score { font-size: 12px; font-family: 'Rajdhani', sans-serif; }
+        .duel-bar {
+            height: 4px; background: var(--line); margin: 6px 0; overflow: hidden;
+        }
+        .duel-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--amber-dim), var(--amber-bright));
+            transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .duel-actions { display: flex; justify-content: space-between; align-items: center; }
     </style>
 </head>
 <body>
@@ -1174,6 +1396,24 @@
 
         <!-- ВКЛАДКА 3: АРЕНА -->
         <section id="view-arena" class="view">
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ДУЭЛИ // СРАВНЕНИЕ СИЛЫ</span>
+                    <span>СТАВКА XP</span>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+                    <span style="font-size:9px; color:var(--ash);">ВЕКТОР:</span>
+                    <select id="duel-pillar" class="t-input" style="flex:1; margin:0;">
+                        <option value="total">ОБЩИЙ УРОВЕНЬ</option>
+                    </select>
+                </div>
+                <div id="duel-list"></div>
+                <div style="font-size:9px; color:var(--ash); margin-top:8px;">
+                    Победа зависит от вашего опыта в выбранном векторе.
+                    Проигрыш отнимает ставку — думайте перед вызовом.
+                </div>
+            </div>
             <div class="t-panel">
                 <div class="micro-row">
                     <span>РЕЙТИНГ ОПЕРАТОРОВ // КТО СИЛЬНЕЕ И УМНЕЕ</span>
@@ -1213,6 +1453,14 @@
                 <div id="sub-plans" style="margin-top:10px;"></div>
             </div>
 
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>АНАЛИТИКА ОРГАНИЗМА</span>
+                    <span>ПО ВСЕМ ДАННЫМ</span>
+                </div>
+                <div id="body-analytics"></div>
+            </div>
             <div class="t-panel">
                 <div class="micro-row">
                     <span>ПОДТВЕРЖДЁННЫЕ УМЕНИЯ И НАВЫКИ</span>
@@ -1224,6 +1472,34 @@
 
         <!-- ВКЛАДКА 5: ЗДОРОВЬЕ (БИОМЕТРИЯ) -->
         <section id="view-health" class="view">
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>СОН // ЦИРКАДНЫЕ РИТМЫ</span>
+                    <span style="color:var(--amber);" id="sleep-score">—</span>
+                </div>
+                <div class="field-grid">
+                    <label class="fld"><span>ЛЁГ</span>
+                        <input id="sleep-bed" class="t-input" type="time" value="23:30">
+                    </label>
+                    <label class="fld"><span>ВСТАЛ</span>
+                        <input id="sleep-wake" class="t-input" type="time" value="07:00">
+                    </label>
+                    <label class="fld"><span>КАЧЕСТВО</span>
+                        <select id="sleep-quality" class="t-input">
+                            <option value="5">5 — выспался</option>
+                            <option value="4" selected>4 — хороший</option>
+                            <option value="3">3 — средний</option>
+                            <option value="2">2 — плохой</option>
+                            <option value="1">1 — почти не спал</option>
+                        </select>
+                    </label>
+                </div>
+                <button class="t-btn t-btn-amber" style="width:100%; margin-top:8px;"
+                        onclick="addSleepEntry()">ЗАПИСАТЬ НОЧЬ</button>
+                <div id="sleep-readout" style="margin-top:10px;"></div>
+                <div id="sleep-list" style="margin-top:8px;"></div>
+            </div>
             <div class="t-panel">
                 <div class="micro-row">
                     <span>БИОМЕТРИЧЕСКИЙ ПРОФИЛЬ // ВХОДНЫЕ ДАННЫЕ</span>
@@ -1309,6 +1585,54 @@
         </section>
 
         <!-- ВКЛАДКА 6: РЕКОРДЫ -->
+
+        <!-- ВКЛАДКА: ИИ-КОУЧ -->
+        <section id="view-coach" class="view">
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ИИ-КОУЧ // ПЛАН НА ДЕНЬ</span>
+                    <span style="color:var(--amber);" id="coach-date">—</span>
+                </div>
+                <div id="coach-plan"></div>
+                <button class="t-btn t-btn-amber" style="width:100%; margin-top:10px;"
+                        onclick="refreshCoach()">ПЕРЕСОБРАТЬ ПЛАН</button>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ЧТО ВАЖНО ДЛЯ ВАС</span>
+                    <span>ВЛИЯЕТ НА СОВЕТЫ</span>
+                </div>
+                <div style="font-size:10px; color:var(--ash); margin-bottom:8px;">
+                    Выберите интересы и укажите сферу работы — коуч будет
+                    подбирать рекомендации под них.
+                </div>
+                <div id="coach-interests" class="interest-grid"></div>
+                <label class="fld" style="margin-top:10px;"><span>РАБОТА / ДЕЯТЕЛЬНОСТЬ</span>
+                    <input id="inp-work" class="t-input" placeholder="например: разработчик"
+                           oninput="saveWork(this.value)">
+                </label>
+                <div style="font-size:9px; color:var(--ash); margin-top:6px;">
+                    Данные хранятся с вашим прогрессом и никому не показываются.
+                </div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ЗАДАНИЯ НА ДЕНЬ</span>
+                    <span id="quest-count">0 / 3</span>
+                </div>
+                <div id="quest-list"></div>
+            </div>
+
+            <div class="t-panel">
+                <div class="micro-row">
+                    <span>ДОСТИЖЕНИЯ</span>
+                    <span id="ach-count">0</span>
+                </div>
+                <div id="ach-list"></div>
+            </div>
+        </section>
         <section id="view-records" class="view">
             <div class="t-panel">
                 <div class="micro-row">
@@ -1355,6 +1679,8 @@
         <button class="dock-btn" data-view="profile" onclick="switchView('profile')"><span class="dock-num">04</span>ПРОФИЛЬ</button>
         <button class="dock-btn" data-view="health" onclick="switchView('health')"><span class="dock-num">05</span>ЗДОРОВЬЕ</button>
         <button class="dock-btn" data-view="records" onclick="switchView('records')"><span class="dock-num">06</span>РЕКОРДЫ</button>
+        <button class="dock-btn" data-view="coach" onclick="switchView('coach')"><span class="dock-num">07</span>КОУЧ</button>
+
     </nav>
 
     <!-- МОДАЛКА КУРСА -->
@@ -1425,6 +1751,14 @@
             <div style="padding:10px 0;">
                 <label style="font-size:10px; color:var(--ash);">ПОЗЫВНОЙ ОПЕРАТОРА</label>
                 <input class="t-input" id="inp-username" placeholder="Введите имя" oninput="updateUsername(this.value)">
+
+                <div class="module-sub" style="margin-top:8px;">ИНТЕРЕСЫ И РАБОТА</div>
+                <div style="font-size:9px; color:var(--ash); margin-bottom:6px;">
+                    Коуч подбирает рекомендации под эти данные.
+                </div>
+                <input id="inp-work-settings" class="t-input" placeholder="сфера работы"
+                       oninput="saveWork(this.value)">
+                <div id="settings-interests" class="interest-grid" style="margin-top:8px;"></div>
             </div>
 
             <button class="t-btn" style="width:100%; color:var(--danger); border-color:var(--danger);" onclick="resetProgress()">СБРОСИТЬ ПРОГРЕСС КУРСОВ</button>
@@ -1454,7 +1788,25 @@
             target: `<g transform="translate(36,42)" fill="none" stroke="#e2be7d" stroke-width="2.2"><circle cx="30" cy="30" r="26"/><circle cx="30" cy="30" r="17"/><circle cx="30" cy="30" r="8" fill="rgba(226,190,125,0.25)"/></g>`,
             clock: `<g transform="translate(36,42)" fill="none" stroke="#e2be7d" stroke-width="2.4"><circle cx="30" cy="30" r="26"/><line x1="30" y1="30" x2="30" y2="16"/><line x1="30" y1="30" x2="42" y2="34"/><circle cx="30" cy="30" r="2.5" fill="#f5dfb0"/></g>`,
             bolt: `<g transform="translate(40,40)"><path d="M28 2 L10 32 L24 32 L18 58 L44 24 L30 24 L40 2 Z" fill="rgba(226,190,125,0.12)" stroke="#e2be7d" stroke-width="2.2" stroke-linejoin="round"/></g>`,
-            check: `<g transform="translate(34,42)" fill="none" stroke="#e2be7d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 30 L24 48 L58 10"/></g>`
+            check: `<g transform="translate(34,42)" fill="none" stroke="#e2be7d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 30 L24 48 L58 10"/></g>`,
+        // === NEW_ICONS_START ===
+            puzzle: `<g transform="translate(34,42)" fill="none" stroke="#e2be7d" stroke-width="2.2" stroke-linejoin="round"><path d="M14 6 h16 v10 a6 6 0 0 0 12 0 V6 h16 v16 H48 a6 6 0 0 0 0 12 H58 v16 H42 V40 a6 6 0 0 0 -12 0 v10 H14 V34 h10 a6 6 0 0 0 0 -12 H14 Z"/></g>`,
+            key: `<g transform="translate(36,42)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><circle cx="22" cy="26" r="14"/><circle cx="22" cy="26" r="5"/><line x1="33" y1="15" x2="58" y2="-10"/><line x1="46" y1="2" x2="52" y2="8"/><line x1="52" y1="-4" x2="58" y2="2"/></g>`,
+            eye: `<g transform="translate(34,46)" fill="none" stroke="#e2be7d" stroke-width="2.4"><path d="M2 18 C18 -2 46 -2 62 18 C46 38 18 38 2 18 Z"/><circle cx="32" cy="18" r="9" fill="rgba(226,190,125,0.18)"/><circle cx="32" cy="18" r="3.5" fill="#f5dfb0"/></g>`,
+            ladder: `<g transform="translate(36,40)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><line x1="16" y1="4" x2="16" y2="60"/><line x1="46" y1="4" x2="46" y2="60"/><line x1="16" y1="16" x2="46" y2="16"/><line x1="16" y1="30" x2="46" y2="30"/><line x1="16" y1="44" x2="46" y2="44"/></g>`,
+            wallet: `<g transform="translate(32,44)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linejoin="round"><rect x="4" y="10" width="56" height="38" rx="5"/><path d="M4 22 h56"/><circle cx="46" cy="34" r="4" fill="#f5dfb0"/><path d="M4 22 V18 a4 4 0 0 1 4 -4 h40" /></g>`,
+            chart: `<g transform="translate(36,42)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><line x1="6" y1="58" x2="58" y2="58"/><rect x="12" y="36" width="9" height="22" fill="rgba(226,190,125,0.12)"/><rect x="27" y="24" width="9" height="34" fill="rgba(226,190,125,0.18)"/><rect x="42" y="10" width="9" height="48" fill="rgba(226,190,125,0.26)"/></g>`,
+            chat: `<g transform="translate(32,44)" fill="none" stroke="#e2be7d" stroke-width="2.2"><rect x="2" y="6" width="40" height="28" rx="7"/><path d="M10 34 l-2 10 l12 -10"/><rect x="30" y="26" width="30" height="22" rx="6" fill="rgba(226,190,125,0.08)"/></g>`,
+            users: `<g transform="translate(30,42)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><circle cx="26" cy="16" r="9"/><path d="M8 56 C8 42 44 42 44 56"/><circle cx="52" cy="20" r="7" stroke-opacity="0.7"/><path d="M44 44 C52 40 60 44 62 56" stroke-opacity="0.7"/></g>`,
+            handshake: `<g transform="translate(32,44)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20 L16 8 L32 20 L48 8 L62 20"/><path d="M8 24 L24 40 L32 34 L40 40 L56 24"/></g>`,
+            lamp: `<g transform="translate(38,40)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><path d="M12 30 a18 18 0 1 1 36 0 c0 8 -6 10 -6 16 h-24 c0 -6 -6 -8 -6 -16 Z" fill="rgba(226,190,125,0.1)"/><line x1="22" y1="52" x2="38" y2="52"/><line x1="24" y1="58" x2="36" y2="58"/></g>`,
+            wave: `<g transform="translate(30,46)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><path d="M0 20 C8 6 16 6 24 20 C32 34 40 34 48 20 C56 6 64 6 72 20"/><path d="M0 36 C8 26 16 26 24 36 C32 46 40 46 48 36 C56 26 64 26 72 36" stroke-opacity="0.5"/></g>`,
+            seed: `<g transform="translate(36,42)" fill="none" stroke="#e2be7d" stroke-width="2.4" stroke-linecap="round"><path d="M32 58 C32 40 32 30 32 22"/><path d="M32 34 C20 34 14 26 14 16 C26 16 32 24 32 34 Z" fill="rgba(226,190,125,0.12)"/><path d="M32 28 C44 28 50 20 50 10 C38 10 32 18 32 28 Z" fill="rgba(226,190,125,0.18)"/></g>`,
+            compass: `<g transform="translate(36,42)" fill="none" stroke="#e2be7d" stroke-width="2.4"><circle cx="32" cy="30" r="26"/><path d="M32 12 L40 38 L32 32 L24 38 Z" fill="rgba(226,190,125,0.25)"/></g>`,
+            star: `<g transform="translate(36,42)" fill="rgba(226,190,125,0.15)" stroke="#e2be7d" stroke-width="2.2" stroke-linejoin="round"><path d="M32 4 L40 24 L62 26 L46 40 L51 60 L32 48 L13 60 L18 40 L2 26 L24 24 Z"/></g>`,
+            scale: `<g transform="translate(36,40)" fill="none" stroke="#e2be7d" stroke-width="2.2" stroke-linecap="round"><line x1="32" y1="6" x2="32" y2="52"/><line x1="8" y1="20" x2="56" y2="20"/><path d="M8 20 L2 34 h12 Z"/><path d="M56 20 L50 34 h12 Z"/><line x1="18" y1="58" x2="46" y2="58"/></g>`,
+            map: `<g transform="translate(32,42)" fill="none" stroke="#e2be7d" stroke-width="2.2" stroke-linejoin="round"><path d="M2 12 L22 4 L42 12 L62 4 V52 L42 60 L22 52 L2 60 Z"/><line x1="22" y1="4" x2="22" y2="52"/><line x1="42" y1="12" x2="42" y2="60"/></g>`,
+        // === NEW_ICONS_END ===
         };
 
         /* ===== ЭКРАНИРОВАНИЕ =====
@@ -1879,7 +2231,744 @@
                     { q: "Как снизить риск травм?", opts: ["Разминка + постепенная прогрессия", "Резкие рывки", "Терпеть боль"], ans: 0 },
                     { q: "Итог курса:", opts: ["База стабильно + 3 привычки", "Идеал везде и сразу", "Ничего делать не надо"], ans: 0 }
                 ]
-            }
+            },
+        // === NEW_COURSES_START ===
+            {
+                id: "c_mnemonics",
+                title: "Мнемотехники: как запоминать всё",
+                pillar: "mind",
+                xp: 340,
+                duration: "12 УРОКОВ",
+                skillName: "Мнемотехники",
+                image: courseArt("puzzle", "МНЕМОТЕХНИКИ", "ПАМЯТЬ КАК ИНСТРУМЕНТ", "#7fb6e2"),
+                desc: "Приёмы запоминания, которыми пользуются мнемонисты: ассоциации, акронимы, метод историй, цифро-буквенный код. Без зубрёжки.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Почему память «не работает»", text: "Мозг не хранит факты — он хранит связи. Чистое повторение создаёт слабый след и стирается за дни. Чтобы запомнилось, к новой информации нужно привязать образ, эмоцию или историю. Это и есть мнемотехника.", tips: ["Память держится на связях, а не на повторениях", "Чем ярче образ, тем дольше след", "Повторяйте не слово, а картинку за ним"], videoSearch: "почему мозг забывает мнемотехника", videoLabel: "Почему память «не работает»" },
+                    { sub: "МОДУЛЬ 02", title: "Ассоциации и метод цепочки", text: "Свяжите элемент с чем-то знакомым и абсурдным: «молоко» → «корова в скафандре». Абсурд запоминается лучше логики. Цепочка связывает список: каждый следующий образ цепляется за предыдущий.", tips: ["Абсурдные образы держатся лучше логичных", "Связывайте 2 элемента за раз", "Проговаривайте цепочку вслух"], videoSearch: "метод ассоциаций запоминание", videoLabel: "Ассоциации и метод цепочки" },
+                    { sub: "МОДУЛЬ 03", title: "Акронимы и акростихи", text: "Акроним — слово из первых букв: «Каждый Охотник Желает Знать» для цветов радуги. Акростих — фраза. Работает там, где список короткий и порядок важен: правила, этапы, категории.", tips: ["Хорошо для 4-9 элементов", "Чем нелепее фраза, тем прочнее", "Придумайте свою, а не берите чужую"], videoSearch: "акронимы акростихи запоминание список", videoLabel: "Акронимы и акростихи" },
+                    { sub: "МОДУЛЬ 04", title: "Цифро-буквенный код", text: "Каждой цифре 0-9 присвойте буквы и составьте слова: 2 = «д», 7 = «с» → 27 = «душ». Так числа превращаются в образы. Нужен для дат, телефонов и PIN-кодов, которые иначе не удержать.", tips: ["Свой код лучше готового", "Одинаковые цифры — одинаковые буквы", "Тренируйте по 10 чисел в день"], videoSearch: "цифробуквенный код запоминание чисел", videoLabel: "Цифро-буквенный код" },
+                ],
+                quiz: [
+                    { q: "Что лежит в основе мнемотехники?", opts: ["Связи и образы", "Многократное повторение", "Скорость чтения"], ans: 0 },
+                    { q: "Абсурдный образ запоминается…", opts: ["хуже логичного", "лучше логичного", "одинаково"], ans: 1 },
+                    { q: "Акроним лучше всего работает для…", opts: ["длинных текстов", "списка из 4-9 элементов", "чисел от 100"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_memory_palace",
+                title: "Дворец памяти (скворешник памяти)",
+                pillar: "mind",
+                xp: 420,
+                duration: "14 УРОКОВ",
+                skillName: "Дворец памяти",
+                image: courseArt("key", "ДВОРЕЦ ПАМЯТИ", "СКВОРЕШНИК ПАМЯТИ", "#9fb8d6"),
+                desc: "Метод локусов: раскладываете образы по знакомым местам и получаете хранилище на десятки пунктов. Классика мнемоники, работает годами.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Что такое дворец памяти", text: "Вы выбираете хорошо знакомое помещение — квартиру, школу, офис. Каждое место (дверь, стол, окно) — «полка». Образы раскладываются по полкам в определённом порядке. Вспоминая маршрут, вы вспоминаете данные.", tips: ["Основа — знакомый маршрут", "Порядок мест задаёт порядок данных", "Проходите маршрут всегда одинаково"], videoSearch: "дворец памяти метод локусов", videoLabel: "Что такое дворец памяти" },
+                    { sub: "МОДУЛЬ 02", title: "Постройте первый маршрут", text: "Возьмите свою комнату и выделите 10 остановок: дверь → шкаф → стол → окно → кровать и так далее. Пройдите маршрут вслух 3 раза, пока он не станет автоматическим. Это фундамент — без него образы «сползут».", tips: ["Начинайте с 10 мест", "Не меняйте порядок первые недели", "Один дворец — одно назначение"], videoSearch: "как построить дворец памяти", videoLabel: "Постройте первый маршрут" },
+                    { sub: "МОДУЛЬ 03", title: "Заселение образов", text: "На каждой остановке размещайте яркий и объёмный образ: не «яблоко», а скрипящее яблоко размером с холодильник. Добавьте звук, запах, прикосновение — чем больше каналов, тем прочнее след.", tips: ["Образ должен быть крупным и объёмным", "Добавьте звук и запах", "Взаимодействуйте с образом: трогайте, нюхайте"], videoSearch: "метод локусов образы запоминание", videoLabel: "Заселение образов" },
+                    { sub: "МОДУЛЬ 04", title: "Скворешник на длинные списки", text: "Когда маршрут закончился, постройте второй — соседняя комната, улица, работа. Каждый «скворешник» вмещает 10-20 пунктов. Для годовщин, лекций и экзаменов строят сеть из 5-10 дворцов.", tips: ["10-20 мест на один дворец", "Разные дворцы — разные темы", "Раз в неделю проходите маршрут для закрепления"], videoSearch: "мнемоника система дворцов памяти обучение", videoLabel: "Скворешник на длинные списки" },
+                ],
+                quiz: [
+                    { q: "Что служит «полками» во дворце памяти?", opts: ["Случайные слова", "Знакомые места", "Числа"], ans: 1 },
+                    { q: "Образ лучше делать…", opts: ["мелким и обычным", "крупным и ярким", "абстрактным"], ans: 1 },
+                    { q: "Сколько мест обычно берут в один дворец?", opts: ["2-3", "10-20", "1000"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_reading",
+                title: "Скорочтение и понимание текста",
+                pillar: "mind",
+                xp: 320,
+                duration: "10 УРОКОВ",
+                skillName: "Скорочтение",
+                image: courseArt("eye", "СКОРОЧТЕНИЕ", "ЧИТАТЬ БЫСТРЕЕ И ГЛУБЖЕ", "#8fc7e8"),
+                desc: "Убираем проговаривание, расширяем поле зрения и учимся читать по смысловым блокам — скорость растёт без потери понимания.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Почему мы читаем медленно", text: "Главный тормоз — внутренняя речь: вы проговариваете каждое слово, а говорить быстрее 300 слов в минуту невозможно. Второй — узкое поле зрения: глаз цепляет 1-2 слова вместо 4-5.", tips: ["Проговаривание ограничивает скорость", "Читайте не слова, а блоки", "Палец-указка ускоряет, а не мешает"], videoSearch: "скорочтение упражнения для начинающих", videoLabel: "Почему мы читаем медленно" },
+                    { sub: "МОДУЛЬ 02", title: "Убираем проговаривание", text: "Пока читаете, вслух (или про себя) повторяйте «раз-два-три». Речевой центр занят — проговаривать текст больше нечем. Первые дни понимание просядет, через неделю вернётся и обгонит прежний уровень.", tips: ["Счёт вслух блокирует внутреннюю речь", "Снижение понимания временно", "Тренируйтесь по 10 минут в день"], videoSearch: "как убрать проговаривание при чтении", videoLabel: "Убираем проговаривание" },
+                    { sub: "МОДУЛЬ 03", title: "Поле зрения и ведение", text: "Ведите взгляд пальцем или курсором по центру строки — глаз перестаёт возвращаться назад. Постепенно расширяйте захват: смотрите на центр строки, а не на первое слово.", tips: ["Ведение убирает регрессии", "Расширяйте зону захвата постепенно", "Не наклоняйте голову — двигайте только глазами"], videoSearch: "расширение поля зрения скорочтение", videoLabel: "Поле зрения и ведение" },
+                    { sub: "МОДУЛЬ 04", title: "Чтение по блокам и вопросы до текста", text: "Перед чтением сформулируйте 3 вопроса к тексту. Читайте, ища ответы, — мозг отфильтрует лишнее. Держите скорость на уровне, где вы можете пересказать абзац сразу после чтения.", tips: ["Вопросы до чтения повышают понимание", "Пересказ — проверка качества", "Скорость без понимания бесполезна"], videoSearch: "чтение по диагонали понимание текста", videoLabel: "Чтение по блокам и вопросы до текста" },
+                ],
+                quiz: [
+                    { q: "Что больше всего тормозит чтение?", opts: ["Внутреннее проговаривание", "Размер шрифта", "Освещение"], ans: 0 },
+                    { q: "Как проверять качество скорочтения?", opts: ["По секундомеру", "По пересказу", "По числу страниц"], ans: 1 },
+                    { q: "Вопросы к тексту лучше задавать…", opts: ["после чтения", "до чтения", "никогда"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_deep_focus",
+                title: "Глубокая работа и фокус",
+                pillar: "mind",
+                xp: 360,
+                duration: "12 УРОКОВ",
+                skillName: "Глубокая работа",
+                image: courseArt("target", "ГЛУБОКАЯ РАБОТА", "ФОКУС БЕЗ ОТВЛЕЧЕНИЙ", "#a9c5e8"),
+                desc: "Система концентрации: убираем переключения, работаем блоками, восстанавливаем внимание после уведомлений.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Цена переключения", text: "После каждого отвлечения мозгу нужно до 20 минут, чтобы вернуться в контекст. Пять проверок телефона в час — это не «немного отвлёкся», а почти полная потеря рабочего времени.", tips: ["Переключение дороже, чем кажется", "Уведомления — главный враг", "Считайте не часы, а блоки без отвлечений"], videoSearch: "цена переключения внимания работа", videoLabel: "Цена переключения" },
+                    { sub: "МОДУЛЬ 02", title: "Блоки и ритуал входа", text: "Работайте блоками 25-50 минут. Перед блоком — короткий ритуал: закрыть лишние вкладки, телефон в другую комнату, надеть наушники. Ритуал становится сигналом для мозга: сейчас входим в фокус.", tips: ["Ритуал запускает концентрацию", "Телефон физически убрать", "Блок заканчивайте на спаде, а не на пике"], videoSearch: "глубокая работа блоки концентрации", videoLabel: "Блоки и ритуал входа" },
+                    { sub: "МОДУЛЬ 03", title: "Одна задача на блок", text: "Multi-tasking — это быстрое переключение с потерей качества. На блок выбирайте одну задачу и не начинайте вторую. Если пришла мысль не по делу — запишите в отдельный лист и вернитесь.", tips: ["Один блок — одна задача", "Мысли на бумагу, не в голову", "Заканчивайте блок недоделанным — легче вернуться"], videoSearch: "монотонная работа продуктивность техника", videoLabel: "Одна задача на блок" },
+                    { sub: "МОДУЛЬ 04", title: "Восстановление внимания", text: "Фокус — ресурс, который тратится. Отдых между блоками должен быть без экрана: окно, вода, разминка. Сон и прогулка на природе восстанавливают внимание лучше сериала.", tips: ["Отдых без экрана", "Короткая прогулка восстанавливает внимание", "Недосып рушит любую систему продуктивности"], videoSearch: "восстановление внимания отдых", videoLabel: "Восстановление внимания" },
+                ],
+                quiz: [
+                    { q: "Сколько времени нужно на возврат в контекст после отвлечения?", opts: ["1 минута", "до 20 минут", "не нужно"], ans: 1 },
+                    { q: "Сколько задач брать на один блок?", opts: ["Одну", "Три", "Чем больше, тем лучше"], ans: 0 },
+                    { q: "Лучший отдых между блоками —", opts: ["полистать телефон", "прогулка или разминка", "почта"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_logic",
+                title: "Логика и критическое мышление",
+                pillar: "mind",
+                xp: 380,
+                duration: "12 УРОКОВ",
+                skillName: "Критическое мышление",
+                image: courseArt("scale", "ЛОГИКА", "МЫШЛЕНИЕ БЕЗ ОШИБОК", "#98b8dc"),
+                desc: "Когнитивные искажения, аргументация, проверка фактов и умение замечать, когда вас убеждают не аргументами.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Искажения, которые решают за вас", text: "Подтверждение (ищем только то, что подтверждает взгляд), доступность (верим яркому), стадность (все так думают). Понимание искажений не убирает их, но даёт шанс заметить.", tips: ["Ищите опровержение, а не подтверждение", "Яркое ≠ вероятное", "Спрашивайте: какие данные это опровергнут?"], videoSearch: "когнитивные искажения крит мышление", videoLabel: "Искажения, которые решают за вас" },
+                    { sub: "МОДУЛЬ 02", title: "Структура аргумента", text: "Тезис → основание → вывод. Проверяйте основание: оно часто бывает недоказанным. Если основание ложно, вывод не держится, даже если звучит уверенно.", tips: ["Отделяйте тезис от доказательства", "Проверяйте основание", "Уверенность не равна правоте"], videoSearch: "структура аргумента логика", videoLabel: "Структура аргумента" },
+                    { sub: "МОДУЛЬ 03", title: "Популярные уловки", text: "Апелляция к авторитету, к большинству, к эмоциям, «ложная дилемма». Заметить уловку — значит выйти из спора о фактах на уровень выше.", tips: ["Различайте аргумент и давление", "Вопрос «какие альтернативы?» рушит ложную дилемму", "Эмоция — не аргумент, но сигнал"], videoSearch: "логические уловки манипуляции", videoLabel: "Популярные уловки" },
+                    { sub: "МОДУЛЬ 04", title: "Проверка фактов", text: "Первоисточник, дата, контекст цитаты. Большая часть ошибок — цитата вырвана из текста или цифра взята из исследования с другими условиями.", tips: ["Ищите первоисточник", "Проверяйте дату данных", "Одна цитата — не аргумент"], videoSearch: "фактчекинг проверка информации", videoLabel: "Проверка фактов" },
+                ],
+                quiz: [
+                    { q: "Что проверять в первую очередь в чужом выводе?", opts: ["Основание", "Громкость", "Эмоции говорящего"], ans: 0 },
+                    { q: "«Ложная дилемма» — это…", opts: ["два равных варианта", "подмена выбора двумя крайностями", "честный выбор"], ans: 1 },
+                    { q: "Главный приём проверки факта —", opts: ["поверить на слово", "найти первоисточник", "спросить в чате"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_learning",
+                title: "Как учиться: наука обучения",
+                pillar: "mind",
+                xp: 330,
+                duration: "10 УРОКОВ",
+                skillName: "Наука обучения",
+                image: courseArt("compass", "НАУКА ОБУЧЕНИЯ", "УЧИТЬСЯ БЫСТРЕЕ", "#87b3e0"),
+                desc: "Интервальное повторение, активное припоминание, чередование. Методы, подтверждённые исследованиями, вместо перечитывания.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Активное припоминание", text: "Перечитывание создаёт ощущение знания, но ничего не закрепляет. Работает другое: закрыть материал и вспомнить его. Больно — значит, учитесь.", tips: ["Вспоминать, а не перечитывать", "Ощущение лёгкости обманчиво", "Ошибки при припоминании полезны"], videoSearch: "активное припоминание обучение", videoLabel: "Активное припоминание" },
+                    { sub: "МОДУЛЬ 02", title: "Интервалы вместо зубрёжки", text: "Повторяйте через 1 день, 3 дня, неделю, месяц. Забывание между подходами — часть механизма: вспоминая с усилием, вы укрепляете след сильнее, чем при ежедневном повторении.", tips: ["Растущие интервалы эффективнее", "Повторение на грани забывания — сила", "Планируйте повторения заранее"], videoSearch: "интервальное повторение метод", videoLabel: "Интервалы вместо зубрёжки" },
+                    { sub: "МОДУЛЬ 03", title: "Чередование тем", text: "Смешивайте похожие темы в одном занятии: учитесь различать, а не просто повторять подряд. Итог ощущается хуже, а на экзамене результат выше.", tips: ["Смешивайте похожие задачи", "Учитесь различать, а не только узнавать", "Плохое ощущение ≠ плохое обучение"], videoSearch: "чередование интерливинг обучение", videoLabel: "Чередование тем" },
+                    { sub: "МОДУЛЬ 04", title: "Планирование обучения", text: "Определите измеримый результат, срок и способ проверки. Разбейте на короткие сессии по 20-30 минут. Фиксируйте прогресс — видимый прогресс держит мотивацию.", tips: ["Цель должна быть измеримой", "Сессии 20-30 минут", "Проверка важнее объёма"], videoSearch: "как учиться эффективно план", videoLabel: "Планирование обучения" },
+                ],
+                quiz: [
+                    { q: "Что закрепляет лучше перечитывания?", opts: ["Подсвечивание", "Активное припоминание", "Конспект под диктовку"], ans: 1 },
+                    { q: "Интервалы между повторениями должны…", opts: ["уменьшаться", "расти", "быть одинаковыми"], ans: 1 },
+                    { q: "Чередование тем даёт…", opts: ["хуже результат", "лучше перенос на практику", "ничего"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_notes",
+                title: "Система заметок: второй мозг",
+                pillar: "mind",
+                xp: 300,
+                duration: "10 УРОКОВ",
+                skillName: "Система заметок",
+                image: courseArt("map", "ВТОРОЙ МОЗГ", "ЗАМЕТКИ, КОТОРЫЕ РАБОТАЮТ", "#8fbde8"),
+                desc: "Как хранить идеи, чтобы находить их тогда, когда нужно: атомарные заметки, связи, регулярный обзор.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Одна заметка — одна мысль", text: "Большая заметка «про всё» не находится. Атомарная заметка содержит одну идею и называется этой идеей. Так её можно связать с другими и найти через год.", tips: ["Одна идея — одна заметка", "Заголовок = сама мысль", "Пишите своими словами"], videoSearch: "zettelkasten система заметок", videoLabel: "Одна заметка — одна мысль" },
+                    { sub: "МОДУЛЬ 02", title: "Связи важнее папок", text: "Папки задают один адрес; связи — множество путей к одной идее. Связывайте новую заметку с 2-3 существующими, explaining зачем.", tips: ["Папки ограничивают, связи обогащают", "Минимум 2-3 связи на заметку", "Объясняйте причину связи"], videoSearch: "связи между заметками база знаний", videoLabel: "Связи важнее папок" },
+                    { sub: "МОДУЛЬ 03", title: "Ежедневный сбор", text: "Все входящие идеи — в один буфер: цитата, мысль, ссылка. Раз в день разбираете: превратить в заметку, связать или удалить. Без разбора буфер превращается в свалку.", tips: ["Сначала собрать, потом разобрать", "Разбор ежедневно", "Удалять — нормально"], videoSearch: "система заметок ежедневный сбор", videoLabel: "Ежедневный сбор" },
+                    { sub: "МОДУЛЬ 04", title: "Правило недельного обзора", text: "Раз в неделю просмотрите новые заметки, свяжите и определите, что превратится в действие. Заметки без обзора — архив, а не инструмент.", tips: ["Обзор раз в неделю", "Из заметки — в действие", "Пишите обзорный вывод за 5 минут"], videoSearch: "недельный обзор личная система", videoLabel: "Правило недельного обзора" },
+                ],
+                quiz: [
+                    { q: "Сколько мыслей в атомарной заметке?", opts: ["Одна", "3-5", "Все по теме"], ans: 0 },
+                    { q: "Что важнее структуры папок?", opts: ["Красивые названия", "Связи между заметками", "Цвета"], ans: 1 },
+                    { q: "Зачем нужен недельный обзор?", opts: ["Для отчёта", "Чтобы заметки превращались в действие", "Для архива"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_posture",
+                title: "Осанка и здоровая спина",
+                pillar: "body",
+                xp: 300,
+                duration: "10 УРОКОВ",
+                skillName: "Осанка",
+                image: courseArt("ladder", "ОСАНКА", "СПИНА БЕЗ БОЛИ", "#8fd6b4"),
+                desc: "Почему болит спина, какие мышцы держат осанку и короткий комплекс на каждый день.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Почему сидячая спина болит", text: "Боль чаще не от «смещённых позвонков», а от слабых мышц-стабилизаторов и долгой статики. Мышцы, которые держат осанку, без нагрузки выключаются.", tips: ["Боль — чаще от слабости, а не смещения", "Статика хуже движения", "Каждый час вставать на 2 минуты"], videoSearch: "почему болит спина от сидячей работы", videoLabel: "Почему сидячая спина болит" },
+                    { sub: "МОДУЛЬ 02", title: "Ядро: что реально держит осанку", text: "Планка, мёртвая тяга с лёгким весом, ягодичный мостик. Нагрузка на глубокие мышцы — не «качать кубики», а держать позвоночник весь день.", tips: ["Планка по 20-40 секунд", "Мостик 2×15", "Начинайте с малого"], videoSearch: "упражнения для осанки дома", videoLabel: "Ядро: что реально держит осанку" },
+                    { sub: "МОДУЛЬ 03", title: "Рабочее место", text: "Экран на уровне глаз, стопы на полу, локти под 90°. Но даже идеальная посадка вредна, если не меняется: движение важнее позы.", tips: ["Экран на уровне глаз", "Меняйте положение каждые 30-40 минут", "Стоячая пауза 5 минут в час"], videoSearch: "эргономика рабочего места дома", videoLabel: "Рабочее место" },
+                    { sub: "МОДУЛЬ 04", title: "Ежедневный минимум", text: "5 минут: кошка-корова, мостик, планка, растяжка грудного отдела. Регулярность важнее длительности — 5 минут каждый день сильнее часа раз в неделю.", tips: ["5 минут ежедневно", "Растяжка груди после сидения", "Боль усиливается — к врачу"], videoSearch: "короткий комплекс для спины 5 минут", videoLabel: "Ежедневный минимум" },
+                ],
+                quiz: [
+                    { q: "Главная причина боли в спине при сидячей работе?", opts: ["Слабые мышцы и статика", "Возраст", "Сон"], ans: 0 },
+                    { q: "Что важнее идеальной позы?", opts: ["Долго сидеть ровно", "Менять положение и двигаться", "Купить кресло"], ans: 1 },
+                    { q: "Оптимальная длина ежедневного комплекса в начале —", opts: ["5 минут", "60 минут", "2 часа"], ans: 0 },
+                ]
+            },
+            {
+                id: "c_strength",
+                title: "Сила дома без зала",
+                pillar: "body",
+                xp: 340,
+                duration: "12 УРОКОВ",
+                skillName: "Силовые тренировки",
+                image: courseArt("body", "СИЛА ДОМА", "БЕЗ ЗАЛА И ШТАНГИ", "#7fcfa8"),
+                desc: "Базовые движения с весом тела, прогрессия и восстановление. Как расти, когда нет оборудования.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Пять базовых движений", text: "Приседание, отжимание, тяга (к себе), выпад, планка. Они покрывают основные группы мышц. Начните с того, что получается чисто, а не с количества.", tips: ["Пять базовых движений достаточно", "Сначала техника", "Не гонитесь за числами"], videoSearch: "базовые упражнения дома без инвентаря", videoLabel: "Пять базовых движений" },
+                    { sub: "МОДУЛЬ 02", title: "Прогрессия без блинов", text: "Расти можно через усложнение рычага: отжимание от стены → от пола → с ногами на возвышении. Или через объём и темп. Меняйте одну переменную за неделю.", tips: ["Одна переменная за раз", "Рычаг — это вес", "Записывайте результаты"], videoSearch: "прогрессия без веса калистеника", videoLabel: "Прогрессия без блинов" },
+                    { sub: "МОДУЛЬ 03", title: "Восстановление", text: "Мышцы растут в отдыхе. 48 часов на группу, сон 7-9 часов, белок в каждом приёме пищи. Без восстановления тренировки работают против вас.", tips: ["48 часов между нагрузками одной группы", "Сон — часть тренировки", "Боль в суставе — стоп"], videoSearch: "восстановление после тренировок сон белок", videoLabel: "Восстановление" },
+                    { sub: "МОДУЛЬ 04", title: "План на 4 недели", text: "3 тренировки в неделю: понедельник-среда-пятница. Каждая 25-35 минут. Раз в неделю — лёгкая. Прогресс фиксируйте в рекордах приложения.", tips: ["3 раза в неделю достаточно", "Ведите дневник", "Лёгкая неделя раз в месяц"], videoSearch: "домашняя тренировка план на месяц", videoLabel: "План на 4 недели" },
+                ],
+                quiz: [
+                    { q: "Сколько базовых движений покрывают основные группы мышц?", opts: ["1-2", "около 5", "20"], ans: 1 },
+                    { q: "Прогрессия без веса достигается через…", opts: ["усложнение рычага", "больше подходов всегда", "крики"], ans: 0 },
+                    { q: "Сколько часов нужно мышце на восстановление?", opts: ["12", "около 48", "неделя"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_mobility",
+                title: "Мобильность и растяжка",
+                pillar: "body",
+                xp: 280,
+                duration: "10 УРОКОВ",
+                skillName: "Мобильность",
+                image: courseArt("wave", "МОБИЛЬНОСТЬ", "СВОБОДА ДВИЖЕНИЯ", "#93dcbb"),
+                desc: "Суставы, амплитуда, динамическая растяжка. Убираем скованность и снижаем риск травм.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Мобильность ≠ растяжка", text: "Гибкость — пассивная амплитуда, мобильность — активная, под контролем. Для жизни нужна мобильность: уметь поднять ногу, а не только дотянуться в расслаблении.", tips: ["Мобильность — активная амплитуда", "Статику — после тренировки", "Динамика — перед"], videoSearch: "мобильность и гибкость разница", videoLabel: "Мобильность ≠ растяжка" },
+                    { sub: "МОДУЛЬ 02", title: "Таз и грудной отдел", text: "Сидение укорачивает сгибатели бедра и «закрывает» грудной отдел. Работайте с ними: выпад с ротацией, раскрытие груди, вращение плеч.", tips: ["Таз и грудь — главные зоны", "Ротация обязательна", "По 2 минуты на зону"], videoSearch: "мобильность таза и грудного отдела", videoLabel: "Таз и грудной отдел" },
+                    { sub: "МОДУЛЬ 03", title: "Динамическая разминка", text: "5 минут перед нагрузкой: круговые движения, махи, приседания без веса. Статическую растяжку до тренировки не делают — она снижает силу.", tips: ["Динамика до, статика после", "5 минут достаточно", "Не тяните «до боли»"], videoSearch: "динамическая разминка перед тренировкой", videoLabel: "Динамическая разминка" },
+                    { sub: "МОДУЛЬ 04", title: "Утренний комплекс 7 минут", text: "Выполняйте сразу после сна: мягкие вращения, кошка, выпад, наклон. Просыпаться и двигаться станет легче уже через неделю.", tips: ["7 минут утром", "Без резких движений", "Дышите ровно"], videoSearch: "утренняя зарядка мобильность 7 минут", videoLabel: "Утренний комплекс 7 минут" },
+                ],
+                quiz: [
+                    { q: "Мобильность — это…", opts: ["пассивная амплитуда", "активная амплитуда под контролем", "сила"], ans: 1 },
+                    { q: "Статическую растяжку делают…", opts: ["до тренировки", "после тренировки", "вместо тренировки"], ans: 1 },
+                    { q: "Главные «зажатые» зоны при сидячей работе —", opts: ["кисти", "таз и грудной отдел", "стопы"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_running",
+                title: "Бег с нуля до 5 км",
+                pillar: "body",
+                xp: 360,
+                duration: "14 УРОКОВ",
+                skillName: "Бег",
+                image: courseArt("bolt", "БЕГ", "ОТ ДИВАНА ДО 5 КМ", "#86d0ae"),
+                desc: "План на 8 недель: интервалы, пульсовые зоны, дыхание и то, почему новички бросают.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Почему бросают на второй неделе", text: "Ошибка новичка — сразу бежать быстро и долго. Тело отвечает болью, и бег прекращается. Правильно: чередовать бег и ходьбу и держать низкий пульс.", tips: ["Чередуйте бег и ходьбу", "Медленно — это правильно", "Боль = остановка"], videoSearch: "бег для начинающих как начать", videoLabel: "Почему бросают на второй неделе" },
+                    { sub: "МОДУЛЬ 02", title: "Пульсовые зоны", text: "Начинающим нужна зона 2 — можно разговаривать. Это 60-70% от максимального пульса. Быстро бегать в зоне 4 на старте бессмысленно.", tips: ["Разговорный тест: можете говорить — зона 2", "Большая часть бега — медленно", "Пульсометр поможет"], videoSearch: "пульсовые зоны бег для новичка", videoLabel: "Пульсовые зоны" },
+                    { sub: "МОДУЛЬ 03", title: "План 8 недель", text: "3 бега в неделю. 1-2: интервалы бег/ходьба по 1-3 минуты. 3: долгая ходьба. Каждую неделю чуть больше бега, меньше ходьбы.", tips: ["3 раза в неделю", "Прибавляйте не более 10% объёма", "Восстановление важно"], videoSearch: "план бега с нуля 8 недель", videoLabel: "План 8 недель" },
+                    { sub: "МОДУЛЬ 04", title: "Техника и обувь", text: "Короткий шаг, приземление под центром масс, расслабленные плечи. Обувь — по пронации и по ощущениям, не по моде.", tips: ["Частота шага ~170-180", "Не выносите ногу далеко вперёд", "Меняйте кроссовки раз в 500-700 км"], videoSearch: "техника бега для новичков", videoLabel: "Техника и обувь" },
+                ],
+                quiz: [
+                    { q: "Что делать, если при беге появляется боль?", opts: ["Терпеть", "Остановиться", "Ускориться"], ans: 1 },
+                    { q: "Начинающим нужна зона пульса…", opts: ["4-5", "2", "максимальная"], ans: 1 },
+                    { q: "Насколько можно увеличивать объём в неделю?", opts: ["до 10%", "в 2 раза", "как получится"], ans: 0 },
+                ]
+            },
+            {
+                id: "c_nutrition",
+                title: "Питание без диет",
+                pillar: "body",
+                xp: 320,
+                duration: "12 УРОКОВ",
+                skillName: "Питание",
+                image: courseArt("seed", "ПИТАНИЕ", "БЕЗ ЗАПРЕТОВ И СРЫВОВ", "#7ec9a3"),
+                desc: "Белок, тарелка, режим. Что реально влияет на вес и энергию, а что — миф.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Фундамент: белок и клетчатка", text: "Белок даёт сытость и сохраняет мышцы. Клетчатка — объём и стабильный сахар. Начните с этих двух, а не с исключения продуктов.", tips: ["Белок в каждом приёме пищи", "Овощи — половина тарелки", "Не убирайте углеводы полностью"], videoSearch: "здоровое питание основы белок клетчатка", videoLabel: "Фундамент: белок и клетчатка" },
+                    { sub: "МОДУЛЬ 02", title: "Тарелка 50/25/25", text: "Половина — овощи, четверть — белок, четверть — сложные углеводы. Метод проще подсчёта калорий и работает без приложений.", tips: ["Овощи 50%", "Простое правило вместо формул", "Жиры не исключать"], videoSearch: "правило тарелки питание", videoLabel: "Тарелка 50/25/25" },
+                    { sub: "МОДУЛЬ 03", title: "Режим и голод", text: "3-4 приёма пищи в примерно одинаковое время. Резкие качели сахара дают усталость и тягу к сладкому. Сон и вода влияют на аппетит сильнее силы воли.", tips: ["Стабильное время приёмов", "Вода и сон снижают тягу", "Один срыв не рушит систему"], videoSearch: "режим питания и чувство голода", videoLabel: "Режим и голод" },
+                    { sub: "МОДУЛЬ 04", title: "Почему диеты срываются", text: "Жёсткие запреты создают напряжение и срыв. Устойчивее — «80/20»: 80% базы, 20% свободы. Никакие продукты не «сжигают жир» сами.", tips: ["Запрет усиливает тягу", "Правило 80/20", "Детокс-чаи не работают"], videoSearch: "почему диеты не работают", videoLabel: "Почему диеты срываются" },
+                ],
+                quiz: [
+                    { q: "Что даёт сытость и сохраняет мышцы?", opts: ["Белок", "Сахар", "Кофе"], ans: 0 },
+                    { q: "Правило тарелки: овощи — это…", opts: ["четверть", "половина", "всё"], ans: 1 },
+                    { q: "Что устойчивее жёсткой диеты?", opts: ["Полный запрет", "Правило 80/20", "Голодание"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_breath",
+                title: "Дыхательные практики",
+                pillar: "body",
+                xp: 260,
+                duration: "8 УРОКОВ",
+                skillName: "Дыхание",
+                image: courseArt("breath", "ДЫХАНИЕ", "УСПОКОИТЬСЯ ЗА 2 МИНУТЫ", "#9ce0c0"),
+                desc: "Диафрагмальное дыхание, 4-7-8, квадрат. Быстрый способ снизить пульс и тревогу без таблеток.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Диафрагмальное дыхание", text: "Дышите животом, а не грудью: вдох 4 сек, живот расширяется; выдох 6 сек. Долгий выдох включает парасимпатическую систему — пульс падает.", tips: ["Вдох носом, выдох длиннее вдоха", "Дышите животом", "Рука на живот для контроля"], videoSearch: "диафрагмальное дыхание упражнение", videoLabel: "Диафрагмальное дыхание" },
+                    { sub: "МОДУЛЬ 02", title: "Квадрат 4-4-4-4", text: "Вдох 4 — задержка 4 — выдох 4 — задержка 4. Работает как якорь внимания: считать приходится, поэтому мысли не разбегаются.", tips: ["Ровный счёт", "3-5 циклов достаточно", "При головокружении — стоп"], videoSearch: "квадратное дыхание 4 4 4 4", videoLabel: "Квадрат 4-4-4-4" },
+                    { sub: "МОДУЛЬ 03", title: "4-7-8 для сна", text: "Вдох 4, задержка 7, выдох 8. Мощная техника для засыпания. Не делайте больше 4 циклов и не выполняйте за рулём.", tips: ["Перед сном", "Максимум 4 цикла", "Не при вождении"], videoSearch: "дыхание 4-7-8 для сна", videoLabel: "4-7-8 для сна" },
+                    { sub: "МОДУЛЬ 04", title: "Дыхание в стрессе", text: "В остром стрессе сначала — физиологический вздох: два коротких вдоха носом и длинный выдох ртом. Это быстрый сброс возбуждения.", tips: ["Двойной вдох + длинный выдох", "Работает за 10 секунд", "Регулярность снижает базовую тревогу"], videoSearch: "дыхание при стрессе техника", videoLabel: "Дыхание в стрессе" },
+                ],
+                quiz: [
+                    { q: "Какое дыхание успокаивает быстрее?", opts: ["Частое поверхностное", "С долгим выдохом", "Задержка 30 сек"], ans: 1 },
+                    { q: "Сколько циклов 4-7-8 рекомендуется?", opts: ["Не больше 4", "20", "Сколько сможете"], ans: 0 },
+                    { q: "Дыхание работает, потому что…", opts: ["отвлекает", "долгий выдох включает парасимпатику", "меняет кровь"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_stress",
+                title: "Управление стрессом",
+                pillar: "inner_state",
+                xp: 340,
+                duration: "12 УРОКОВ",
+                skillName: "Управление стрессом",
+                image: courseArt("shield", "СТРЕСС", "НАВЫК ВОССТАНОВЛЕНИЯ", "#c5a3e8"),
+                desc: "Кортизол, восстановление, границы нагрузки. Что делать в момент стресса и что — заранее.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Что такое стресс физиологически", text: "Стресс — не «плохие мысли», а гормональный ответ: кортизол и адреналин. Он полезен короткими всплесками и разрушителен, когда длится месяцами.", tips: ["Стресс — это физиология", "Острый полезен, хронический вредит", "Оценивайте длительность, а не силу"], videoSearch: "что такое стресс кортизол", videoLabel: "Что такое стресс физиологически" },
+                    { sub: "МОДУЛЬ 02", title: "Первая помощь за 2 минуты", text: "Дыхание с длинным выдохом, вода, движение, выписать мысли на бумагу. Задача — не «решить проблему», а снизить возбуждение, чтобы думать.", tips: ["Сначала снизить возбуждение", "Выписывание снижает накал", "Движение сжигает адреналин"], videoSearch: "как быстро снять стресс", videoLabel: "Первая помощь за 2 минуты" },
+                    { sub: "МОДУЛЬ 03", title: "Границы нагрузки", text: "Устойчивость важнее героизма. Признаки перегрузки: сон, раздражимость, падение концентрации. Это сигналы, а не слабость.", tips: ["Сон — первый индикатор", "Замечайте ранние признаки", "Отдых планируйте заранее"], videoSearch: "эмоциональное выгорание профилактика", videoLabel: "Границы нагрузки" },
+                    { sub: "МОДУЛЬ 04", title: "Восстановление", text: "Прогулка, сон, общение, природа. Восстановление — не награда за работу, а условие, чтобы работа была возможна.", tips: ["Восстановление — часть работы", "Природа снижает кортизол", "Регулярность важнее интенсивности"], videoSearch: "как восстанавливаться после стресса", videoLabel: "Восстановление" },
+                ],
+                quiz: [
+                    { q: "Опасен стресс, который…", opts: ["короткий", "хронический", "любой"], ans: 1 },
+                    { q: "Что делать в момент острого стресса?", opts: ["Решать проблему сразу", "Сначала снизить возбуждение", "Игнорировать"], ans: 1 },
+                    { q: "Первый индикатор перегрузки —", opts: ["аппетит", "сон", "почерк"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_anxiety",
+                title: "Тревога: рабочие инструменты",
+                pillar: "inner_state",
+                xp: 350,
+                duration: "12 УРОКОВ",
+                skillName: "Тревога",
+                image: courseArt("moon", "ТРЕВОГА", "БЕЗ ПАНИКИ И КАТАСТРОФ", "#b89fd8"),
+                desc: "Когнитивные искажения при тревоге, экспозиция, откладывание беспокойства. Без «просто успокойся».",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Тревога и страх различаются", text: "Страх — про конкретную опасность сейчас. Тревога — про возможную опасность в будущем. Отсюда её главный инструмент — «а что дальше?» и проверка вероятностей.", tips: ["Тревога о будущем, страх о сейчас", "Проверяйте вероятность", "Факт vs фантазия"], videoSearch: "тревога и страх отличия психология", videoLabel: "Тревога и страх различаются" },
+                    { sub: "МОДУЛЬ 02", title: "Катастрофизация", text: "«Если провалю — всё кончено». Разберите цепочку до конца: что самое плохое, насколько вероятно, что реально смогу сделать. В большинстве случаев цепочка обрывается на «неприятно, но переживу».", tips: ["Доводите цепочку до конца", "Оценивайте вероятность числом", "Спрашивайте: что тогда сделаю?"], videoSearch: "катастрофизация когнитивная терапия", videoLabel: "Катастрофизация" },
+                    { sub: "МОДУЛЬ 03", title: "Время для беспокойства", text: "Выделите 15 минут в день на все тревоги и запишите их. Вне это времени — отложить на бумагу. Приём снижает базовый уровень тревоги.", tips: ["15 минут в день", "Записывайте, а не прокручивайте", "Не «разрешайте» тревогу весь день"], videoSearch: "техника отложенного беспокойства", videoLabel: "Время для беспокойства" },
+                    { sub: "МОДУЛЬ 04", title: "Малые шаги вместо избегания", text: "Избегание укрепляет тревогу. Работает экспозиция: маленький шаг в сторону страха и наблюдение результата. Часто оказывается легче.", tips: ["Избегание усиливает страх", "Маленькие шаги", "Оценивайте результат, а не предчувствие"], videoSearch: "экспозиция при тревоге шаги", videoLabel: "Малые шаги вместо избегания" },
+                ],
+                quiz: [
+                    { q: "Тревога — это про…", opts: ["опасность сейчас", "возможную опасность в будущем", "прошлое"], ans: 1 },
+                    { q: "Что усиливает страх?", opts: ["Экспозиция", "Избегание", "Запись мыслей"], ans: 1 },
+                    { q: "«Время для беспокойства» помогает…", opts: ["навсегда убрать тревогу", "ограничить её рамками", "усилить"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_emotions",
+                title: "Эмоциональный интеллект",
+                pillar: "inner_state",
+                xp: 330,
+                duration: "12 УРОКОВ",
+                skillName: "Эмоциональный интеллект",
+                image: courseArt("heart", "ЭМОЦИИ", "ПОНИМАТЬ И УПРАВЛЯТЬ", "#d4a8e8"),
+                desc: "Распознавать эмоции, отличать их от выводов, называть и регулировать без подавления.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Эмоция — это сигнал", text: "Эмоции не «мешают думать» — они сообщают о потребности: злость о нарушенной границе, стыд о несоответствии, тревога о неопределённости.", tips: ["Эмоция указывает на потребность", "Не подавлять, а читать", "Называйте эмоцию точным словом"], videoSearch: "эмоциональный интеллект базовые эмоции", videoLabel: "Эмоция — это сигнал" },
+                    { sub: "МОДУЛЬ 02", title: "Назвать, чтобы снизить", text: "Проговаривание эмоции словами снижает её интенсивность (affect labeling). Не «мне плохо», а «мне обидно и я чувствую беспомощность».", tips: ["Называние снижает накал", "Точное слово важнее общего", "Пишите «я чувствую…», а не «ты виноват…»"], videoSearch: "техника называния эмоций", videoLabel: "Назвать, чтобы снизить" },
+                    { sub: "МОДУЛЬ 03", title: "Эмоция ≠ факт", text: "Чувство тревоги не доказывает опасность, а обида — несправедливость. Эмоция — данные о восприятии, а не приговор.", tips: ["Чувство не равно факту", "Проверяйте трактовку", "Отделяйте наблюдение от оценки"], videoSearch: "эмоции и когнитивные искажения", videoLabel: "Эмоция ≠ факт" },
+                    { sub: "МОДУЛЬ 04", title: "Регуляция без подавления", text: "Сон, нагрузка, дыхание, разговор и отсрочка решения на 24 часа. Цель — не «не чувствовать», а не действовать из эмоции автоматически.", tips: ["Пауза 24 часа перед реакцией", "Не решайте в пике", "Делитесь с близкими"], videoSearch: "регуляция эмоций способы", videoLabel: "Регуляция без подавления" },
+                ],
+                quiz: [
+                    { q: "Эмоция сообщает о…", opts: ["характере", "потребности", "погоде"], ans: 1 },
+                    { q: "Называние эмоции…", opts: ["усиливает её", "снижает интенсивность", "ничего не меняет"], ans: 1 },
+                    { q: "Чувство тревоги доказывает опасность?", opts: ["Да", "Нет", "Иногда"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_habits",
+                title: "Формирование привычек",
+                pillar: "inner_state",
+                xp: 340,
+                duration: "12 УРОКОВ",
+                skillName: "Привычки",
+                image: courseArt("seed", "ПРИВЫЧКИ", "БЕЗ СИЛЫ ВОЛИ", "#c6b0e6"),
+                desc: "Триггер-действие-награда, минимальный шаг, срывы как часть процесса.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Как устроена привычка", text: "Триггер → действие → награда. Проще всего привязать новое к существующему: «после чистки зубов — 2 минуты дыхания». Привязка работает лучше, чем напоминания.", tips: ["Привязка к существующей рутине", "Награда сразу", "Один триггер на привычку"], videoSearch: "как формируются привычки петля", videoLabel: "Как устроена привычка" },
+                    { sub: "МОДУЛЬ 02", title: "Минимальный шаг", text: "Начинайте с 2 минут. «После срыва — начни с минимума». Цель первых недель — не результат, а повторяемость.", tips: ["2 минуты для старта", "Регулярность > длительность", "Снижайте шаг, а не бросайте"], videoSearch: "правило двух минут привычка", videoLabel: "Минимальный шаг" },
+                    { sub: "МОДУЛЬ 03", title: "Срывы неизбежны", text: "Пропустил день — ничего не случилось. Пропустил два — драйв падает. Поэтому правило: никогда не пропускай два раза подряд.", tips: ["Один пропуск — не провал", "Не пропускайте дважды", "Возвращайтесь сразу"], videoSearch: "как не бросить привычку срывы", videoLabel: "Срывы неизбежны" },
+                    { sub: "МОДУЛЬ 04", title: "Среда решает", text: "Сделайте нужное очевидным и лёгким, а лишнее — неудобным. Кроссовки у двери, сладкое в другой комнате. Окружение сильнее мотивации.", tips: ["Делайте нужное лёгким", "Убирайте препятствия", "Окружение решает больше воли"], videoSearch: "дизайн среды привычки", videoLabel: "Среда решает" },
+                ],
+                quiz: [
+                    { q: "Что привязывает новую привычку надёжнее всего?", opts: ["Напоминание на телефоне", "Существующая рутина", "Желание"], ans: 1 },
+                    { q: "С какого шага начинать новую привычку?", opts: ["2 минут", "1 часа", "2 часов"], ans: 0 },
+                    { q: "Сколько пропусков подряд допустимо в начале?", opts: ["Не пропускать дважды", "Неделю", "Не важно"], ans: 0 },
+                ]
+            },
+            {
+                id: "c_sleep_hygiene",
+                title: "Сон и циркадные ритмы",
+                pillar: "inner_state",
+                xp: 360,
+                duration: "12 УРОКОВ",
+                skillName: "Гигиена сна",
+                image: courseArt("moon", "СОН", "ЦИРКАДНЫЕ РИТМЫ", "#a9a7e0"),
+                desc: "Мелатонин, свет, фазы сна и почему вы просыпаетесь разбитым.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Фазы сна", text: "Цикл ~90 минут: глубокий сон (восстановление тела) и REM (память и эмоции). Просыпаться легче в конце цикла. Поэтому 6 и 7.5 часа ощущаются по-разному.", tips: ["Цикл около 90 минут", "REM важен для памяти", "Считайте циклы, а не часы"], videoSearch: "фазы сна человека объяснение", videoLabel: "Фазы сна" },
+                    { sub: "МОДУЛЬ 02", title: "Свет — главный регулятор", text: "Утренний свет ставит внутренние часы. Вечерний синий свет их сдвигает. 10 минут солнца утром полезнее любого «средства для сна».", tips: ["Утром — свет", "Вечером — тусклый тёплый свет", "Яркий экран ночью сдвигает ритм"], videoSearch: "циркадные ритмы свет мелатонин", videoLabel: "Свет — главный регулятор" },
+                    { sub: "МОДУЛЬ 03", title: "Ритуал за час до сна", text: "Снизить свет, убрать работу, принять душ, охладить комнату до 18-20°C. Одинаковое время — сильнее любого ритуала.", tips: ["Прохладная комната", "Одно и то же время", "Экран — в сторону"], videoSearch: "ритуал перед сном гигиена сна", videoLabel: "Ритуал за час до сна" },
+                    { sub: "МОДУЛЬ 04", title: "Кофеин и алкоголь", text: "Кофеин живёт 5-6 часов: чашка в 16:00 мешает засыпанию в 23:00. Алкоголь усыпляет, но рушит глубокий сон и REM.", tips: ["Кофеин — до 14:00", "Алкоголь ухудшает качество сна", "Не «досыпать» алкоголем"], videoSearch: "кофеин и алкоголь влияние на сон", videoLabel: "Кофеин и алкоголь" },
+                ],
+                quiz: [
+                    { q: "Длина одного цикла сна —", opts: ["30 минут", "около 90 минут", "3 часа"], ans: 1 },
+                    { q: "Главный регулятор циркадных ритмов —", opts: ["еда", "свет", "музыка"], ans: 1 },
+                    { q: "Алкоголь перед сном…", opts: ["улучшает глубокий сон", "рушит качество сна", "не влияет"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_meditation_skeptic",
+                title: "Медитация для скептиков",
+                pillar: "inner_state",
+                xp: 260,
+                duration: "8 УРОКОВ",
+                skillName: "Медитация",
+                image: courseArt("target", "МЕДИТАЦИЯ", "БЕЗ ЭЗОТЕРИКИ", "#b9a8e2"),
+                desc: "Внимание на дыхании, сканирование тела, маркировка мыслей. Что реально происходит с мозгом.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Что это на самом деле", text: "Не «остановить мысли» — это невозможно. Тренировка возврата внимания: заметил, что ушёл, вернулся. Повторение и есть упражнение.", tips: ["Не останавливать мысли", "Возвращать внимание — и есть тренировка", "5 минут достаточно"], videoSearch: "медитация для начинающих научный подход", videoLabel: "Что это на самом деле" },
+                    { sub: "МОДУЛЬ 02", title: "Дыхание как якорь", text: "Сядьте, закройте глаза, следите за дыханием у носа. Ушли — вернулись без осуждения. Осуждать себя за отвлечение — главная ошибка.", tips: ["Дыхание — якорь", "Без осуждения", "Начинайте с 3-5 минут"], videoSearch: "медитация на дыхание инструкция", videoLabel: "Дыхание как якорь" },
+                    { sub: "МОДУЛЬ 03", title: "Сканирование тела", text: "Перемещайте внимание от стоп к голове, отмечая ощущения. Хорошо работает при тревоге и перед сном.", tips: ["От стоп к голове", "Отмечать, не оценивать", "Хорошо перед сном"], videoSearch: "сканирование тела медитация", videoLabel: "Сканирование тела" },
+                    { sub: "МОДУЛЬ 04", title: "Маркировка мыслей", text: "Заметили мысль — скажите «планирование», «воспоминание», «тревога». Это создаёт дистанцию и снижает вовлечённость.", tips: ["Называйте тип мысли", "Дистанция снижает накал", "Регулярность важнее длины"], videoSearch: "маркировка мыслей практика осознанность", videoLabel: "Маркировка мыслей" },
+                ],
+                quiz: [
+                    { q: "Цель медитации —", opts: ["остановить мысли", "тренировать возврат внимания", "уснуть"], ans: 1 },
+                    { q: "Заметили, что отвлеклись. Что делать?", opts: ["Расстроиться", "Спокойно вернуться к дыханию", "Встать"], ans: 1 },
+                    { q: "Сколько достаточно для начала?", opts: ["3-5 минут", "1 час", "2 часа"], ans: 0 },
+                ]
+            },
+            {
+                id: "c_boundaries",
+                title: "Личные границы",
+                pillar: "inner_state",
+                xp: 300,
+                duration: "10 УРОКОВ",
+                skillName: "Личные границы",
+                image: courseArt("shield", "ГРАНИЦЫ", "ГОВОРИТЬ «НЕТ»", "#c9a0e0"),
+                desc: "Границы без агрессии: как замечать нарушение, формулировать отказ и держать его.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Границы — не про других", text: "Граница — это правило о том, что вы позволяете с собой. Она не требует согласия другого. Вы не «запрещаете» — вы сообщаете о своём пределе.", tips: ["Граница — о вас, не о них", "Не нужно согласия", "Формулируйте как факт"], videoSearch: "личные границы психология основы", videoLabel: "Границы — не про других" },
+                    { sub: "МОДУЛЬ 02", title: "Как заметить нарушение", text: "Сигналы: раздражение, чувство вины, ощущение «меня использовали». Тело часто замечает раньше ума.", tips: ["Раздражение — маркер границы", "Вина часто сигнал", "Тело замечает первым"], videoSearch: "как понять что нарушают границы", videoLabel: "Как заметить нарушение" },
+                    { sub: "МОДУЛЬ 03", title: "Формула отказа", text: "Признать + отказ + альтернатива: «Понимаю, что важно. Сейчас не смогу. Могу в четверг». Без оправданий — они превращаются в переговоры.", tips: ["Без длинных оправданий", "Коротко и ясно", "Альтернатива — по желанию"], videoSearch: "как научиться говорить нет", videoLabel: "Формула отказа" },
+                    { sub: "МОДУЛЬ 04", title: "Держать границу", text: "Нарушитель проверяет границу повторно. Ответ должен быть одинаковым. Если сдаться на третий раз — границы нет.", tips: ["Одинаковый ответ каждый раз", "Спокойный тон", "Не защищайтесь, а повторяйте"], videoSearch: "как отстаивать личные границы", videoLabel: "Держать границу" },
+                ],
+                quiz: [
+                    { q: "Граница — это правило о…", opts: ["поведении других", "том, что вы позволяете с собой", "законах"], ans: 1 },
+                    { q: "Маркер нарушения границы часто —", opts: ["скука", "раздражение", "голод"], ans: 1 },
+                    { q: "Что делает отказ слабым?", opts: ["Краткость", "Длинные оправдания", "Спокойный тон"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_vision",
+                title: "Здоровье глаз и экраны",
+                pillar: "body",
+                xp: 260,
+                duration: "8 УРОКОВ",
+                skillName: "Здоровье глаз",
+                image: courseArt("eye", "ЗРЕНИЕ", "ГЛАЗА НЕ ДОЛЖНЫ БОЛЕТЬ", "#88d8bc"),
+                desc: "Компьютерный синдром, увлажнение, правило 20-20-20 и что реально влияет на зрение.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Почему глаза устают", text: "У экрана человек моргает в 3-4 раза реже — роговица пересыхает, появляется жжение. Плюс постоянный близкий фокус перегружает цилиарную мышцу.", tips: ["Моргаем реже — сохнет роговица", "Близкий фокус — нагрузка", "Жжение — сигнал перерыва"], videoSearch: "компьютерный зрительный синдром", videoLabel: "Почему глаза устают" },
+                    { sub: "МОДУЛЬ 02", title: "Правило 20-20-20", text: "Каждые 20 минут смотреть 20 секунд на объект в 6 метрах (20 футов). Это расслабляет мышцу, которая держит фокус вблизи.", tips: ["20 минут — 20 секунд — 6 метров", "Смотрите в окно", "Ставьте напоминание"], videoSearch: "правило 20-20-20 для глаз", videoLabel: "Правило 20-20-20" },
+                    { sub: "МОДУЛЬ 03", title: "Свет и экран", text: "Яркость экрана — под яркость комнаты, без бликов. Тёмная тема ночью снижает нагрузку. Расстояние до экрана — 50-70 см.", tips: ["Экран не ярче комнаты", "Убрать блики", "50-70 см до монитора"], videoSearch: "освещение рабочего места зрение", videoLabel: "Свет и экран" },
+                    { sub: "МОДУЛЬ 04", title: "Когда идти к врачу", text: "Резкое падение зрения, вспышки, «мушки», боль — сразу к офтальмологу. Гимнастика для глаз не заменяет коррекцию.", tips: ["Резкие изменения — к врачу", "Гимнастика не лечит близорукость", "Проверяйтесь раз в 1-2 года"], videoSearch: "гимнастика для глаз польза", videoLabel: "Когда идти к врачу" },
+                ],
+                quiz: [
+                    { q: "Почему глаза сохнут у экрана?", opts: ["Моргаем реже", "Мало света", "Жарко"], ans: 0 },
+                    { q: "Правило 20-20-20 означает смотреть вдаль…", opts: ["20 секунд каждые 20 минут", "20 минут в день", "20 раз в час"], ans: 0 },
+                    { q: "Гимнастика для глаз…", opts: ["лечит близорукость", "снимает усталость, но не лечит", "не нужна"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_time",
+                title: "Управление временем",
+                pillar: "career",
+                xp: 330,
+                duration: "12 УРОКОВ",
+                skillName: "Тайм-менеджмент",
+                image: courseArt("clock", "ВРЕМЯ", "ПРИОРИТЕТЫ БЕЗ ХАОСА", "#e0c07f"),
+                desc: "Матрица важности, слоны и лягушки, недельный обзор. Как перестать тонуть в мелочах.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Матрица важное/срочное", text: "Срочное съедает важное. Большая часть времени уходит в «срочно и неважно». Сначала планируйте «важно и не срочно» — иначе оно станет срочным и дорогим.", tips: ["Срочно ≠ важно", "Планируйте важное заранее", "Сокращайте «срочно-неважное»"], videoSearch: "матрица Эйзенхауэра тайм менеджмент", videoLabel: "Матрица важное/срочное" },
+                    { sub: "МОДУЛЬ 02", title: "Одна главная задача дня", text: "Утром определите одну задачу, после которой день считается успешным. Остальное — бонус. Это защищает от эффекта «весь день занят, ничего не сделано».", tips: ["Одна главная задача", "Делайте её первой", "Остальное — второстепенно"], videoSearch: "главная задача дня планирование", videoLabel: "Одна главная задача дня" },
+                    { sub: "МОДУЛЬ 03", title: "Недельный обзор", text: "Раз в неделю 20 минут: что сделано, что перенесено, что удалить. Без обзора список задач растёт бесконечно.", tips: ["20 минут в неделю", "Удалять устаревшее", "Планируйте на неделю, не на месяц"], videoSearch: "недельный обзор планирование", videoLabel: "Недельный обзор" },
+                    { sub: "МОДУЛЬ 04", title: "Буферы и отказы", text: "Планируйте 60-70% времени, оставляя буфер. Учитесь отказывать от чужих срочностей — иначе ваш план не ваш.", tips: ["Буфер 30-40%", "Отказ — часть планирования", "Не берите больше двух задач в день"], videoSearch: "как успевать больше тайм менеджмент", videoLabel: "Буферы и отказы" },
+                ],
+                quiz: [
+                    { q: "Что планировать в первую очередь?", opts: ["Срочно-неважное", "Важно-несрочное", "Почту"], ans: 1 },
+                    { q: "Главная задача дня —", opts: ["список из 20 дел", "одна ключевая", "всё сразу"], ans: 1 },
+                    { q: "Сколько времени оставлять буфером?", opts: ["0%", "30-40%", "90%"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_finance",
+                title: "Личные финансы и бюджет",
+                pillar: "career",
+                xp: 340,
+                duration: "12 УРОКОВ",
+                skillName: "Финансы",
+                image: courseArt("wallet", "ФИНАНСЫ", "КОНТРОЛЬ ДЕНЕГ", "#e8c98a"),
+                desc: "Учёт, подушка, долги, автоматизация. Без «просто больше зарабатывать».",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Сначала — видеть", text: "Нельзя управлять тем, что не измеряешь. Месяц записывайте все траты без ограничений. Цель — не экономия, а честная картина.", tips: ["Месяц учёта без правок", "Категории — 5-7, не 30", "Смотреть итоги раз в неделю"], videoSearch: "как вести бюджет личные финансы", videoLabel: "Сначала — видеть" },
+                    { sub: "МОДУЛЬ 02", title: "Подушка", text: "Резерв на 3-6 месяцев расходов. Хранить на отдельном счёте, пополнять автоматически. Подушка — не инвестиция, а защита от стресса.", tips: ["3-6 месяцев расходов", "Отдельный счёт", "Автопополнение с зарплаты"], videoSearch: "финансовая подушка сколько нужно", videoLabel: "Подушка" },
+                    { sub: "МОДУЛЬ 03", title: "Долги", text: "Сначала дорогие (кредитки), потом дешёвые. Лавина эффективнее снежного кома, если считать деньги. Главное — не закрывать долг новым долгом.", tips: ["Дорогие долги первыми", "Не рефинансировать в новый долг", "Минимальный платёж по всем — всегда"], videoSearch: "как избавиться от долгов план", videoLabel: "Долги" },
+                    { sub: "МОДУЛЬ 04", title: "Автоматизация", text: "В день зарплаты сразу: 10% в резерв, часть в инвестиции, остальное на жизнь. Решение принято заранее — воля не нужна.", tips: ["Платить себе первым", "Автоплатежи", "10% — начальная норма"], videoSearch: "автоматизация финансов 50 30 20", videoLabel: "Автоматизация" },
+                ],
+                quiz: [
+                    { q: "С чего начинается контроль финансов?", opts: ["Инвестиции", "Учёт трат", "Кредиты"], ans: 1 },
+                    { q: "Размер финансовой подушки —", opts: ["1 неделя", "3-6 месяцев расходов", "10 лет"], ans: 1 },
+                    { q: "Какие долги закрывать первыми?", opts: ["самые дорогие по %", "самые маленькие", "все сразу"], ans: 0 },
+                ]
+            },
+            {
+                id: "c_invest",
+                title: "Базовые инвестиции",
+                pillar: "career",
+                xp: 380,
+                duration: "14 УРОКОВ",
+                skillName: "Инвестиции",
+                image: courseArt("chart", "ИНВЕСТИЦИИ", "СКУЧНО И НАДЁЖНО", "#e6c383"),
+                desc: "Сложный процент, диверсификация, индексы и почему «инвесторы-эксперты» из чатов — плохая идея.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Сложный процент", text: "Главный механизм роста: процент начинает работать на процент. Время важнее суммы и важнее удачного момента входа.", tips: ["Время — главный фактор", "Начинайте рано и регулярно", "Не трогайте деньги без нужды"], videoSearch: "сложный процент инвестиции объяснение", videoLabel: "Сложный процент" },
+                    { sub: "МОДУЛЬ 02", title: "Диверсификация", text: "Один актив может обнулиться. Много активов — снижают риск без снижения ожидаемой доходности. Не бывает «одной надёжной акции».", tips: ["Не класть всё в одно", "Разные классы активов", "Риск снижается без потери доходности"], videoSearch: "диверсификация инвестиционного портфеля", videoLabel: "Диверсификация" },
+                    { sub: "МОДУЛЬ 03", title: "Индексные фонды", text: "Большинство активных фондов проигрывают индексу на длинной дистанции. Индекс — простой и дешёвый способ владеть рынком целиком.", tips: ["Индекс дешевле активных фондов", "Комиссии важны", "Горизонт 10+ лет"], videoSearch: "индексные фонды ETF для начинающих", videoLabel: "Индексные фонды" },
+                    { sub: "МОДУЛЬ 04", title: "Красные флаги", text: "Гарантированная доходность, срочность, «сигналы» в мессенджерах, обещания в 100% за месяц. Настоящие инвестиции скучны.", tips: ["Гарантий доходности не бывает", "Срочность — манипуляция", "Проверяйте регулирование"], videoSearch: "как распознать финансовую пирамиду", videoLabel: "Красные флаги" },
+                ],
+                quiz: [
+                    { q: "Что важнее для роста капитала?", opts: ["Удачный момент", "Время", "Размер первой суммы"], ans: 1 },
+                    { q: "Диверсификация…", opts: ["снижает доходность", "снижает риск без потери доходности", "не нужна"], ans: 1 },
+                    { q: "Гарантированная высокая доходность — это…", opts: ["норма", "красный флаг", "знак надёжности"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_negotiation",
+                title: "Переговоры",
+                pillar: "career",
+                xp: 350,
+                duration: "12 УРОКОВ",
+                skillName: "Переговоры",
+                image: courseArt("handshake", "ПЕРЕГОВОРЫ", "ДОГОВОРИТЬСЯ БЕЗ ПОТЕРЬ", "#e4c48a"),
+                desc: "Интересы вместо позиций, BATNA, паузы. Как получить больше, не испортив отношения.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Интересы, а не позиции", text: "«Хочу 100» — позиция. «Хочу закрыть аренду» — интерес. На уровне интересов находится неожиданное решение, которое устраивает обоих.", tips: ["Спрашивайте «зачем», а не «сколько»", "Позиция скрывает интерес", "Ищите вариант, где оба выигрывают"], videoSearch: "переговоры интересы вместо позиций", videoLabel: "Интересы, а не позиции" },
+                    { sub: "МОДУЛЬ 02", title: "BATNA", text: "Лучшая альтернатива сделке. Если альтернатива сильная — вы устойчивы. Если её нет — легко согласиться на плохие условия.", tips: ["Знайте свою альтернативу", "Подготовьте её заранее", "Не переговаривайте без неё"], videoSearch: "BATNA переговоры тактика", videoLabel: "BATNA" },
+                    { sub: "МОДУЛЬ 03", title: "Пауза и вопросы", text: "Молчание — инструмент. Задавайте открытые вопросы и не заполняйте паузу первым. Информация у собеседника добывается вопросами, не монологом.", tips: ["Пауза работает", "Открытые вопросы", "Не спорьте — уточняйте"], videoSearch: "техника переговоров открытые вопросы", videoLabel: "Пауза и вопросы" },
+                    { sub: "МОДУЛЬ 04", title: "Не сжигать мосты", text: "Цель — не победа любой ценой, а результат и рабочее отношение. Запоминается не уступка, а поведение.", tips: ["Долгосрочные отношения важнее одной сделки", "Не давить на личное", "Фиксируйте договорённости письменно"], videoSearch: "как вести переговоры о зарплате", videoLabel: "Не сжигать мосты" },
+                ],
+                quiz: [
+                    { q: "Что искать в переговорах вместо позиции?", opts: ["Интерес", "Цену", "Угрозу"], ans: 0 },
+                    { q: "BATNA — это…", opts: ["лучшая альтернатива сделке", "начальная цена", "уступка"], ans: 0 },
+                    { q: "Пауза в переговорах…", opts: ["вредит", "работает как инструмент", "не важна"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_writing",
+                title: "Деловая переписка",
+                pillar: "career",
+                xp: 280,
+                duration: "10 УРОКОВ",
+                skillName: "Деловая переписка",
+                image: courseArt("chat", "ПЕРЕПИСКА", "ПИСАТЬ ТАК, ЧТОБЫ ОТВЕЧАЛИ", "#dfc088"),
+                desc: "Структура письма, тема, просьбы и вежливость без воды.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Тема решает всё", text: "Тема письма — заголовок вашей просьбы. «Вопрос по договору от 01.12» лучше, чем «Привет» или пустая тема.", tips: ["Конкретная тема", "Без капса", "Из темы понятно, что нужно"], videoSearch: "как писать деловые письма тема", videoLabel: "Тема решает всё" },
+                    { sub: "МОДУЛЬ 02", title: "Структура: суть в первой строке", text: "Первая строка — что нужно и к какому сроку. Дальше — контекст. Получатель часто читает только первые две строки.", tips: ["Просьба в первой строке", "Контекст после", "Срок обязателен"], videoSearch: "структура делового письма", videoLabel: "Структура: суть в первой строке" },
+                    { sub: "МОДУЛЬ 03", title: "Одна просьба — одно письмо", text: "Письмо с пятью вопросами получит ответ на один. Разделяйте темы и нумеруйте вопросы, если без них нельзя.", tips: ["Одна тема на письмо", "Нумеруйте вопросы", "Явно указывайте, нужен ли ответ"], videoSearch: "как просить в переписке эффективно", videoLabel: "Одна просьба — одно письмо" },
+                    { sub: "МОДУЛЬ 04", title: "Тон и вежливость", text: "Вежливость — это не «уважаемый», а ясность и уважение времени. Извинения за задержку + конкретика работают лучше длинных формул.", tips: ["Коротко и ясно", "Без пассивной агрессии", "Извинение + решение"], videoSearch: "деловой этикет переписка тон", videoLabel: "Тон и вежливость" },
+                ],
+                quiz: [
+                    { q: "Где должна стоять главная просьба?", opts: ["в конце", "в первой строке", "в подписи"], ans: 1 },
+                    { q: "Сколько тем на одно письмо?", opts: ["одна", "три", "пять"], ans: 0 },
+                    { q: "О чём говорит пустая тема письма?", opts: ["о вежливости", "о том, что письмо могут не открыть", "ни о чём"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_career_growth",
+                title: "Карьерный рост",
+                pillar: "career",
+                xp: 350,
+                duration: "12 УРОКОВ",
+                skillName: "Карьера",
+                image: courseArt("ladder", "КАРЬЕРА", "РОСТ И РЕЗЮМЕ", "#e0bd82"),
+                desc: "Достижения вместо обязанностей, резюме, поиск и переговоры о зарплате.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Достижения вместо обязанностей", text: "«Отвечал за отчётность» ничего не говорит. «Сократил подготовку отчёта с 3 дней до 4 часов» — говорит. Формула: действие + результат + цифра.", tips: ["Действие + результат + число", "Сравнивайте до/после", "Пишите о влиянии, а не о процессе"], videoSearch: "как описать достижения в резюме", videoLabel: "Достижения вместо обязанностей" },
+                    { sub: "МОДУЛЬ 02", title: "Резюме под вакансию", text: "Одно резюме на все вакансии проигрывает. Подстройте формулировки под ключевые слова вакансии — это и отбор у рекрутёра, и ATS.", tips: ["Подстраивайте под вакансию", "Ключевые слова важны", "Одна страница для ≤5 лет опыта"], videoSearch: "как составить резюме под вакансию", videoLabel: "Резюме под вакансию" },
+                    { sub: "МОДУЛЬ 03", title: "Поиск и сеть", text: "Большая часть вакансий закрывается по знакомству. Полезно поддерживать контакты заранее, а не просить работу у незнакомых.", tips: ["Сеть важнее отклика", "Помогайте первым", "Короткие персональные сообщения"], videoSearch: "поиск работы через нетворкинг", videoLabel: "Поиск и сеть" },
+                    { sub: "МОДУЛЬ 04", title: "Разговор о зарплате", text: "Называйте диапазон с обоснованием по рынку. Не называйте первым, если можно спросить бюджет. Фиксируйте итог письменно.", tips: ["Заранее изучите рынок", "Диапазон, не точка", "Фиксируйте оффер письменно"], videoSearch: "как просить повышение зарплаты", videoLabel: "Разговор о зарплате" },
+                ],
+                quiz: [
+                    { q: "Как описать достижение?", opts: ["Обязанности", "Действие + результат + число", "Стаж"], ans: 1 },
+                    { q: "Сколько резюме нужно на разные вакансии?", opts: ["одно", "подстроенное под каждую", "не нужно"], ans: 1 },
+                    { q: "Откуда берутся большинство вакансий?", opts: ["отклики на сайте", "через знакомства", "случайно"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_personal_brand",
+                title: "Личный бренд",
+                pillar: "career",
+                xp: 330,
+                duration: "10 УРОКОВ",
+                skillName: "Личный бренд",
+                image: courseArt("star", "ЛИЧНЫЙ БРЕНД", "ВАС ДОЛЖНЫ ЗНАТЬ", "#e8cd92"),
+                desc: "Позиционирование, публичность понемногу, репутация. Как стать тем, кого рекомендуют.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Позиционирование", text: "Бренд — это про что вас вспомнят. Одна фраза: «он делает X для Y». Если фразы нет, вас некому рекомендовать.", tips: ["Одна понятная фраза о вас", "Узкая специализация запоминается", "Проверьте: смогут ли вас пересказать"], videoSearch: "личный бренд позиционирование", videoLabel: "Позиционирование" },
+                    { sub: "МОДУЛЬ 02", title: "Публичность маленькими шагами", text: "Начните с одного канала и одного поста в неделю. Регулярность важнее объёма: десять постов за месяц сильнее одного идеального.", tips: ["Один канал", "Один пост в неделю", "Регулярность > качество первого"], videoSearch: "как вести личный блог специалисту", videoLabel: "Публичность маленькими шагами" },
+                    { sub: "МОДУЛЬ 03", title: "Показывать работу, а не себя", text: "Разборы, кейсы, ошибки работают лучше постановочных фото. Люди доверяют тому, кто показывает процесс.", tips: ["Кейсы вместо лозунгов", "Ошибки — тоже контент", "Польза для читателя"], videoSearch: "контент для эксперта кейсы", videoLabel: "Показывать работу, а не себя" },
+                    { sub: "МОДУЛЬ 04", title: "Репутация и рекомендации", text: "Просите рекомендации прямо. Держите обещания. Один конфликт, раздутый публично, стоит дороже, чем год постов.", tips: ["Просите рекомендации", "Держите обещания", "Публичные конфликты дороги"], videoSearch: "как просить рекомендации деловые", videoLabel: "Репутация и рекомендации" },
+                ],
+                quiz: [
+                    { q: "Личный бренд — это…", opts: ["красивый аватар", "за что вас вспомнят", "число подписчиков"], ans: 1 },
+                    { q: "Что работает лучше постановочных фото?", opts: ["Кейсы и разборы", "Цитаты", "Реклама"], ans: 0 },
+                    { q: "Что важнее объёма контента?", opts: ["Регулярность", "Длина постов", "Дизайн"], ans: 0 },
+                ]
+            },
+            {
+                id: "c_smalltalk",
+                title: "Светская беседа",
+                pillar: "connections",
+                xp: 280,
+                duration: "10 УРОКОВ",
+                skillName: "Small talk",
+                image: courseArt("chat", "SMALL TALK", "ЛЕГКО ЗАВЯЗАТЬ РАЗГОВОР", "#7fc4d6"),
+                desc: "Открытые вопросы, наблюдения, как не залипать в «норм».",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Зачем нужен small talk", text: "Это не «пустая болтовня», а способ установить контакт и снизить напряжение. Дальше разговор может стать любым — но вход нужен.", tips: ["Контакт важнее содержания", "Начинается с бытового", "Не бойтесь пауз"], videoSearch: "small talk о чём говорить", videoLabel: "Зачем нужен small talk" },
+                    { sub: "МОДУЛЬ 02", title: "Открытые вопросы", text: "«Как дела?» — закрытый вопрос, ответ «норм». «Что интересного было на этой неделе?» — открытый и даёт материал для продолжения.", tips: ["Открытые вместо закрытых", "Спрашивайте про конкретное", "Слушайте ответ"], videoSearch: "открытые вопросы искусство общения", videoLabel: "Открытые вопросы" },
+                    { sub: "МОДУЛЬ 03", title: "Наблюдение вместо заготовки", text: "Лучший вход — то, что оба видят сейчас: очередь, погода, мероприятие. Работает потому, что контекст общий.", tips: ["Комментируйте общий контекст", "Заготовки звучат фальшиво", "Начинайте с простого"], videoSearch: "как начать разговор с незнакомым", videoLabel: "Наблюдение вместо заготовки" },
+                    { sub: "МОДУЛЬ 04", title: "Как заканчивать", text: "«Было приятно поговорить, мне пора» — нормально. Не нужно ждать, пока разговор выдохнется, и не нужно исчезать молча.", tips: ["Заканчивайте явно", "Благодарность + причина", "Договаривайтесь о продолжении"], videoSearch: "как завершить разговор вежливо", videoLabel: "Как заканчивать" },
+                ],
+                quiz: [
+                    { q: "«Как дела?» — это вопрос…", opts: ["открытый", "закрытый", "риторический"], ans: 1 },
+                    { q: "Лучший вход в разговор —", opts: ["заготовленная шутка", "общий контекст", "личный вопрос"], ans: 1 },
+                    { q: "Как заканчивать разговор?", opts: ["Исчезнуть", "Явно и с причиной", "Ждать тишины"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_listening",
+                title: "Активное слушание",
+                pillar: "connections",
+                xp: 300,
+                duration: "10 УРОКОВ",
+                skillName: "Активное слушание",
+                image: courseArt("speech", "СЛУШАНИЕ", "СЛЫШАТЬ, А НЕ ЖДАТЬ", "#86c9d8"),
+                desc: "Пересказ, уточнения, эмпатия. Как разговоры перестают быть спором.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Что мешает слушать", text: "В голове мы готовим ответ, оцениваем или вспоминаем свой случай. Пока это происходит — не слушаем.", tips: ["Не готовьте ответ", "Не сравнивайте со своим", "Замечайте, когда отключились"], videoSearch: "активное слушание ошибки", videoLabel: "Что мешает слушать" },
+                    { sub: "МОДУЛЬ 02", title: "Пересказ", text: "«Правильно понял: ты про то, что…?» — снижает конфликт и показывает вовлечённость. Даже если поняли неверно, партнёр поправит.", tips: ["Пересказывайте смысл", "Это не «попугайничание», а проверка", "Работает в конфликте"], videoSearch: "техника пересказ активное слушание", videoLabel: "Пересказ" },
+                    { sub: "МОДУЛЬ 03", title: "Уточняющие вопросы", text: "«Что ты имеешь в виду под…?» вместо догадок. Большая часть конфликтов — из-за приписанного смысла.", tips: ["Не додумывайте", "Уточняйте конкретно", "Спрашивайте «что именно»"], videoSearch: "уточняющие вопросы общение", videoLabel: "Уточняющие вопросы" },
+                    { sub: "МОДУЛЬ 04", title: "Эмпатия без решения", text: "Не всегда нужен совет. Иногда достаточно: «понимаю, это тяжело». Совет в неподходящий момент воспринимается как обесценивание.", tips: ["Сначала признать чувство", "Спросите, нужен ли совет", "Не решайте чужие эмоции"], videoSearch: "эмпатия как поддержать разговор", videoLabel: "Эмпатия без решения" },
+                ],
+                quiz: [
+                    { q: "Что мешает слушать?", opts: ["Планирование ответа", "Тишина", "Зрительный контакт"], ans: 0 },
+                    { q: "Пересказ партнёру…", opts: ["раздражает", "снижает конфликт и проверяет понимание", "замедляет"], ans: 1 },
+                    { q: "Совет стоит давать…", opts: ["сразу", "уточнив, нужен ли он", "никогда"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_conflict",
+                title: "Конфликты без потерь",
+                pillar: "connections",
+                xp: 320,
+                duration: "10 УРОКОВ",
+                skillName: "Конфликты",
+                image: courseArt("scale", "КОНФЛИКТЫ", "СПОРИТЬ БЕЗ РАЗРЫВА", "#79bfd2"),
+                desc: "Отделять человека от проблемы, формула «я-сообщения», деэскалация.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Проблема отдельно от человека", text: "«Ты безответственный» — про человека. «Отчёт не пришёл к сроку» — про ситуацию. Первое требует защиты, второе — решения.", tips: ["Критика ситуации, не личности", "Конкретика вместо ярлыков", "Одна проблема за один разговор"], videoSearch: "конфликты отделить человека от проблемы", videoLabel: "Проблема отдельно от человека" },
+                    { sub: "МОДУЛЬ 02", title: "Я-сообщения", text: "«Мне важно, чтобы мы успели» вместо «Вы опять задерживаете». Формула: ситуация + моё чувство + потребность.", tips: ["«Я», а не «вы всегда»", "Факт + чувство + просьба", "Без обобщений"], videoSearch: "я-сообщение техника конфликт", videoLabel: "Я-сообщения" },
+                    { sub: "МОДУЛЬ 03", title: "Деэскалация", text: "Когда накал растёт — пауза, снижение темпа речи, признание части правды оппонента. Спор в пике бесполезен.", tips: ["Пауза при накале", "Признайте часть правды", "Не повышать тон в ответ"], videoSearch: "как успокоить конфликт деэскалация", videoLabel: "Деэскалация" },
+                    { sub: "МОДУЛЬ 04", title: "После конфликта", text: "Возвращайтесь к теме через время, проверьте, решена ли проблема. Нерешённый конфликт возвращается.", tips: ["Проверяйте, решено ли", "Возвращайтесь спокойно", "Договорённости — письменно"], videoSearch: "как завершать конфликт договорённостью", videoLabel: "После конфликта" },
+                ],
+                quiz: [
+                    { q: "Что критиковать в конфликте?", opts: ["Человека", "Ситуацию и конкретное поведение", "Характер"], ans: 1 },
+                    { q: "Формула я-сообщения —", opts: ["ситуация + чувство + просьба", "обвинение + угроза", "молчание"], ans: 0 },
+                    { q: "Что делать при накале?", opts: ["Ускоряться", "Взять паузу", "Крикнуть в ответ"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_networking",
+                title: "Нетворкинг без фальши",
+                pillar: "connections",
+                xp: 300,
+                duration: "10 УРОКОВ",
+                skillName: "Нетворкинг",
+                image: courseArt("users", "НЕТВОРКИНГ", "СВЯЗИ С ПОЛЬЗОЙ", "#8fd0dd"),
+                desc: "Как знакомиться так, чтобы это было полезно обеим сторонам, а не сбором визиток.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Помогать первым", text: "Лучший способ выстроить сеть — быть полезным без просьбы. Это запоминается сильнее, чем холодное «а можно контакт».", tips: ["Давайте ценность первым", "Без ожидания возврата", "Маленькая помощь лучше обещания"], videoSearch: "нетворкинг как знакомиться полезно", videoLabel: "Помогать первым" },
+                    { sub: "МОДУЛЬ 02", title: "Слабая связь", text: "Знакомые знакомых дают больше новых возможностей, чем ближний круг. Не бойтесь писать людям вне круга.", tips: ["Слабые связи открывают новое", "Пишите вежливо и коротко", "Персонализируйте сообщение"], videoSearch: "сильные и слабые связи нетворкинг", videoLabel: "Слабая связь" },
+                    { sub: "МОДУЛЬ 03", title: "Что говорить о себе", text: "Короткая формула: чем занимаюсь + чем могу быть полезен + что интересно сейчас. 20 секунд, без регалий.", tips: ["20 секунд о себе", "Польза важнее должности", "Задайте вопрос в ответ"], videoSearch: "как рассказать о себе коротко", videoLabel: "Что говорить о себе" },
+                    { sub: "МОДУЛЬ 04", title: "Поддерживать контакт", text: "Раз в несколько месяцев — короткое сообщение по делу или полезная ссылка. Сеть без поддержки распадается.", tips: ["Короткие касания раз в 2-3 месяца", "По делу, не «привет»", "Поздравляйте с реальными событиями"], videoSearch: "как поддерживать деловые связи", videoLabel: "Поддерживать контакт" },
+                ],
+                quiz: [
+                    { q: "Что строит сеть лучше всего?", opts: ["Просить об услугах", "Помогать первым", "Раздавать визитки"], ans: 1 },
+                    { q: "Какие связи дают больше возможностей?", opts: ["ближний круг", "слабые связи", "родственники"], ans: 1 },
+                    { q: "Как поддерживать контакт?", opts: ["Писать «привет» раз в год", "Короткие касания по делу", "Не писать"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_public",
+                title: "Публичные выступления",
+                pillar: "connections",
+                xp: 340,
+                duration: "12 УРОКОВ",
+                skillName: "Публичные выступления",
+                image: courseArt("lamp", "ВЫСТУПЛЕНИЯ", "ГОВОРИТЬ БЕЗ СТРАХА", "#83c8da"),
+                desc: "Структура, репетиции, дыхание, ответы на вопросы и работа с волнением.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Структура из трёх частей", text: "Скажите, что скажете → скажите → скажите, что сказали. Не банальность, а способ снизить тревогу и удержать внимание.", tips: ["Сообщите структуру", "Одна главная мысль", "Вывод в конце"], videoSearch: "как подготовить публичное выступление", videoLabel: "Структура из трёх частей" },
+                    { sub: "МОДУЛЬ 02", title: "Волнение — это ресурс", text: "Адреналин тот же, что при радости. Трясущиеся руки — не признак провала. Снижается не волнение, а страх перед ним.", tips: ["Волнение есть у всех", "Меняйте ярлык на «энергия»", "Начинайте с дыхания"], videoSearch: "как перестать бояться публичных выступлений", videoLabel: "Волнение — это ресурс" },
+                    { sub: "МОДУЛЬ 03", title: "Репетиция вслух", text: "Прогон в голове не работает. Минимум три раза вслух, один — на камеру. Записанное видео показывает больше, чем любой совет.", tips: ["Репетировать вслух", "Смотреть запись", "Тайминг проверять"], videoSearch: "как репетировать речь", videoLabel: "Репетиция вслух" },
+                    { sub: "МОДУЛЬ 04", title: "Вопросы и сбои", text: "Готовьте 3 вопроса, которые зададут. На неудобный — «хороший вопрос, уточню и вернусь». Не импровизируйте цифры.", tips: ["Готовьте ответы заранее", "Не выдумывайте факты", "Пауза лучше «эээ»"], videoSearch: "как отвечать на вопросы после выступления", videoLabel: "Вопросы и сбои" },
+                ],
+                quiz: [
+                    { q: "Зачем анонсировать структуру речи?", opts: ["для красоты", "чтобы снизить тревогу и удержать внимание", "для времени"], ans: 1 },
+                    { q: "Как готовиться к речи?", opts: ["прогон в голове", "вслух и на камеру", "никак"], ans: 1 },
+                    { q: "Неудобный вопрос — что делать?", opts: ["Спорить", "Признать и пообещать уточнить", "Игнорировать"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_requests",
+                title: "Просьбы и отказы",
+                pillar: "connections",
+                xp: 280,
+                duration: "10 УРОКОВ",
+                skillName: "Просьбы и отказы",
+                image: courseArt("key", "ПРОСЬБЫ", "ПРОСИТЬ И ОТКАЗЫВАТЬ", "#7cc3d4"),
+                desc: "Как просить так, чтобы помогали, и отказывать без чувства вины.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Просьба должна быть конкретной", text: "«Можешь помочь?» — непонятно с чем. «Можешь за 10 минут посмотреть вторую страницу?» — понятно и легко согласиться.", tips: ["Конкретика", "Маленький объём", "Явный срок"], videoSearch: "как правильно просить о помощи", videoLabel: "Просьба должна быть конкретной" },
+                    { sub: "МОДУЛЬ 02", title: "Уважение к отказу", text: "«Если не получится — ок, не переживай» снимает давление и повышает вероятность согласия. Оно кажется парадоксом, но работает.", tips: ["Дайте возможность отказать", "Без манипуляций", "Поблагодарите за честность"], videoSearch: "как просить не давя на человека", videoLabel: "Уважение к отказу" },
+                    { sub: "МОДУЛЬ 03", title: "Отказ без вины", text: "«Не смогу, у меня другие планы» — достаточно. Объяснение не обязательно. Оправдания приглашают к переговорам.", tips: ["Отказ не требует оправданий", "Без длинных объяснений", "Альтернатива по желанию"], videoSearch: "как отказать без чувства вины", videoLabel: "Отказ без вины" },
+                    { sub: "МОДУЛЬ 04", title: "Настойчивость", text: "Один вежливый повтор уместен, если изменились обстоятельства. Три напоминания в день — уже давление.", tips: ["Один повтор допустим", "Меняйте аргумент, а не давление", "Уважайте «нет»"], videoSearch: "как настоять на своём вежливо", videoLabel: "Настойчивость" },
+                ],
+                quiz: [
+                    { q: "Как формулировать просьбу?", opts: ["Абстрактно", "Конкретно и с небольшим объёмом", "С угрозой"], ans: 1 },
+                    { q: "«Если не получится — ок» …", opts: ["снижает шансы", "повышает вероятность согласия", "не влияет"], ans: 1 },
+                    { q: "Нужно ли оправдывать отказ?", opts: ["Да, подробно", "Нет, достаточно короткого ответа", "Нужно извиняться"], ans: 1 },
+                ]
+            },
+            {
+                id: "c_trust",
+                title: "Доверие и близость",
+                pillar: "connections",
+                xp: 320,
+                duration: "10 УРОКОВ",
+                skillName: "Доверие",
+                image: courseArt("handshake", "ДОВЕРИЕ", "БЛИЗОСТЬ БЕЗ МАСОК", "#78c6d6"),
+                desc: "Что строит доверие: предсказуемость, уязвимость, взаимность.",
+                lessons: [
+                    { sub: "МОДУЛЬ 01", title: "Доверие — это предсказуемость", text: "Плюс уязвимость в безопасных дозах. Доверие растёт через маленькие сдержанные обещания, а не через большие слова.", tips: ["Держите мелкие обещания", "Предсказуемость важнее яркости", "Доверие медленное, разрыв быстрый"], videoSearch: "как строится доверие в отношениях", videoLabel: "Доверие — это предсказуемость" },
+                    { sub: "МОДУЛЬ 02", title: "Уязвимость по шагам", text: "Открываться постепенно: сначала мелочи, реакции партнёра — проверка. Мгновенная загрузка глубоким — риск.", tips: ["Маленькие шаги", "Наблюдайте реакцию", "Безопасность — условие"], videoSearch: "уязвимость в отношениях постепенность", videoLabel: "Уязвимость по шагам" },
+                    { sub: "МОДУЛЬ 03", title: "Взаимность", text: "Если вы всегда идёте первым, а в ответ тишина — это не близость, а односторонняя работа. Проверяйте баланс.", tips: ["Смотрите на баланс", "Инициатива с обеих сторон", "Не «заслуживайте» любовь"], videoSearch: "взаимность в отношениях психология", videoLabel: "Взаимность" },
+                    { sub: "МОДУЛЬ 04", title: "Ремонт после конфликта", text: "Извинение без «но», признание конкретного вреда и действие. Извинение вида «извини, но ты сама» — не ремонт.", tips: ["Извинение без «но»", "Конкретика: за что", "Действие важнее слов"], videoSearch: "как правильно извиняться", videoLabel: "Ремонт после конфликта" },
+                ],
+                quiz: [
+                    { q: "На чём держится доверие?", opts: ["На обещаниях", "На предсказуемости и сдержанных мелочах", "На подарках"], ans: 1 },
+                    { q: "Уязвимость стоит открывать…", opts: ["сразу всю", "постепенно", "никогда"], ans: 1 },
+                    { q: "Извинение «извини, но ты сама» —", opts: ["работает", "не работает", "лучше молчания"], ans: 1 },
+                ]
+            },
+        // === NEW_COURSES_END ===
         ];
 
         const STORAGE_KEY = "so939_life_os_v5";
@@ -1914,6 +3003,11 @@
                 career: { xp: 0 },
                 connections: { xp: 0 }
             },
+            interests: [],
+            work: "",
+            sleepLog: [],
+            quests: { date: "", done: [], claimed: false },
+            achievements: [],
             rivals: [
                 { username: "МАКСИМ_К", mind: 260, body: 290, inner_state: 180, career: 250, connections: 170 },
                 { username: "АЛИНА_V", mind: 220, body: 210, inner_state: 310, career: 190, connections: 280 },
@@ -2346,6 +3440,14 @@
             return cleaned || fallback;
         }
 
+        /* Число, которое пользователь вводит как текст (возраст, рост, вес).
+           Оставляем только цифры, точку и запятую — это поля ввода, а не
+           вычисляемые значения, поэтому храним строкой. */
+        function sanitizeNumText(v, maxLen) {
+            if (v == null) return "";
+            return String(v).replace(/[^0-9.,]/g, "").slice(0, maxLen || 8);
+        }
+
         function loadState() {
             const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
             let parsed = null;
@@ -2412,6 +3514,119 @@
                     if (/^[a-z0-9_]+:d\d{1,3}$/i.test(k) && parsed.watchedVideos[k] === true) wv[k] = true;
                 });
                 out.watchedVideos = wv;
+            }
+
+            // ---- Здоровье ----
+            // Раньше этот блок не восстанавливался вовсе: при перезапуске
+            // возраст/рост/вес/ЖЁЛ и история замеров обнулялись, хотя
+            // сохранялись в localStorage. Теперь читаем с проверкой типов.
+            if (parsed.health && typeof parsed.health === "object" && !Array.isArray(parsed.health)) {
+                const src = parsed.health;
+                const h = { sex: "", age: "", height: "", weight: "", lung: null };
+                if (src.sex === "m" || src.sex === "f") h.sex = src.sex;
+                h.age = sanitizeNumText(src.age, 8);
+                h.height = sanitizeNumText(src.height, 8);
+                h.weight = sanitizeNumText(src.weight, 8);
+                if (src.lung != null) {
+                    const l = sanitizeNumber(src.lung, null, 0, 20);
+                    h.lung = l;
+                }
+                if (src.lungHeld != null) h.lungHeld = sanitizeNumber(src.lungHeld, null, 0, 600);
+                if (typeof src.lungDoneAt === "string") h.lungDoneAt = sanitizeText(src.lungDoneAt, "", 20);
+                if (Array.isArray(src.lungHistory)) {
+                    h.lungHistory = src.lungHistory.slice(0, 20).map(x => {
+                        const it = (x && typeof x === "object") ? x : {};
+                        return {
+                            liters: sanitizeNumber(it.liters, 0, 0, 20),
+                            held: sanitizeNumber(it.held, 0, 0, 600),
+                            date: sanitizeText(it.date, "", 20)
+                        };
+                    });
+                }
+                out.health = h;
+            }
+
+            // ---- Дневник давления ----
+            if (Array.isArray(parsed.bpLog)) {
+                out.bpLog = parsed.bpLog.slice(0, 200).map(x => {
+                    const it = (x && typeof x === "object") ? x : {};
+                    return {
+                        sys: Math.round(sanitizeNumber(it.sys, 0, 0, 300)),
+                        dia: Math.round(sanitizeNumber(it.dia, 0, 0, 200)),
+                        pulse: Math.round(sanitizeNumber(it.pulse, 0, 0, 250)),
+                        date: sanitizeText(it.date, "", 12),
+                        time: sanitizeText(it.time, "", 12)
+                    };
+                }).filter(e => e.sys > 0 && e.dia > 0);
+            }
+
+            // ---- Рекорды ----
+            if (parsed.records && typeof parsed.records === "object" && !Array.isArray(parsed.records)) {
+                const recs = {};
+                Object.keys(parsed.records).slice(0, 50).forEach(k => {
+                    if (/^[a-z]{2,20}$/.test(k)) {
+                        const v = sanitizeNumber(parsed.records[k], null, 0, 100000);
+                        if (v !== null) recs[k] = v;
+                    }
+                });
+                out.records = recs;
+            }
+
+            // ---- История рекордов ----
+            if (Array.isArray(parsed.recordHistory)) {
+                out.recordHistory = parsed.recordHistory.slice(0, 100).map(x => {
+                    const it = (x && typeof x === "object") ? x : {};
+                    return {
+                        id: sanitizeText(it.id, "", 20),
+                        value: sanitizeNumber(it.value, 0, 0, 100000),
+                        unit: sanitizeText(it.unit, "", 8),
+                        ts: sanitizeText(it.ts, "", 24)
+                    };
+                }).filter(e => e.id);
+            }
+
+            // ---- Интересы и работа ----
+            const KNOWN_INTERESTS = ["sport", "science", "languages", "business",
+                "psychology", "creative", "tech", "money", "social"];
+            if (Array.isArray(parsed.interests)) {
+                out.interests = [...new Set(
+                    parsed.interests.filter(x => typeof x === "string" && KNOWN_INTERESTS.includes(x))
+                )].slice(0, 12);
+            }
+            if (typeof parsed.work === "string") out.work = sanitizeText(parsed.work, "", 60);
+
+            // ---- Журнал сна ----
+            if (Array.isArray(parsed.sleepLog)) {
+                out.sleepLog = parsed.sleepLog.slice(0, 60).map(x => {
+                    const it = (x && typeof x === "object") ? x : {};
+                    const hh = String(it.hours == null ? "" : it.hours).replace(/[^0-9.]/g, "").slice(0, 5);
+                    return {
+                        bed: sanitizeText(it.bed, "", 5),
+                        wake: sanitizeText(it.wake, "", 5),
+                        quality: Math.round(sanitizeNumber(it.quality, 3, 1, 5)),
+                        hours: hh ? parseFloat(hh) : 0,
+                        date: sanitizeText(it.date, "", 12)
+                    };
+                }).filter(e => e.date && e.hours > 0 && e.hours <= 16);
+            }
+
+            // ---- Ежедневные задания ----
+            if (parsed.quests && typeof parsed.quests === "object" && !Array.isArray(parsed.quests)) {
+                const q = parsed.quests;
+                out.quests = {
+                    date: sanitizeText(q.date, "", 12),
+                    done: Array.isArray(q.done)
+                        ? q.done.filter(x => typeof x === "string" && /^[a-z]{3,12}$/.test(x)).slice(0, 5)
+                        : [],
+                    claimed: q.claimed === true
+                };
+            }
+
+            // ---- Достижения ----
+            if (Array.isArray(parsed.achievements)) {
+                out.achievements = [...new Set(
+                    parsed.achievements.filter(x => typeof x === "string" && /^[a-z][a-z0-9_]{2,29}$/.test(x))
+                )].slice(0, 60);
             }
 
             // соперники для арены: строки + числа, фиксированное количество полей
@@ -2596,7 +3811,7 @@
         }
 
         function switchView(name) {
-            const order = ["home", "courses", "arena", "profile"];
+            const order = ["home", "courses", "arena", "profile", "health", "records", "coach"];
             const cur = (document.querySelector(".dock-btn.active") || {}).dataset;
             const dir = cur && order.indexOf(name) > order.indexOf(cur.view) ? "right" : "left";
             playTabSwitch(dir);
@@ -2650,6 +3865,28 @@
             setTimeout(() => { try { el.classList.remove(cls); } catch (e) {} }, 700);
         }
 
+        /* Волна от точки нажатия — маленькая, но хорошо заметная
+           обратная связь на любой тап. */
+        function tapRipple(x, y) {
+            if (!_fxAllowed()) return;
+            const el = document.createElement("div");
+            el.className = "tap-ripple";
+            el.style.left = (x - 6) + "px";
+            el.style.top = (y - 6) + "px";
+            document.body.appendChild(el);
+            setTimeout(() => { try { el.remove(); } catch (e) {} }, 600);
+        }
+
+        /* Анимация «подскока» числа: используется для XP и уровня,
+           чтобы изменения были заметны без чтения цифр. */
+        function bumpNumber(el) {
+            if (!el || !_fxAllowed()) return;
+            el.classList.remove("num-bump");
+            void el.offsetWidth;
+            el.classList.add("num-bump");
+            setTimeout(() => { try { el.classList.remove("num-bump"); } catch (e) {} }, 500);
+        }
+
         /* Вспышка скан-линии при переключении экрана. */
         function boostScanBeam() {
             if (!_fxAllowed()) return;
@@ -2670,12 +3907,26 @@
             renderTeleTable();
         }
 
+        let _lastHeaderXp = null;
+        let _lastHeaderLvl = null;
+
         function renderHeader() {
             const total = getTotalXp();
             const coreLvl = Math.floor(total / 250) + 1;
             document.getElementById("ui-username").innerText = state.username;
-            document.getElementById("ui-core-lvl").innerText = coreLvl;
-            document.getElementById("ui-total-xp").innerText = total.toLocaleString("ru-RU");
+
+            const lvlEl = document.getElementById("ui-core-lvl");
+            const xpEl = document.getElementById("ui-total-xp");
+            lvlEl.innerText = coreLvl;
+            xpEl.innerText = total.toLocaleString("ru-RU");
+
+            // Подсвечиваем число, только когда оно реально изменилось —
+            // иначе анимация играла бы при каждой перерисовке.
+            if (_lastHeaderLvl !== null && coreLvl > _lastHeaderLvl) bumpNumber(lvlEl);
+            if (_lastHeaderXp !== null && total > _lastHeaderXp) bumpNumber(xpEl);
+            _lastHeaderLvl = coreLvl;
+            _lastHeaderXp = total;
+
             document.getElementById("ui-streak").innerText = `${state.streak} ДН`;
             document.getElementById("kpi-courses").innerText = `${state.completedCourses.length}/${COURSES.length}`;
             document.getElementById("top-progress").style.width = `${Math.min(100, Math.max(15, (total % 250) / 2.5))}%`;
@@ -2837,7 +4088,7 @@
                         ${l.img ? `<img class="lesson-img" src="${l.img}" alt="${l.title}">` : ""}
                         <div style="color:var(--text); line-height:1.55;">${l.text}</div>
                         ${l.tips ? `<ul class="tips-list">${l.tips.map(t => `<li>${t}</li>`).join("")}</ul>` : ""}
-                        ${(l.video || l.videos || l.videoSearch) ? videoBlock(l.video, l.videoSearch || l.title, l.videoLabel, l.videos) : ""}
+                        ${videoBlock(l.video, l.videoSearch || l.videoLabel || l.title, l.videoLabel, l.videos)}
                     </div>
                 `).join("")}
                 ${c.hasBreathingWidget ? `
@@ -3808,6 +5059,13 @@
             renderProfile();
             renderHealth();
             renderRecords();
+            renderCoach();
+            renderSleep();
+            renderBodyAnalytics();
+            renderQuests();
+            renderAchievements();
+            renderInterests();
+            renderDuelList();
             syncSettingsUI();
         }
 
@@ -4063,8 +5321,736 @@
             else hideAccessGate();
         }
 
+
+        // === FEATURES_V1 ===
+        /* ===== НОВЫЕ МОДУЛИ =====
+           Всё работает локально, без внешних API: коуч и аналитика —
+           детерминированные алгоритмы над уже сохранёнными данными.
+           Так нет расходов, задержек и передачи персональных данных
+           на чужой сервер. */
+
+        const INTERESTS = [
+            { id: "sport", label: "СПОРТ", pillar: "body" },
+            { id: "science", label: "НАУКА", pillar: "mind" },
+            { id: "languages", label: "ЯЗЫКИ", pillar: "mind" },
+            { id: "business", label: "БИЗНЕС", pillar: "career" },
+            { id: "psychology", label: "ПСИХОЛОГИЯ", pillar: "inner_state" },
+            { id: "creative", label: "ТВОРЧЕСТВО", pillar: "mind" },
+            { id: "tech", label: "ТЕХНОЛОГИИ", pillar: "career" },
+            { id: "money", label: "ФИНАНСЫ", pillar: "career" },
+            { id: "social", label: "ОБЩЕНИЕ", pillar: "connections" }
+        ];
+
+        const PILLAR_RU = {
+            mind: "РАЗУМ", body: "ТЕЛО", inner_state: "ПСИХИКА",
+            career: "КАПИТАЛ", connections: "СОЦИУМ"
+        };
+
+        function todayKey() {
+            const d = new Date();
+            return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+        }
+
+        function pillarXp(id) {
+            return (state.stats && state.stats[id] && Number(state.stats[id].xp)) || 0;
+        }
+
+        function weakestPillar() {
+            let best = PILLARS[0].id;
+            PILLARS.forEach(p => { if (pillarXp(p.id) < pillarXp(best)) best = p.id; });
+            return best;
+        }
+
+        function strongestPillar() {
+            let best = PILLARS[0].id;
+            PILLARS.forEach(p => { if (pillarXp(p.id) > pillarXp(best)) best = p.id; });
+            return best;
+        }
+
+        /* ---------- ИНТЕРЕСЫ И РАБОТА ---------- */
+
+        function toggleInterest(id) {
+            const list = Array.isArray(state.interests) ? state.interests.slice() : [];
+            const i = list.indexOf(id);
+            if (i === -1) list.push(id); else list.splice(i, 1);
+            state.interests = list.slice(0, 12);
+            playSoftClick(520);
+            saveState();
+            renderInterests();
+            renderCoach();
+        }
+
+        function saveWork(val) {
+            state.work = sanitizeText(val, "", 60);
+            saveState();
+            renderCoach();
+        }
+
+        function renderInterests() {
+            const chosen = new Set(Array.isArray(state.interests) ? state.interests : []);
+            const html = INTERESTS.map(it => `
+                <button class="interest-chip ${chosen.has(it.id) ? "on" : ""}"
+                        onclick="toggleInterest('${it.id}')">${escHtml(it.label)}</button>
+            `).join("");
+            ["coach-interests", "settings-interests"].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerHTML = html;
+            });
+            const w1 = document.getElementById("inp-work");
+            const w2 = document.getElementById("inp-work-settings");
+            if (w1 && document.activeElement !== w1) w1.value = state.work || "";
+            if (w2 && document.activeElement !== w2) w2.value = state.work || "";
+        }
+
+        /* ---------- СОН И ЦИРКАДНЫЕ РИТМЫ ---------- */
+
+        function minutesOf(hhmm) {
+            const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ""));
+            if (!m) return null;
+            const h = parseInt(m[1], 10), mi = parseInt(m[2], 10);
+            if (h > 23 || mi > 59) return null;
+            return h * 60 + mi;
+        }
+
+        function sleepDuration(bed, wake) {
+            const b = minutesOf(bed), w = minutesOf(wake);
+            if (b == null || w == null) return null;
+            let d = w - b;
+            if (d <= 0) d += 24 * 60;           // уснул до полуночи, встал после
+            if (d > 20 * 60) return null;        // явно некорректно
+            return d / 60;                       // в часах
+        }
+
+        function addSleepEntry() {
+            const bed = document.getElementById("sleep-bed").value;
+            const wake = document.getElementById("sleep-wake").value;
+            const q = parseInt(document.getElementById("sleep-quality").value, 10) || 3;
+            const dur = sleepDuration(bed, wake);
+            if (dur == null) { showToast("ПРОВЕРЬТЕ ВРЕМЯ СНА"); playGentleError(); return; }
+            if (dur < 2 || dur > 16) { showToast("НЕПРАВДОПОДОБНАЯ ДЛИТЕЛЬНОСТЬ"); playGentleError(); return; }
+
+            if (!Array.isArray(state.sleepLog)) state.sleepLog = [];
+            state.sleepLog.unshift({
+                bed, wake, quality: q,
+                hours: Math.round(dur * 10) / 10,
+                date: todayKey()
+            });
+            state.sleepLog = state.sleepLog.slice(0, 60);
+            // повторная запись за сегодня заменяет предыдущую
+            const seen = new Set();
+            state.sleepLog = state.sleepLog.filter(e => {
+                if (seen.has(e.date)) return false;
+                seen.add(e.date);
+                return true;
+            });
+
+            playSuccessChord();
+            saveState();
+            renderSleep();
+            renderBodyAnalytics();
+            renderCoach();
+            showToast("НОЧЬ ЗАПИСАНА: " + state.sleepLog[0].hours + " Ч");
+        }
+
+        function sleepStats() {
+            const log = Array.isArray(state.sleepLog) ? state.sleepLog : [];
+            if (!log.length) return null;
+            const recent = log.slice(0, 14);
+            const hours = recent.map(e => Number(e.hours) || 0);
+            const avg = hours.reduce((a, b) => a + b, 0) / hours.length;
+
+            // регулярность: разброс времени отхода ко сну
+            const beds = recent.map(e => minutesOf(e.bed)).filter(v => v != null);
+            let spread = 0;
+            if (beds.length > 1) {
+                // приводим к «ночному» диапазону: 20:00-04:00
+                const norm = beds.map(m => (m < 12 * 60 ? m + 24 * 60 : m));
+                const mean = norm.reduce((a, b) => a + b, 0) / norm.length;
+                const variance = norm.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / norm.length;
+                spread = Math.sqrt(variance);   // минуты
+            }
+            const quality = recent.reduce((a, e) => a + (Number(e.quality) || 3), 0) / recent.length;
+
+            // индекс сна 0-100: длительность (50) + регулярность (30) + качество (20)
+            const durScore = Math.max(0, 50 - Math.abs(avg - 8) * 18);
+            const regScore = Math.max(0, 30 - spread * 0.8);
+            const qScore = ((quality - 1) / 4) * 20;
+            const index = Math.round(Math.min(100, Math.max(0, durScore + regScore + qScore)));
+
+            return { avg, spread, quality, index, count: recent.length };
+        }
+
+        function renderSleep() {
+            const el = document.getElementById("sleep-readout");
+            const listEl = document.getElementById("sleep-list");
+            const badge = document.getElementById("sleep-score");
+            const st = sleepStats();
+            if (!el) return;
+
+            if (!st) {
+                if (badge) badge.innerText = "НЕТ ДАННЫХ";
+                el.innerHTML = `<div style="font-size:10px; color:var(--ash);">
+                    Запишите ночь — появятся длительность, регулярность и индекс сна.</div>`;
+                if (listEl) listEl.innerHTML = "";
+                return;
+            }
+
+            if (badge) badge.innerText = "ИНДЕКС " + st.index;
+            const color = st.index >= 75 ? "#8fd6b4" : st.index >= 50 ? "#e8c66a" : "#d96b43";
+            const verdict = st.index >= 75 ? "ХОРОШО" : st.index >= 50 ? "СРЕДНЕ" : "ПЛОХО";
+
+            const durNote = st.avg < 6.5 ? "мало сна" : st.avg > 9.5 ? "много сна" : "в норме";
+            const regNote = st.spread > 45 ? "время сна скачет" : "режим стабильный";
+
+            el.innerHTML = `
+                <div class="bmi-row">
+                    <div>
+                        <div class="bmi-val" style="color:${color};">${st.index}<span style="font-size:13px; color:var(--ash);">/100</span></div>
+                        <div class="bmi-cat" style="color:${color};">${verdict}</div>
+                    </div>
+                    <div style="text-align:right; font-size:9px; color:var(--ash); line-height:1.7;">
+                        <div>СРЕДНИЙ СОН: <b style="color:var(--amber);">${st.avg.toFixed(1)} Ч</b></div>
+                        <div>РАЗБРОС: <b style="color:var(--amber);">±${Math.round(st.spread)} МИН</b></div>
+                        <div>НОЧЕЙ УЧТЕНО: <b style="color:var(--amber);">${st.count}</b></div>
+                    </div>
+                </div>
+                <div class="xp-track"><div class="xp-fill" style="width:${st.index}%; background:${color};"></div></div>
+                <div style="font-size:9px; color:var(--ash); margin-top:6px;">
+                    ${escHtml(durNote)} · ${escHtml(regNote)}
+                </div>`;
+
+            if (listEl) {
+                const log = (state.sleepLog || []).slice(0, 6);
+                listEl.innerHTML = log.map(e => `
+                    <div class="tele-row" style="grid-template-columns:1fr 70px 60px;">
+                        <span style="color:var(--ash);">${escHtml(e.date)}</span>
+                        <span style="text-align:right; color:var(--amber-bright);">${escHtml(e.hours)} ч</span>
+                        <span style="text-align:right; color:var(--ash);">${escHtml(e.quality)}/5</span>
+                    </div>`).join("");
+            }
+        }
+
+        /* ---------- АНАЛИТИКА ОРГАНИЗМА ---------- */
+
+        function bodyAnalytics() {
+            const h = state.health || {};
+            const w = hnum(h.weight), ht = hnum(h.height), age = hnum(h.age);
+            const parts = [];
+            let total = 0, weightSum = 0;
+
+            // 1. ИМТ
+            const bmi = calcBmi(w, ht);
+            if (bmi != null) {
+                let s;
+                if (bmi < 18.5) s = 45;
+                else if (bmi < 25) s = 95;
+                else if (bmi < 30) s = 60;
+                else s = 35;
+                parts.push({ name: "ИМТ", value: bmi.toFixed(1), score: s, note: bmiCategory(bmi).label });
+                total += s; weightSum += 1;
+            }
+
+            // 2. Давление (среднее по журналу)
+            const log = Array.isArray(state.bpLog) ? state.bpLog : [];
+            if (log.length) {
+                const avgSys = Math.round(log.reduce((a, e) => a + e.sys, 0) / log.length);
+                const avgDia = Math.round(log.reduce((a, e) => a + e.dia, 0) / log.length);
+                const cat = bpCategory(avgSys, avgDia);
+                let s;
+                if (avgSys < 120 && avgDia < 80) s = 95;
+                else if (avgSys < 130 && avgDia < 85) s = 80;
+                else if (avgSys < 140 && avgDia < 90) s = 60;
+                else s = 35;
+                parts.push({ name: "ДАВЛЕНИЕ", value: avgSys + "/" + avgDia, score: s, note: cat.label });
+                total += s; weightSum += 1;
+            }
+
+            // 3. Пульс покоя
+            if (log.length) {
+                const avgPulse = Math.round(log.reduce((a, e) => a + e.pulse, 0) / log.length);
+                let s;
+                if (avgPulse >= 55 && avgPulse <= 70) s = 95;
+                else if (avgPulse <= 80) s = 75;
+                else if (avgPulse <= 90) s = 50;
+                else s = 30;
+                parts.push({ name: "ПУЛЬС", value: avgPulse + " УД", score: s, note: pulseCategory(avgPulse).label });
+                total += s; weightSum += 1;
+            }
+
+            // 4. ЖЁЛ относительно нормы
+            if (h.lung != null && ht != null) {
+                const expected = expectedLungCapacity(ht, age, h.sex);
+                if (expected) {
+                    const pct = Math.round((h.lung / expected) * 100);
+                    const s = Math.max(0, Math.min(100, pct));
+                    parts.push({ name: "ЖЁЛ", value: pct + "%", note: "от нормы", score: s });
+                    total += s; weightSum += 1;
+                }
+            }
+
+            // 5. Сила (индекс рекордов)
+            const si = strengthIndex();
+            if (si && si.max > 0) {
+                const s = Math.round((si.sum / si.max) * 100);
+                parts.push({ name: "СИЛА", value: s + "%", note: "рекорды", score: s });
+                total += s; weightSum += 1;
+            }
+
+            // 6. Сон
+            const sl = sleepStats();
+            if (sl) {
+                parts.push({ name: "СОН", value: sl.index + "", note: "индекс", score: sl.index });
+                total += sl.index; weightSum += 1;
+            }
+
+            // 7. Активность (серия дней)
+            const streakScore = Math.min(100, (state.streak || 0) * 8 + 20);
+            parts.push({ name: "РЕГУЛЯРНОСТЬ", value: (state.streak || 0) + " ДН", note: "серия", score: Math.round(streakScore) });
+            total += streakScore; weightSum += 1;
+
+            if (!weightSum) return null;
+            return { parts, index: Math.round(total / weightSum) };
+        }
+
+        function renderBodyAnalytics() {
+            const el = document.getElementById("body-analytics");
+            if (!el) return;
+            const a = bodyAnalytics();
+            if (!a) {
+                el.innerHTML = `<div style="font-size:10px; color:var(--ash);">
+                    Заполните рост, вес и давление — появится сводный индекс организма.</div>`;
+                return;
+            }
+            const color = a.index >= 75 ? "#8fd6b4" : a.index >= 50 ? "#e8c66a" : "#d96b43";
+            const label = a.index >= 75 ? "ХОРОШЕЕ СОСТОЯНИЕ" : a.index >= 50 ? "СРЕДНЕЕ СОСТОЯНИЕ" : "ТРЕБУЕТ ВНИМАНИЯ";
+            el.innerHTML = `
+                <div class="bmi-row" style="margin-bottom:8px;">
+                    <div>
+                        <div class="bmi-val" style="color:${color};">${a.index}<span style="font-size:14px; color:var(--ash);">/100</span></div>
+                        <div class="bmi-cat" style="color:${color};">${label}</div>
+                    </div>
+                </div>
+                <div class="xp-track"><div class="xp-fill" style="width:${a.index}%; background:${color};"></div></div>
+                <div style="margin-top:10px;">
+                    ${a.parts.map(p => `
+                        <div class="tele-row" style="grid-template-columns:1fr 64px 76px;">
+                            <span>${escHtml(p.name)}</span>
+                            <span style="text-align:right; color:var(--amber-bright);">${escHtml(p.value)}</span>
+                            <span style="text-align:right; color:${p.score >= 75 ? "#8fd6b4" : p.score >= 50 ? "#e8c66a" : "#d96b43"};">
+                                ${escHtml(p.note)}
+                            </span>
+                        </div>`).join("")}
+                </div>`;
+        }
+
+        /* ---------- ЕЖЕДНЕВНЫЕ ЗАДАНИЯ ---------- */
+
+        function questDefs() {
+            const weak = weakestPillar();
+            const hasHealth = !!(state.health && (state.health.weight || state.health.height));
+            return [
+                { id: "course", text: "Пройти один урок: " + PILLAR_RU[weak] },
+                { id: "sleep", text: "Записать ночной сон" },
+                { id: "health", text: hasHealth ? "Записать давление или пульс" : "Заполнить рост и вес" },
+            ];
+        }
+
+        function ensureQuests() {
+            const key = todayKey();
+            if (!state.quests || state.quests.date !== key) {
+                state.quests = { date: key, done: [], claimed: false };
+                saveState();
+            }
+        }
+
+        function toggleQuest(id) {
+            ensureQuests();
+            const done = new Set(state.quests.done || []);
+            if (done.has(id)) done.delete(id); else done.add(id);
+            state.quests.done = [...done];
+            playSoftClick(560);
+
+            const all = questDefs();
+            if (state.quests.done.length >= all.length && !state.quests.claimed) {
+                state.quests.claimed = true;
+                state.streak = (state.streak || 0) + 1;
+                burstParticles();
+                floatXp(50);
+                levelUpBurst("СЕРИЯ " + state.streak + " ДН");
+                showToast("ВСЕ ЗАДАНИЯ ВЫПОЛНЕНЫ! СЕРИЯ +1");
+            } else if (state.quests.claimed && state.quests.done.length < all.length) {
+                state.quests.claimed = false;
+            }
+            saveState();
+            renderQuests();
+            renderHeader();
+        }
+
+        function renderQuests() {
+            ensureQuests();
+            const list = document.getElementById("quest-list");
+            const counter = document.getElementById("quest-count");
+            if (!list) return;
+            const defs = questDefs();
+            const done = new Set(state.quests.done || []);
+            if (counter) counter.innerText = `${done.size} / ${defs.length}`;
+            list.innerHTML = defs.map(q => `
+                <div class="quest-row ${done.has(q.id) ? "done" : ""}" onclick="toggleQuest('${q.id}')">
+                    <span class="quest-mark">${done.has(q.id) ? "✓" : "○"}</span>
+                    <span class="quest-text">${escHtml(q.text)}</span>
+                </div>`).join("");
+        }
+
+        /* ---------- ДОСТИЖЕНИЯ ---------- */
+
+        const ACHIEVEMENTS = [
+            { id: "first_course", name: "Первый шаг", hint: "пройти первый курс", cond: () => (state.completedCourses || []).length >= 1 },
+            { id: "five_courses", name: "Пять курсов", hint: "пройти 5 курсов", cond: () => (state.completedCourses || []).length >= 5 },
+            { id: "ten_courses", name: "Десятка", hint: "пройти 10 курсов", cond: () => (state.completedCourses || []).length >= 10 },
+            { id: "streak3", name: "Три дня подряд", hint: "серия 3 дня", cond: () => (state.streak || 0) >= 3 },
+            { id: "streak7", name: "Неделя", hint: "серия 7 дней", cond: () => (state.streak || 0) >= 7 },
+            { id: "sleep5", name: "Сомнолог", hint: "5 записей сна", cond: () => (state.sleepLog || []).length >= 5 },
+            { id: "bp10", name: "Под контролем", hint: "10 замеров давления", cond: () => (state.bpLog || []).length >= 10 },
+            { id: "records5", name: "Спортсмен", hint: "5 личных рекордов", cond: () => Object.keys(state.records || {}).length >= 5 },
+            { id: "xp1000", name: "Тысячник", hint: "1000 XP", cond: () => getTotalXp() >= 1000 },
+            { id: "xp5000", name: "Пятитысячник", hint: "5000 XP", cond: () => getTotalXp() >= 5000 },
+            { id: "lungs", name: "Глубокий вдох", hint: "пройти замер ЖЁЛ", cond: () => (state.health || {}).lung != null },
+            { id: "interests", name: "Осознанный", hint: "выбрать интересы", cond: () => (state.interests || []).length >= 1 },
+        ];
+
+        function checkAchievements() {
+            const owned = new Set(Array.isArray(state.achievements) ? state.achievements : []);
+            let changed = false;
+            ACHIEVEMENTS.forEach(a => {
+                if (owned.has(a.id)) return;
+                let ok = false;
+                try { ok = !!a.cond(); } catch (e) { ok = false; }
+                if (ok) { owned.add(a.id); changed = true; showToast("ДОСТИЖЕНИЕ: " + a.name.toUpperCase()); }
+            });
+            if (changed) {
+                state.achievements = [...owned];
+                saveState();
+            }
+            return owned;
+        }
+
+        function renderAchievements() {
+            const el = document.getElementById("ach-list");
+            const counter = document.getElementById("ach-count");
+            if (!el) return;
+            const owned = checkAchievements();
+            if (counter) counter.innerText = owned.size + " / " + ACHIEVEMENTS.length;
+            el.innerHTML = ACHIEVEMENTS.map(a => `
+                <div class="tele-row ${owned.has(a.id) ? "" : "locked"}"
+                     style="grid-template-columns:1fr 90px; ${owned.has(a.id) ? "" : "opacity:0.45;"}">
+                    <span style="color:${owned.has(a.id) ? "var(--amber-bright)" : "var(--ash)"};">
+                        ${owned.has(a.id) ? "🏅" : "○"} ${escHtml(a.name)}
+                    </span>
+                    <span style="text-align:right; font-size:9px; color:var(--ash);">
+                        ${owned.has(a.id) ? "ПОЛУЧЕНО" : escHtml(a.hint)}
+                    </span>
+                </div>`).join("");
+        }
+
+        /* ---------- ИИ-КОУЧ ---------- */
+
+        function coachAdvice() {
+            const items = [];
+            const total = getTotalXp();
+            const weak = weakestPillar();
+            const strong = strongestPillar();
+
+            // 1. Курс по слабому вектору
+            const done = new Set(state.completedCourses || []);
+            const candidate = COURSES.find(c => c.pillar === weak && !done.has(c.id));
+            if (candidate) {
+                items.push({
+                    icon: "📚", title: "Подтянуть " + PILLAR_RU[weak],
+                    text: `Слабый вектор — ${PILLAR_RU[weak]} (${pillarXp(weak)} XP). `
+                        + `Начните курс «${candidate.title}».`,
+                    action: `openCourse('${candidate.id}')`, actionLabel: "ОТКРЫТЬ КУРС"
+                });
+            }
+
+            // 2. Сон
+            const sl = sleepStats();
+            if (!sl) {
+                items.push({
+                    icon: "🌙", title: "Записать сон",
+                    text: "Без данных о сне нельзя оценить восстановление. "
+                        + "Запишите прошлую ночь в разделе «Здоровье».",
+                    action: "switchView('health')", actionLabel: "ЗАПИСАТЬ"
+                });
+            } else if (sl.avg < 7) {
+                items.push({
+                    icon: "🌙", title: "Сон на 30 минут раньше",
+                    text: `Сейчас в среднем ${sl.avg.toFixed(1)} ч. Недостаток сна `
+                        + "снижает волю и концентрацию сильнее любой мотивации.",
+                    action: "switchView('health')", actionLabel: "ПОДРОБНЕЕ"
+                });
+            } else if (sl.spread > 45) {
+                items.push({
+                    icon: "🌙", title: "Стабилизировать режим",
+                    text: `Время отхода ко сну скачет на ±${Math.round(sl.spread)} мин. `
+                        + "Ровное время засыпания даёт больше, чем лишний час сна.",
+                    action: "switchView('health')", actionLabel: "ПОДРОБНЕЕ"
+                });
+            }
+
+            // 3. Давление из журнала
+            const log = Array.isArray(state.bpLog) ? state.bpLog : [];
+            if (log.length) {
+                const avgSys = Math.round(log.reduce((a, e) => a + e.sys, 0) / log.length);
+                if (avgSys >= 135) {
+                    items.push({
+                        icon: "🩺", title: "Давление повышено",
+                        text: `Среднее систолическое ${avgSys}. Это повод к врачу, `
+                            + "а не только к тренировкам.",
+                        action: "switchView('health')", actionLabel: "ЖУРНАЛ"
+                    });
+                }
+            }
+
+            // 4. Интересы и работа
+            const interests = Array.isArray(state.interests) ? state.interests : [];
+            if (interests.length) {
+                const wanted = new Set();
+                interests.forEach(id => {
+                    const it = INTERESTS.find(x => x.id === id);
+                    if (it) wanted.add(it.pillar);
+                });
+                const pick = COURSES.find(c => wanted.has(c.pillar) && !done.has(c.id));
+                if (pick) {
+                    items.push({
+                        icon: "🎯", title: "Под ваши интересы",
+                        text: `Учитывая выбранные интересы, логично идти в `
+                            + `«${pick.title}».`,
+                        action: `openCourse('${pick.id}')`, actionLabel: "ОТКРЫТЬ"
+                    });
+                }
+            } else {
+                items.push({
+                    icon: "🎯", title: "Укажите интересы",
+                    text: "Выберите сферы ниже — коуч начнёт подбирать курсы под них.",
+                    action: null
+                });
+            }
+
+            // 5. Работа
+            const work = (state.work || "").trim();
+            if (work) {
+                const w = work.toLowerCase();
+                const map = [
+                    { re: /(разраб|программ|ит|инженер|информат|айти)/, pillar: "career", tip: "Курс «Управление временем» и «Глубокая работа» помогут держать темп без выгорания." },
+                    { re: /(маркет|продаж|клиент|менедж|бизнес)/, pillar: "connections", tip: "Усильте «Переговоры» и «Деловую переписку» — это прямо влияет на доход." },
+                    { re: /(учё|студент|школ|наук|исслед)/, pillar: "mind", tip: "«Наука обучения» и «Дворец памяти» дадут больше, чем лишние часы конспектов." },
+                    { re: /(врач|медиц|тренер|спорт|фитнес)/, pillar: "body", tip: "Врачам и тренерам важно своим примером: «Сон и циркадные ритмы» плюс «Сила дома»." },
+                ];
+                const hit = map.find(m => m.re.test(w));
+                if (hit) {
+                    items.push({
+                        icon: "💼", title: "Про вашу работу",
+                        text: hit.tip,
+                        action: `switchView('courses')`, actionLabel: "К КУРСАМ"
+                    });
+                }
+            }
+
+            // 6. Серия и задания
+            ensureQuests();
+            const doneQ = (state.quests.done || []).length;
+            if (doneQ < 3) {
+                items.push({
+                    icon: "🔥", title: "Закрыть задания дня",
+                    text: `Выполнено ${doneQ} из 3. Все три задания дают +1 к серии.`,
+                    action: null
+                });
+            }
+
+            return { items: items.slice(0, 6), weak, strong, total };
+        }
+
+        function renderCoach() {
+            const el = document.getElementById("coach-plan");
+            const dateEl = document.getElementById("coach-date");
+            if (!el) return;
+            if (dateEl) dateEl.innerText = todayKey();
+
+            const { items, weak, strong, total } = coachAdvice();
+            el.innerHTML = `
+                <div style="font-size:10px; color:var(--ash); margin-bottom:10px;">
+                    Всего ${total} XP · сильный вектор: ${PILLAR_RU[strong]} ·
+                    слабый: ${PILLAR_RU[weak]}
+                </div>
+                ${items.map((it, i) => `
+                    <div class="coach-card">
+                        <div class="coach-head">
+                            <span class="coach-icon">${it.icon}</span>
+                            <span class="coach-title">${escHtml(it.title)}</span>
+                        </div>
+                        <div class="coach-text">${escHtml(it.text)}</div>
+                        ${it.action ? `<button class="t-btn" style="margin-top:6px; font-size:9px; padding:7px 10px;"
+                                onclick="${it.action}">${escHtml(it.actionLabel || "ОТКРЫТЬ")}</button>` : ""}
+                    </div>`).join("")}`;
+        }
+
+        function refreshCoach() {
+            playSoftClick(600);
+            renderCoach();
+            showToast("ПЛАН ОБНОВЛЁН");
+        }
+
+        /* ---------- АРЕНА: ДУЭЛИ И ПРОФИЛИ ---------- */
+
+        function duelScore(user, pillar) {
+            if (pillar === "total") {
+                return (user.mind || 0) + (user.body || 0) + (user.inner_state || 0)
+                    + (user.career || 0) + (user.connections || 0);
+            }
+            return Number(user[pillar]) || 0;
+        }
+
+        function myScores() {
+            return {
+                mind: pillarXp("mind"), body: pillarXp("body"),
+                inner_state: pillarXp("inner_state"), career: pillarXp("career"),
+                connections: pillarXp("connections"),
+            };
+        }
+
+        function renderDuelList() {
+            const sel = document.getElementById("duel-pillar");
+            const list = document.getElementById("duel-list");
+            // sel.options может отсутствовать, если разметка ещё не
+            // отрисована (или элемент не <select>) — не падаем.
+            if (!sel || !list || !sel.options) return;
+
+            if (sel.options.length <= 1) {
+                PILLARS.forEach(p => {
+                    const o = document.createElement("option");
+                    o.value = p.id; o.textContent = p.short;
+                    sel.appendChild(o);
+                });
+                sel.onchange = renderDuelList;
+            }
+
+            const pillar = sel.value || "total";
+            const mine = duelScore(myScores(), pillar);
+            const rivals = Array.isArray(state.rivals) ? state.rivals : [];
+
+            list.innerHTML = rivals.map((r, idx) => {
+                const theirs = duelScore(r, pillar);
+                const win = mine >= theirs;
+                const gap = Math.abs(mine - theirs);
+                return `
+                    <div class="duel-row">
+                        <div class="duel-top">
+                            <span class="duel-name" onclick="openRivalProfile(${idx})">
+                                ${escHtml(r.username || "СОПЕРНИК")} <small>(профиль)</small>
+                            </span>
+                            <span class="duel-score">
+                                <b style="color:${win ? "#8fd6b4" : "#d96b43"};">${mine}</b>
+                                <span style="color:var(--ash);"> : </span>
+                                <b style="color:${win ? "#d96b43" : "#8fd6b4"};">${theirs}</b>
+                            </span>
+                        </div>
+                        <div class="duel-bar">
+                            <div class="duel-fill" style="width:${Math.min(100, (mine / Math.max(1, mine + theirs)) * 100)}%;"></div>
+                        </div>
+                        <div class="duel-actions">
+                            <span style="font-size:9px; color:var(--ash);">
+                                ${win ? "вы сильнее на " + gap : "отстаёте на " + gap}
+                            </span>
+                            <button class="t-btn" style="font-size:9px; padding:6px 9px;"
+                                    onclick="startDuel(${idx}, '${pillar}')">ВЫЗВАТЬ · 50 XP</button>
+                        </div>
+                    </div>`;
+            }).join("");
+        }
+
+        /* Дуэль: ставка 50 XP, шанс победы зависит от разницы сил.
+           Реализовано локально — это игровая механика, а не денежная. */
+        function startDuel(idx, pillar) {
+            const rivals = Array.isArray(state.rivals) ? state.rivals : [];
+            const r = rivals[idx];
+            if (!r) return;
+            const mine = duelScore(myScores(), pillar);
+            const theirs = duelScore(r, pillar);
+            const total = Math.max(1, mine + theirs);
+            const chance = Math.min(0.85, Math.max(0.15, mine / total));
+
+            const stake = 50;
+            const realPillar = pillar === "total" ? weakestPillar() : pillar;
+            if (pillar !== "total" && pillarXp(pillar) < stake) {
+                showToast("НЕДОСТАТОЧНО XP В ЭТОМ ВЕКТОРЕ");
+                playGentleError();
+                return;
+            }
+            if (pillar === "total" && getTotalXp() < stake) {
+                showToast("НЕДОСТАТОЧНО XP");
+                playGentleError();
+                return;
+            }
+
+            const win = Math.random() < chance;
+            if (win) {
+                state.stats[realPillar].xp += stake;
+                burstParticles();
+                floatXp(stake);
+                showToast(`ПОБЕДА НАД ${r.username}! +${stake} XP`);
+                playSuccessChord();
+            } else {
+                state.stats[realPillar].xp = Math.max(0, state.stats[realPillar].xp - stake);
+                playGentleError();
+                showToast(`ПОРАЖЕНИЕ ОТ ${r.username}. −${stake} XP`);
+            }
+            saveState();
+            renderAll();
+        }
+
+        function openRivalProfile(idx) {
+            const rivals = Array.isArray(state.rivals) ? state.rivals : [];
+            const r = rivals[idx];
+            if (!r) return;
+            const mine = myScores();
+            const modal = document.getElementById("modal-rival");
+            const title = document.getElementById("rival-title");
+            const body = document.getElementById("rival-body");
+            if (!modal || !body) return;
+
+            if (title) title.innerText = "ПРОФИЛЬ: " + String(r.username || "СОПЕРНИК").toUpperCase();
+            body.innerHTML = PILLARS.map(p => {
+                const m = mine[p.id] || 0;
+                const t = Number(r[p.id]) || 0;
+                const diff = m - t;
+                const color = diff >= 0 ? "#8fd6b4" : "#d96b43";
+                return `
+                    <div class="tele-row" style="grid-template-columns:1fr 60px 60px 64px;">
+                        <span>${escHtml(p.short)}</span>
+                        <span style="text-align:right; color:var(--amber-bright);">${t}</span>
+                        <span style="text-align:right; color:var(--amber);">${m}</span>
+                        <span style="text-align:right; color:${color}; font-weight:700;">
+                            ${diff >= 0 ? "+" : ""}${diff}
+                        </span>
+                    </div>`;
+            }).join("") + `
+                <div style="font-size:9px; color:var(--ash); margin-top:8px;">
+                    Соперник · ваш результат · разница
+                </div>`;
+
+            playOpenModal();
+            modal.classList.add("open");
+        }
         (function init() {
             document.body.classList.toggle("fx-minimal", !state.fxEnabled);
+
+            // Волна от нажатия. Слушаем на документе (capture), чтобы
+            // работать и с динамически созданными кнопками.
+            document.addEventListener("pointerdown", (e) => {
+                if (!state.fxEnabled) return;
+                tapRipple(e.clientX || 0, e.clientY || 0);
+            }, { passive: true });
+
             const tg = window.Telegram?.WebApp;
             if (tg) {
                 try {
@@ -4092,5 +6078,16 @@
                 .catch(() => {});
         })();
     </script>
+
+    <!-- Профиль соперника -->
+    <div class="modal-backdrop" id="modal-rival" onclick="if(event.target===this)closeModals()">
+        <div class="modal-panel">
+            <div class="micro-row">
+                <span id="rival-title">ПРОФИЛЬ СОПЕРНИКА</span>
+                <button class="t-btn" onclick="closeModals()">✕</button>
+            </div>
+            <div id="rival-body"></div>
+        </div>
+    </div>
 </body>
 </html>
