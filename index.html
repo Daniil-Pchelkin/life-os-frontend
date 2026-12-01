@@ -3836,19 +3836,37 @@
             const foot = document.getElementById("gate-foot");
 
             if (info && info.unavailable) {
-                // Сервер не смог проверить доступ. Честно объясняем и даём
-                // кнопку повтора — это чаще всего «заснувший» Render.
-                if (title) title.textContent = "СЕРВЕР НЕ ОТВЕТИЛ";
-                if (text) {
-                    text.textContent =
-                        "Не удалось проверить статус подписки. Приложение скоро " +
-                        "проснётся — нажмите «Повторить». Если повтор не помогает, " +
-                        "оформите подписку в боте.";
+                // Сервер не смог проверить доступ. Различаем два случая,
+                // потому что советы пользователю разные:
+                //  * 503 — сервис настроен неверно (нет BOT_TOKEN): повтор
+                //    не поможет, нужно поправить настройки сервера;
+                //  * иначе — сеть или «заснувший» Render: поможет повтор.
+                const misconfigured = info.status === 503;
+                if (title) {
+                    title.textContent = misconfigured
+                        ? "СЕРВИС НАСТРОЕН НЕВЕРНО"
+                        : "СЕРВЕР НЕ ОТВЕТИЛ";
                 }
-                if (foot) foot.textContent = "Проверка доступа обязательна.";
+                if (text) {
+                    text.textContent = misconfigured
+                        ? "Сервер не может подтвердить вход: не задан BOT_TOKEN " +
+                          "в настройках сервиса API. Пока это не исправлено, " +
+                          "приложение работать не будет."
+                        : "Не удалось проверить статус подписки. Сервер обычно " +
+                          "«просыпается» за полминуты — нажмите «Повторить».";
+                }
+                if (foot) {
+                    foot.textContent = misconfigured
+                        ? "Ошибка настройки сервера, не ваша вина."
+                        : "Проверка доступа обязательна.";
+                }
                 renderGatePlans(info);
                 const btn = document.querySelector(".access-gate-btn");
-                if (btn) btn.textContent = "ПОВТОРИТЬ ПРОВЕРКУ";
+                if (btn) {
+                    btn.textContent = misconfigured
+                        ? "ПОВТОРИТЬ ПРОВЕРКУ"
+                        : "ПОВТОРИТЬ ПРОВЕРКУ";
+                }
                 return;
             }
 
@@ -3942,8 +3960,11 @@
             for (let attempt = 0; attempt < 3; attempt++) {
                 acc = await apiFetch("/access");
                 if (acc.ok && acc.data) break;
-                // 401/402/403 — это ответ сервера, повторять бессмысленно
+                // Ответ сервера (4xx) повторять бессмысленно.
                 if (acc.status >= 400 && acc.status < 500) break;
+                // 503 — сервис неверно настроен (нет BOT_TOKEN): повтор
+                // не поможет, только тратит время пользователя.
+                if (acc.status === 503) break;
                 await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
             }
 
