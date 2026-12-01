@@ -3,11 +3,56 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+    <!--
+      Безопасность (CSP).
+      Второй рубеж защиты от XSS: даже если где-то найдётся неэкранированная
+      подстановка, браузер откажется исполнять чужой скрипт.
+
+      * script-src 'unsafe-inline' вынужденно разрешён, потому что вся логика
+        Mini App — один встроенный скрипт и inline onclick="...". Убрать его
+        можно, вынеся код в отдельный .js и перейдя на addEventListener.
+        Для Telegram это допустимо, т.к. Telegram открывает Mini App в
+        отдельном изолированном WebView.
+      * connect-src ограничен явным allowlist доменов API.
+      * frame-ancestors — только Telegram (иначе страницу можно встроить
+        в чужой iframe и подменить интерфейс).
+      * object-src/base-uri/form-action закрыты полностью.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="
+        default-src 'self';
+        script-src 'self' 'unsafe-inline' https://telegram.org;
+        style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+        font-src 'self' https://fonts.gstatic.com data:;
+        img-src 'self' data:;
+        frame-src https://www.youtube-nocookie.com https://www.youtube.com;
+        connect-src 'self' https://*.onrender.com https://*.vercel.app https://api.telegram.org;
+        object-src 'none';
+        base-uri 'none';
+        form-action 'none';
+        frame-ancestors https://web.telegram.org https://*.telegram.org;
+    ">
+    <meta name="referrer" content="no-referrer">
+    <meta name="color-scheme" content="dark">
+
+    <!-- Адрес бэкенда. Только https. Пустая строка = офлайн-режим
+         (прогресс остаётся в localStorage, сервер не вызывается).
+         Значение проверяется по whitelist-регексу в API_BASE_URL. -->
+    <meta name="api-base" content="">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="build-version" content="2026.12.01-v7">
+    <meta name="build-version" content="2026.12.01-v8-sec">
     <title>S.O. 939 // БИО-СКАНЕР РАЗВИТИЯ</title>
+
+    <!--
+      Внешние ресурсы.
+      crossorigin="anonymous" + integrity: целостность (SRI) гарантирует,
+      что подменённый/изменённый файл не будет исполнен. Для
+      telegram-web-app.js SRI не ставим: Telegram обновляет этот файл и его
+      хеш меняется — такой тег сломал бы приложение. Вместо этого хост
+      закреплён в CSP (script-src https://telegram.org).
+    -->
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1110,7 +1155,53 @@
             check: `<g transform="translate(34,42)" fill="none" stroke="#e2be7d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 30 L24 48 L58 10"/></g>`
         };
 
-        function escHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+        /* ===== ЭКРАНИРОВАНИЕ =====
+           Два контекста требуют разной обработки:
+           - текст узла: & < > достаточно;
+           - значение в кавычках атрибута: ещё и " и '. Без этого можно
+             закрыть атрибут и дописать собственный обработчик.
+
+           Отдельно: даже после экранирования пользовательский текст НЕЛЬЗЯ
+           ставить в href/src без проверки схемы — javascript:alert(1) не
+           содержит ни одного символа, который ловит escHtml. */
+        function escHtml(s) {
+            return String(s == null ? "" : s)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;")
+                .replace(/`/g, "&#96;");
+        }
+
+        /* Разрешены только https-ссылки и относительные пути. Всё остальное
+           (javascript:, data:, vbscript:) превращается в пустую строку. */
+        function safeUrl(u) {
+            const s = String(u == null ? "" : u).trim();
+            if (!s) return "";
+            if (/^https:\/\//i.test(s)) return s;
+            if (/^data:image\/(png|jpe?g|gif|webp|svg\+xml);/i.test(s)) return s;
+            if (/^(\.{0,2}\/)?[\w\-./%]+$/.test(s) && !/^[a-z][a-z0-9+.\-]*:/i.test(s)) return s;
+            return "";
+        }
+
+        /* Telegram user id из проверенных данных. Клиент НЕ хранит его в
+           localStorage: идентичность всегда подтверждается на сервере через
+           initData. Здесь — только для отображения. */
+        function telegramUserId() {
+            const u = window.Telegram?.WebApp?.initDataUnsafe?.user;
+            return u && Number.isInteger(u.id) ? u.id : null;
+        }
+
+        /* Заголовок для API с подписанной initData.
+           initDataUnsafe.user НЕ отправляется: сервер сам проверит подпись
+           и достанет настоящего пользователя. Подделанная строка получит 401. */
+        function authHeaders() {
+            const initData = window.Telegram?.WebApp?.initData;
+            const headers = { "Content-Type": "application/json" };
+            if (initData) headers["X-Telegram-Init-Data"] = initData;
+            return headers;
+        }
 
         function svgUri(markup) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup); }
 
@@ -1163,26 +1254,35 @@
             return svgUri(svg);
         }
 
+        /* YouTube video id: строго 11 символов [A-Za-z0-9_-].
+           Валидация до подстановки в src/href/data-* — иначе кавычка в id
+           закрывает атрибут и даёт XSS (в т.ч. через javascript:-ссылку). */
+        const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+        function safeYtId(v) {
+            return typeof v === "string" && YT_ID_RE.test(v) ? v : "";
+        }
+
         function videoCard(videoId, searchQ, label, dayNum, isGameRequired) {
             const q = encodeURIComponent(searchQ || label || "");
             const url = "https://www.youtube.com/results?search_query=" + q;
+            const vid = safeYtId(videoId);           // "" если id невалиден
             const watched = dayNum && isDayVideoWatched(activeCourse || { id: "c_english" }, dayNum);
             const inner = `<svg viewBox="0 0 60 60" width="40" height="40"><circle cx="30" cy="30" r="28" fill="none" stroke="#e2be7d" stroke-width="2"/><path d="M24 20 L44 30 L24 40 Z" fill="#e2be7d"/></svg><span>ВИДЕО-УРОК</span>${label ? `<small>${escHtml(label)}</small>` : ""}`;
             if (dayNum) {
                 // ОБЯЗАТЕЛЬНЫЙ режим дня: плеер и кнопка находятся в РАЗНЫХ узлах,
                 // поэтому загрузка iframe никогда не удаляет кнопку.
                 if (watched) {
-                    return `<div class="video-wrap is-watched" data-day="${dayNum}"><div class="video-ph"><span class="video-done-mark">✓ ВИДЕО ПРОСМОТРЕНО</span>${label ? `<small>${escHtml(label)}</small>` : ""}</div></div>`;
+                    return `<div class="video-wrap is-watched" data-day="${escHtml(dayNum)}"><div class="video-ph"><span class="video-done-mark">✓ ВИДЕО ПРОСМОТРЕНО</span>${label ? `<small>${escHtml(label)}</small>` : ""}</div></div>`;
                 }
-                const playerSlot = videoId
-                    ? `<div class="video-slot" data-vid="${videoId}" data-search="${escHtml(searchQ || label || "")}"><div class="video-ph" onclick="loadVideo(this)">${inner}</div></div>`
-                    : `<div class="video-slot" data-search="${escHtml(searchQ || label || "")}"><a class="video-ph video-link" target="_blank" rel="noopener" href="${url}" style="text-decoration:none;">${inner}<small style="color:var(--amber);">открыть подборку →</small></a></div>`;
-                return `<div class="video-wrap" data-day="${dayNum}">${playerSlot}<button class="t-btn t-btn-amber watch-btn" id="watch-btn-${dayNum}" style="width:100%; margin-top:6px; font-size:9px;" onclick="markVideoWatched(${dayNum})">Я ПОСМОТРЕЛ ВИДЕО</button></div>`;
+                const playerSlot = vid
+                    ? `<div class="video-slot" data-vid="${vid}" data-search="${escHtml(searchQ || label || "")}"><div class="video-ph" onclick="loadVideo(this)">${inner}</div></div>`
+                    : `<div class="video-slot" data-search="${escHtml(searchQ || label || "")}"><a class="video-ph video-link" target="_blank" rel="noopener noreferrer" href="${escHtml(url)}" style="text-decoration:none;">${inner}<small style="color:var(--amber);">открыть подборку →</small></a></div>`;
+                return `<div class="video-wrap" data-day="${escHtml(dayNum)}">${playerSlot}<button class="t-btn t-btn-amber watch-btn" id="watch-btn-${escHtml(dayNum)}" style="width:100%; margin-top:6px; font-size:9px;" onclick="markVideoWatched(${Number(dayNum)})">Я ПОСМОТРЕЛ ВИДЕО</button></div>`;
             }
-            if (videoId) {
-                return `<div class="video-wrap" data-vid="${videoId}" data-search="${escHtml(searchQ || label || "")}"><div class="video-ph" onclick="loadVideo(this)">${inner}</div><a class="video-ext" target="_blank" rel="noopener" href="${url}">ПОДБОРКА НА YOUTUBE →</a></div>`;
+            if (vid) {
+                return `<div class="video-wrap" data-vid="${vid}" data-search="${escHtml(searchQ || label || "")}"><div class="video-ph" onclick="loadVideo(this)">${inner}</div><a class="video-ext" target="_blank" rel="noopener noreferrer" href="${escHtml(url)}">ПОДБОРКА НА YOUTUBE →</a></div>`;
             }
-            return `<div class="video-wrap"><a class="video-ph video-link" target="_blank" rel="noopener" href="${url}" style="text-decoration:none;">${inner}<small style="color:var(--amber);">открыть подборку →</small></a></div>`;
+            return `<div class="video-wrap"><a class="video-ph video-link" target="_blank" rel="noopener noreferrer" href="${escHtml(url)}" style="text-decoration:none;">${inner}<small style="color:var(--amber);">открыть подборку →</small></a></div>`;
         }
 
         function videoBlock(videoId, searchQ, label, extra, dayNum) {
@@ -1223,11 +1323,13 @@
         function loadVideo(el) {
             const slot = el.closest(".video-slot") || el.closest(".video-wrap");
             if (!slot) return;
-            const id = slot.dataset.vid;
-            if (!id) return;
+            // dataset читается из DOM, поэтому валидируем заново: значение
+            // могло прийти из localStorage/чужого рендера, а не из константы.
+            const id = safeYtId(slot.dataset.vid);
+            if (!id) { showToast("ВИДЕО НЕДОСТУПНО"); return; }
             playSoftClick(660);
             const search = slot.dataset.search ? encodeURIComponent(slot.dataset.search) : "";
-            slot.innerHTML = `<iframe class="video-frame" src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="Видео-урок" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe><a class="video-ext" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>`;
+            slot.innerHTML = `<iframe class="video-frame" src="https://www.youtube-nocookie.com/embed/${id}?rel=0" title="Видео-урок" frameborder="0" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" referrerpolicy="no-referrer" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe><a class="video-ext" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>`;
             const frame = slot.querySelector(".video-frame");
 
             // Если iframe не загрузился за отведённое время — предлагаем подборку
@@ -1240,8 +1342,8 @@
                         <svg viewBox="0 0 60 60" width="34" height="34"><circle cx="30" cy="30" r="28" fill="none" stroke="#d96b43" stroke-width="2"/><path d="M30 18 L30 34" stroke="#d96b43" stroke-width="3"/><circle cx="30" cy="42" r="2.5" fill="#d96b43"/></svg>
                         <span style="color:var(--danger);">ВИДЕО НЕДОСТУПНО</span>
                         <small>возможно, автор ограничил встраивание</small>
-                        <a class="video-ext" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>
-                        ${search ? `<a class="video-ext" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${search}">НАЙТИ ДРУГОЕ ВИДЕО ПО ТЕМЕ →</a>` : ""}
+                        <a class="video-ext" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${id}">ОТКРЫТЬ НА YOUTUBE →</a>
+                        ${search ? `<a class="video-ext" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${escHtml(search)}">НАЙТИ ДРУГОЕ ВИДЕО ПО ТЕМЕ →</a>` : ""}
                     </div>`;
             };
             if (frame) {
@@ -1822,7 +1924,15 @@
         }
 
         function updateUsername(val) {
-            state.username = (val.trim() || "АЛЕКСАНДР").toUpperCase();
+            // Вводимое имя — это пользовательский текст. Ограничиваем набор
+            // символов и длину ЗДЕСЬ, а не только при отрисовке: значение
+            // уходит в localStorage и показывается в нескольких местах.
+            const cleaned = String(val == null ? "" : val)
+                .replace(/[<>&"'`\\/]/g, "")
+                .replace(/[\u0000-\u001F\u007F]/g, "")
+                .trim()
+                .slice(0, 40);
+            state.username = (cleaned || "АЛЕКСАНДР").toUpperCase();
             saveState();
             renderHeader();
             renderProfile();
@@ -1843,15 +1953,109 @@
         }
 
         /* === СОСТОЯНИЕ И ОТРИСОВКА === */
+        /* localStorage — это НЕдоверенное хранилище: его может изменить
+           XSS-пейлоад, доверенное расширение или ручная правка в DevTools.
+           Поэтому загруженное состояние валидируется по типам и диапазонам,
+           а не просто сливается со значениями по умолчанию. */
+        function sanitizeNumber(v, fallback, min, max) {
+            const n = typeof v === "number" ? v : parseFloat(v);
+            if (!isFinite(n)) return fallback;
+            return Math.min(max, Math.max(min, n));
+        }
+
+        function sanitizeText(v, fallback, maxLen) {
+            if (typeof v !== "string") return fallback;
+            const cleaned = v.replace(/[<>&"'`\\]/g, "")
+                             .replace(/[\u0000-\u001F\u007F]/g, "")
+                             .trim()
+                             .slice(0, maxLen || 64);
+            return cleaned || fallback;
+        }
+
         function loadState() {
+            const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
+            let parsed = null;
             try {
                 const raw = localStorage.getItem(STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    return { ...DEFAULT_STATE, ...parsed, stats: { ...DEFAULT_STATE.stats, ...(parsed.stats || {}) } };
-                }
-            } catch (e) {}
-            return JSON.parse(JSON.stringify(DEFAULT_STATE));
+                if (raw) parsed = JSON.parse(raw);
+            } catch (e) {
+                parsed = null;  // битый JSON — просто начинаем с чистого листа
+            }
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return base;
+
+            const out = { ...base };
+
+            // строка
+            out.username = sanitizeText(parsed.username, base.username, 40);
+
+            // булевы
+            ["sfx", "music", "fxEnabled"].forEach(k => {
+                if (typeof parsed[k] === "boolean") out[k] = parsed[k];
+            });
+
+            // числа с диапазоном
+            out.sfxVol = sanitizeNumber(parsed.sfxVol, base.sfxVol, 0, 100);
+            out.musicVol = sanitizeNumber(parsed.musicVol, base.musicVol, 0, 100);
+            out.streak = sanitizeNumber(parsed.streak, base.streak, 0, 100000);
+            out.englishDay = sanitizeNumber(parsed.englishDay, 1, 1, 365);
+            out.englishMax = sanitizeNumber(parsed.englishMax, 1, 1, 365);
+
+            // перечисления
+            if (PILLARS.some(p => p.id === parsed.selectedPillar)) out.selectedPillar = parsed.selectedPillar;
+            if (["all", ...PILLARS.map(p => p.id)].includes(parsed.courseFilter)) out.courseFilter = parsed.courseFilter;
+            if (["total", ...PILLARS.map(p => p.id)].includes(parsed.lbFilter)) out.lbFilter = parsed.lbFilter;
+
+            // только известные id курсов, без дублей
+            const knownCourses = new Set(COURSES.map(c => c.id));
+            if (Array.isArray(parsed.completedCourses)) {
+                out.completedCourses = [...new Set(
+                    parsed.completedCourses.filter(c => typeof c === "string" && knownCourses.has(c))
+                )];
+            }
+
+            // умения: только строки разумной длины
+            if (Array.isArray(parsed.skills)) {
+                out.skills = [...new Set(
+                    parsed.skills
+                        .filter(s => typeof s === "string")
+                        .map(s => sanitizeText(s, "", 120))
+                        .filter(Boolean)
+                )].slice(0, 100);
+            }
+
+            // XP по столпам: только известные ключи, неотрицательные числа
+            if (parsed.stats && typeof parsed.stats === "object") {
+                PILLARS.forEach(p => {
+                    const xp = parsed.stats[p.id] && parsed.stats[p.id].xp;
+                    out.stats[p.id] = { xp: sanitizeNumber(xp, base.stats[p.id].xp, 0, 10_000_000) };
+                });
+            }
+
+            // объект словарём: watchedVideos
+            if (parsed.watchedVideos && typeof parsed.watchedVideos === "object" && !Array.isArray(parsed.watchedVideos)) {
+                const wv = {};
+                Object.keys(parsed.watchedVideos).slice(0, 1000).forEach(k => {
+                    if (/^[a-z0-9_]+:d\d{1,3}$/i.test(k) && parsed.watchedVideos[k] === true) wv[k] = true;
+                });
+                out.watchedVideos = wv;
+            }
+
+            // соперники для арены: строки + числа, фиксированное количество полей
+            if (Array.isArray(parsed.rivals)) {
+                out.rivals = parsed.rivals.slice(0, 50).map((r, i) => {
+                    const src = (r && typeof r === "object") ? r : {};
+                    return {
+                        username: sanitizeText(src.username, "СОПЕРНИК_" + (i + 1), 40),
+                        mind: sanitizeNumber(src.mind, 0, 0, 10_000_000),
+                        body: sanitizeNumber(src.body, 0, 0, 10_000_000),
+                        inner_state: sanitizeNumber(src.inner_state, 0, 0, 10_000_000),
+                        career: sanitizeNumber(src.career, 0, 0, 10_000_000),
+                        connections: sanitizeNumber(src.connections, 0, 0, 10_000_000)
+                    };
+                });
+            }
+
+            return out;
         }
 
         function saveState() {
@@ -2027,7 +2231,7 @@
                 const isDone = state.completedCourses.includes(c.id);
                 return `
                     <div class="course-card">
-                        <img src="${c.image}" alt="${c.title}" class="course-img">
+                        <img src="${escHtml(safeUrl(c.image))}" alt="${escHtml(c.title)}" class="course-img">
                         <div class="course-body">
                             <div>
                                 <div style="display:flex; justify-content:space-between; font-size:9px; color:var(--amber); margin-bottom:4px;">
@@ -2884,9 +3088,9 @@
 
             document.getElementById("leaderboard-list").innerHTML = list.map((u, idx) => `
                 <div class="tele-row ${u.isMe ? 'selected' : ''}" style="grid-template-columns:36px 1fr 80px;">
-                    <span style="color:var(--amber);">00${idx + 1}</span>
-                    <span>${u.username} ${u.isMe ? '[ВЫ]' : ''}</span>
-                    <span style="text-align:right; color:var(--amber-bright);">${u.score} XP</span>
+                    <span style="color:var(--amber);">00${escHtml(idx + 1)}</span>
+                    <span>${escHtml(u.username)} ${u.isMe ? '[ВЫ]' : ''}</span>
+                    <span style="text-align:right; color:var(--amber-bright);">${escHtml(u.score)} XP</span>
                 </div>
             `).join("");
         }
@@ -2976,6 +3180,51 @@
             syncSettingsUI();
         }
 
+        /* ===== КЛИЕНТ API =====
+           Адрес бэкенда задаётся в одном месте. Раньше API-вызовов в коде
+           не было вообще — прогресс жил только в localStorage, а серверные
+           эндпоинты принимали telegram_id из тела запроса.
+
+           Теперь любой запрос сопровождается подписанной initData в заголовке
+           X-Telegram-Init-Data. Сервер сам определяет пользователя, поэтому
+           клиент не может действовать от чужого имени.
+
+           API_BASE_URL можно переопределить через <meta name="api-base">. */
+        const API_BASE_URL = (function () {
+            const meta = document.querySelector('meta[name="api-base"]');
+            const raw = (meta && meta.getAttribute("content")) || "";
+            return /^https:\/\/[a-z0-9.\-]+(:\d+)?(\/[^\s]*)?$/i.test(raw) ? raw.replace(/\/+$/, "") : "";
+        })();
+
+        /* Запрос к API с проверкой подписи на сервере.
+           Возвращает {ok, status, data, reason}. */
+        async function apiFetch(path, options) {
+            if (!API_BASE_URL) return { ok: false, status: 0, data: null, reason: "API_BASE_URL is not configured" };
+            const initData = window.Telegram?.WebApp?.initData;
+            if (!initData) return { ok: false, status: 401, data: null, reason: "No Telegram initData (running outside Telegram?)" };
+
+            const opts = options || {};
+            const headers = authHeaders();
+            if (opts.headers) Object.assign(headers, opts.headers);
+
+            try {
+                const res = await fetch(API_BASE_URL + path, {
+                    method: opts.method || "GET",
+                    headers: headers,
+                    body: opts.body ? JSON.stringify(opts.body) : undefined,
+                    credentials: "omit",   // никаких cookie: аутентификация заголовком
+                    redirect: "error",     // не следуем за редиректами с нашими данными
+                    referrerPolicy: "no-referrer",
+                    mode: "cors",
+                });
+                let data = null;
+                try { data = await res.json(); } catch (e) { data = null; }
+                return { ok: res.ok, status: res.status, data: data, reason: null };
+            } catch (e) {
+                return { ok: false, status: 0, data: null, reason: "network" };
+            }
+        }
+
         (function init() {
             document.body.classList.toggle("fx-minimal", !state.fxEnabled);
             const tg = window.Telegram?.WebApp;
@@ -2983,8 +3232,16 @@
                 try {
                     tg.ready();
                     tg.expand();
+                    // initDataUnsafe используется ТОЛЬКО для отображения.
+                    // Любой запрос к API несёт подписанную initData, которую
+                    // проверяет сервер (см. authHeaders). Если подписи нет —
+                    // сервер вернёт 401, и данные не изменятся.
                     const u = tg.initDataUnsafe?.user;
-                    if (u && u.first_name) state.username = u.first_name.toUpperCase();
+                    if (u && typeof u.first_name === "string") {
+                        // sanitizeText защищает от подстановки разметки через
+                        // подделанное имя профиля Telegram.
+                        state.username = sanitizeText(u.first_name, state.username, 40).toUpperCase();
+                    }
                 } catch (e) {}
             }
             renderAll();
