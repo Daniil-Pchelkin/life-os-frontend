@@ -350,11 +350,34 @@
        2. ДОСТУП К СЕРВЕРУ
        ================================================================= */
 
+    /* Адрес API. Модуль грузится отдельным <script>, а API_BASE_URL объявлен
+       через const внутри основного скрипта — на window его НЕТ.
+       Поэтому главный признак «сервер настроен» — наличие window.apiFetch:
+       index.html выкладывает его наружу (window.apiFetch = apiFetch), и он
+       появляется только при заданном адресе. window.API_BASE_URL и <meta>
+       остаются фолбэком. */
+    function apiReady() {
+        try { return typeof window.apiFetch === "function"; } catch (e) { return false; }
+    }
+
+    function resolveApiBase() {
+        if (apiReady()) return "apiFetch";
+        var base = "";
+        try { base = window.API_BASE_URL; } catch (e) { base = ""; }
+        if (!base) {
+            try {
+                var meta = document.querySelector('meta[name="api-base"]');
+                var raw = (meta && meta.getAttribute("content")) || "";
+                base = /^https:\/\//i.test(raw) ? raw : "";
+            } catch (e2) { base = base || ""; }
+        }
+        return base;
+    }
+
     /* Почему арена может быть недоступна. Возвращает null, если всё ок,
        иначе { code: 'noserver'|'notg', title, text } — понятная надпись. */
     function accessIssue() {
-        var base = "";
-        try { base = window.API_BASE_URL; } catch (e) { base = ""; }
+        var base = resolveApiBase();
         if (!base) {
             return {
                 code: "noserver",
