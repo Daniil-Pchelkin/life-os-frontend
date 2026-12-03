@@ -6035,6 +6035,16 @@
             englishMax: 1,
             watchedVideos: {},
             courseProgress: {},
+            /* Новые модули. Поля объявлены здесь, чтобы loadState() знал
+               о них с первого запуска: иначе данные молча терялись при
+               перезагрузке (та же ошибка, что была с health и records). */
+            goals: [],
+            diary: [],
+            moodLog: [],
+            habits: [],
+            habitLog: [],
+            consent: { accepted: false, version: 0, acceptedAt: null },
+            coachPlanCache: null,
             health: { sex: "", age: "", height: "", weight: "", lung: null },
             bpLog: [],
             records: {},
@@ -6494,6 +6504,22 @@
             return String(v).replace(/[^0-9.,]/g, "").slice(0, maxLen || 8);
         }
 
+        /* Дата в формате ГГГГ-ММ-ДД.
+           Отдельная функция, потому что sanitizeNumText вычищает дефисы
+           (он для чисел), а датам дефисы нужны. Заодно отсекаем
+           несуществующие даты вроде «2026-13-99»: одна такая запись
+           ломает сортировку и ломает графики. */
+        function sanitizeDate(v) {
+            if (typeof v !== "string") return "";
+            const s = v.trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
+            const y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)), d = Number(s.slice(8, 10));
+            if (m < 1 || m > 12 || d < 1 || d > 31) return "";
+            const probe = new Date(y, m - 1, d);
+            if (probe.getFullYear() !== y || probe.getMonth() !== m - 1 || probe.getDate() !== d) return "";
+            return s;
+        }
+
         function loadState() {
             const base = JSON.parse(JSON.stringify(DEFAULT_STATE));
             let parsed = null;
@@ -6580,6 +6606,144 @@
                     cp[k] = { done: done, cur: cur };
                 });
                 out.courseProgress = cp;
+            }
+
+            // ---- Цели: год / месяц / день ----
+            // Восстанавливаем с полной проверкой: заголовки экранируются
+            // при выводе, но горизонт и done должны быть строго валидны,
+            // иначе цель не отрисуется или попадёт не в тот блок.
+            if (Array.isArray(parsed.goals)) {
+                const HORIZONS = ["year", "month", "day"];
+                const seen = {};
+                const goals = [];
+                parsed.goals.slice(0, 500).forEach(g => {
+                    if (!g || typeof g !== "object" || Array.isArray(g)) return;
+                    const title = sanitizeText(g.title, "", 120);
+                    if (!title) return;
+                    if (HORIZONS.indexOf(g.horizon) === -1) return;
+                    let gid = typeof g.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(g.id)
+                        ? g.id : "g" + goals.length;
+                    if (seen[gid]) return;
+                    seen[gid] = true;
+                    goals.push({
+                        id: gid,
+                        title: title,
+                        horizon: g.horizon,
+                        done: g.done === true,
+                        note: sanitizeText(g.note, "", 300),
+                        parentId: typeof g.parentId === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(g.parentId)
+                            ? g.parentId : null,
+                        due: sanitizeDate(g.due),
+                        createdAt: sanitizeNumText(g.createdAt, 30),
+                    });
+                });
+                out.goals = goals;
+            }
+
+            // ---- Дневник ----
+            if (Array.isArray(parsed.diary)) {
+                const byDate = {};
+                parsed.diary.slice(0, 1000).forEach(d => {
+                    if (!d || typeof d !== "object" || Array.isArray(d)) return;
+                    const date = sanitizeDate(d.date);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+                    let m = null;
+                    if (typeof d.mood === "number" && isFinite(d.mood)) {
+                        m = Math.max(1, Math.min(10, Math.round(d.mood)));
+                    }
+                    const tags = Array.isArray(d.tags)
+                        ? d.tags.filter(t => typeof t === "string" && t.length <= 24).slice(0, 8)
+                        : [];
+                    byDate[date] = {
+                        date: date,
+                        text: sanitizeText(d.text, "", 2000),
+                        mood: m,
+                        tags: tags,
+                        createdAt: sanitizeNumText(d.createdAt, 30),
+                    };
+                });
+                out.diary = Object.keys(byDate).map(k => byDate[k]);
+            }
+
+            // ---- Настроение ----
+            if (Array.isArray(parsed.moodLog)) {
+                const byDate = {};
+                parsed.moodLog.slice(0, 2000).forEach(item => {
+                    if (!item || typeof item !== "object" || Array.isArray(item)) return;
+                    const date = sanitizeDate(item.date);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+                    const score = sanitizeNumber(item.score, null, 1, 10);
+                    if (score == null) return;
+                    const energy = sanitizeNumber(item.energy, null, 1, 5);
+                    const anxiety = sanitizeNumber(item.anxiety, null, 1, 5);
+                    byDate[date] = {
+                        date: date,
+                        score: Math.round(score),
+                        note: sanitizeText(item.note, "", 200),
+                        energy: energy == null ? null : Math.round(energy),
+                        anxiety: anxiety == null ? null : Math.round(anxiety),
+                    };
+                });
+                out.moodLog = Object.keys(byDate).map(k => byDate[k]);
+            }
+
+            // ---- Вредные привычки ----
+            if (Array.isArray(parsed.habits)) {
+                const habits = [];
+                parsed.habits.slice(0, 50).forEach(h => {
+                    if (!h || typeof h !== "object" || Array.isArray(h)) return;
+                    const name = sanitizeText(h.name, "", 60);
+                    if (!name) return;
+                    const hid = typeof h.id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(h.id)
+                        ? h.id : "h" + habits.length;
+                    habits.push({
+                        id: hid,
+                        name: name,
+                        kind: h.kind === "good" ? "good" : "bad",
+                        unit: sanitizeText(h.unit, "", 16),
+                        dailyLimit: sanitizeNumber(h.dailyLimit, null, 0, 1000),
+                        costPerUnit: sanitizeNumber(h.costPerUnit, null, 0, 100000),
+                        startedAt: sanitizeDate(h.startedAt),
+                        quitDate: sanitizeDate(h.quitDate) || null,
+                        notes: sanitizeText(h.notes, "", 200),
+                    });
+                });
+                out.habits = habits;
+            }
+            if (Array.isArray(parsed.habitLog)) {
+                const known = {};
+                (out.habits || []).forEach(h => { known[h.id] = true; });
+                const byKey = {};
+                parsed.habitLog.slice(0, 5000).forEach(e => {
+                    if (!e || typeof e !== "object" || Array.isArray(e)) return;
+                    const date = sanitizeDate(e.date);
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+                    const hid = typeof e.habitId === "string" ? e.habitId : "";
+                    if (!hid || !known[hid]) return;
+                    const count = sanitizeNumber(e.count, null, 0, 1000);
+                    if (count == null) return;
+                    byKey[date + "|" + hid] = { date: date, habitId: hid, count: Math.round(count) };
+                });
+                out.habitLog = Object.keys(byKey).map(k => byKey[k]);
+            }
+
+            // ---- Согласие на обработку персональных данных ----
+            if (parsed.consent && typeof parsed.consent === "object" && !Array.isArray(parsed.consent)) {
+                out.consent = {
+                    accepted: parsed.consent.accepted === true,
+                    version: Math.max(0, Math.min(1000,
+                        Math.round(sanitizeNumber(parsed.consent.version, 0, 0, 1000)))),
+                    acceptedAt: sanitizeNumText(parsed.consent.acceptedAt, 40) || null,
+                };
+            }
+
+            // ---- Кэш плана коуча ----
+            if (parsed.coachPlanCache && typeof parsed.coachPlanCache === "object"
+                && !Array.isArray(parsed.coachPlanCache)) {
+                const d = sanitizeDate(parsed.coachPlanCache.date);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+                    out.coachPlanCache = { date: d, plan: parsed.coachPlanCache.plan };
+                }
             }
 
             // ---- Здоровье ----
