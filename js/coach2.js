@@ -43,25 +43,11 @@
     const BP_CRISIS_DIA = 110;
     const BP_GAP_MIN = 10;        // минут между повторными измерениями давления
     const MOOD_LOW = 4;           // настроение 1..10: «низкий» день
-    const MOOD_GAP = 3;           // моментов после этого часа — не «днём», а в тихий слот
-    const MOOD_FALL = 2;          // на сколько упало настроение от первой к последней записи
-    const TIME_AFTERNOON = 15;    // момент «днём»: 10:30–15:00
+    const MOOD_FALL = 2;          // на сколько упало настроение от первой к последней из 3 записей
+    const MOOD_EVENING_FROM = 18; // с этого часа блок психики ставится на ближайшее время, а не «днём»
+    const HOUR_LATE = 19;         // после этого часа часть дневных блоков пропускается как устаревшая
     const HOUR_REGIMEN = 22;      // после — режим сна
-    const EATEN_GRACE_MIN = 15;   // «сделать сейчас»: пропущено меньше чем на 15 минут
     const XP_PER_MIN = 4;         // ориентир подписи XP в блоке (карточки в index.html дают +40..+80)
-
-    const STORES = [
-        { key: "goals",      ru: "ЦЕЛЕЙ" },
-        { key: "moodLog",    ru: "НАСТРОЕНИЯ" },
-        { key: "habitLog",   ru: "ПРИВЫЧЕК" },
-        { key: "sleepLog",   ru: "СНА" },
-        { key: "bpLog",      ru: "ДАВЛЕНИЯ" },
-        { key: "interests",  ru: "ИНТЕРЕСОВ" },
-        { key: "work",       ru: "СФЕРЫ РАБОТЫ" },
-        { key: "diary",      ru: "ДНЕВНИКА" },
-        { key: "records",    ru: "РЕКОРДОВ СИЛЫ" },
-        { key: "health",     ru: "ПРОФИЛЯ ЗДОРОВЬЯ" }
-    ];
 
     /* ---------------- ЗАЩИЩЁННЫЙ ДОСТУП К ФУНКЦИЯМ index.html ---------------- */
 
@@ -168,6 +154,22 @@
         return null;
     }
 
+    /* 'YYYY-MM' — так хранится срок месячной цели (модуль целей). */
+    function isMonthKey(v) {
+        return typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.trim());
+    }
+
+    /* Момент срока в «индексах дня». Для месячной цели срок — конец месяца,
+       поэтому просрочена она только после его окончания. */
+    function dueDayIndex(v) {
+        if (isMonthKey(v)) {
+            const k = v.trim();
+            const y = +k.slice(0, 4), mo = +k.slice(5, 7);
+            return dayIndex(k + "-" + String(new Date(Date.UTC(y, mo, 0)).getUTCDate()));
+        }
+        return dayIndex(v);
+    }
+
     /* Индекс дня от ЛЮБОЙ даты проекта: ключ 'ГГГГ-ММ-ДД', а также
        'ДД.ММ.ГГГГ' (todayKey) и 'ГГГГ-ММ-ДД' — всё приводится к одному виду.
        Ранее сюда попадал '03.12.2026' напрямую и возвращался null, из-за чего
@@ -191,11 +193,15 @@
     }
 
     function isOverdue(due) {
-        const d = dayIndex(due), t = dayIndex(today());
+        const d = dueDayIndex(due), t = dayIndex(today());
         return d != null && t != null && d < t;
     }
 
     function frDate(v) {
+        if (isMonthKey(v)) {
+            const k = v.trim();
+            return k.slice(5, 7) + "." + k.slice(0, 4);      // 'ММ.ГГГГ'
+        }
         const k = dayKeyOf(v);
         if (!k) return "—";
         return k.slice(8, 10) + "." + k.slice(5, 7);
@@ -379,18 +385,33 @@
         return v;
     }
 
+    /* Первое не-null значение. Обычный `a || b` здесь не годится: 0 (запись
+       сделана СЕГОДНЯ) — валидное значение, а не «пусто». */
+    function firstNum() {
+        for (let i = 0; i < arguments.length; i++) {
+            const v = arguments[i];
+            if (v != null && isFinite(v)) return v;
+        }
+        return null;
+    }
+
+    function daysAgoAny(v1, v2) {
+        return firstNum(daysAgoOf(v1), daysAgoOf(v2));
+    }
+
     function moodAnalysis() {
         const log = list(st().moodLog).map(e => {
             const o = obj(e);
             return {
                 v: moodValue(o),
                 dk: dayKeyOf(o.date) || dayKeyOf(o.ts),
-                ago: daysAgoOf(o.date) || daysAgoOf(o.ts),
+                ago: daysAgoAny(o.date, o.ts),
                 energy: num(o.energy, 1, 5),
                 anxiety: num(o.anxiety, 1, 5)
             };
         }).filter(e => e.v != null);
-        if (!log.length) return { has: false, count: 0 };
+        // Форма ответа одинаковая с данными и без них.
+        if (!log.length) return { has: false, count: 0, last3: [], last: null, falling: false, streakFall: false, lowToday: false, low: false, avg3: null, delta: 0, energy: null, anxiety: null };
 
         const sorted = log.slice().sort((a, b) => {
             const aa = a.ago == null ? 9999 : a.ago, bb = b.ago == null ? 9999 : b.ago;
@@ -432,13 +453,13 @@
 
         const open = all.filter(g => !g.done);
         const overdue = open.filter(g => isOverdue(g.due)).sort((a, b) => {
-            const da = dayIndex(a.due) || 0, db = dayIndex(b.due) || 0;
+            const da = dueDayIndex(a.due) || 0, db = dueDayIndex(b.due) || 0;
             return da - db;    // самая давно просроченная — первой
         });
         const closest = open.filter(g => {
-            const d = dayIndex(g.due), t = dayIndex(today());
+            const d = dueDayIndex(g.due), t = dayIndex(today());
             return d != null && t != null && d >= t;
-        }).sort((a, b) => (dayIndex(a.due) || 0) - (dayIndex(b.due) || 0))[0] || null;
+        }).sort((a, b) => (dueDayIndex(a.due) || 0) - (dueDayIndex(b.due) || 0))[0] || null;
         const dayGoals = open.filter(g => g.horizon === "day");
         return {
             has: true, count: all.length, open, overdue, closest,
@@ -781,8 +802,8 @@
             warnings.push({
                 kind: "bp",
                 text: A.bp.crisis
-                    ? "Давление " + A.bp.last.sys + "/" + A.bp.last.dia + " в последнем замере. Повторите измерение через 10 минут, откажитесь от интенсивной нагрузки, не делайте резких наклонов и подъёмов тяжестей."
-                    : "Давление " + A.bp.last.sys + "/" + A.bp.last.dia + " в последнем замере: повышено. Измерьте повторно через 10 минут и избегайте интенсивной нагрузки."
+                    ? "Давление " + A.bp.last.sys + "/" + A.bp.last.dia + " в последнем замере. Повторите измерение через " + BP_GAP_MIN + " минут, откажитесь от интенсивной нагрузки, не делайте резких наклонов и подъёмов тяжестей."
+                    : "Давление " + A.bp.last.sys + "/" + A.bp.last.dia + " в последнем замере: повышено. Измерьте повторно через " + BP_GAP_MIN + " минут и избегайте интенсивной нагрузки."
             });
             warnings.push({
                 kind: "bp-help",
@@ -798,11 +819,11 @@
 
         /* ---------- 2. БЛОК ИЗМЕРЕНИЯ ДАВЛЕНИЯ (если требуется повторный замер) ---------- */
         if (bpHigh) {
-            const at = placeAfter(cursor, nm, nm + 10);
+            const at = placeAfter(cursor, nm, nm + BP_GAP_MIN);
             pushBlock(blocks, {
                 time: showTime(at, hr),
                 min: at,
-                duration: 10,
+                duration: BP_GAP_MIN,
                 kind: "body",
                 icon: "🩺",
                 title: "Повторное измерение давления",
@@ -815,7 +836,7 @@
                 xp: 0
             });
             factor.bp = true;
-            cursor = at + 10;
+            cursor = at + BP_GAP_MIN;
             why.bp = true;
         }
 
@@ -849,7 +870,7 @@
         // курс по телу остаётся запасным вариантом на следующий день.
         let mainBlock = weakBlock;
         if (weak === "body") {
-            const mv = buildBodyBlock(A, { sleepLow, sleepSoft, bpHigh, sport: A.interests.sport, weakIsBody: true, whyList: [] });
+            const mv = buildBodyBlock(A, { sleepLow, sleepSoft, bpHigh, sport: A.interests.sport, weakIsBody: true });
             if (mv) {
                 mv.why = "слабый вектор — " + V.weakRu + " (" + Math.round(pillarXpSafe(weak)) + " XP, " + gapText + ")";
                 mv.icon = "🎯";
@@ -899,16 +920,10 @@
 
         /* ---------- 7. ТЕЛО ---------- */
         const sport = A.interests.sport;
-        const bodyHint = A.work.sit ? "размяться после сидения" : "";
-        const needStretch = A.work.sit || A.records.count < 2 || A.interests.pillarSet.has("body");
         const bodyBlock = buildBodyBlock(A, {
-            sleepLow, sleepSoft, bpHigh, sport, bodyHint, needStretch,
-            weakIsBody: weak === "body",
-            whyList: [
-                A.work.sit ? "работа: «" + A.work.work + "» — сидячая" : "",
-                sport ? "интерес «СПОРТ»" : "",
-                A.records.count ? "рекорды силы: " + A.records.count + " из " + A.records.total : ""
-            ].filter(Boolean)
+            sleepLow, sleepSoft, bpHigh, sport,
+            bodyHint: A.work.sit ? "размяться после сидения" : "",
+            weakIsBody: weak === "body"
         });
         // Если тело уже получило главный блок дня, отдельную тренировку не дублируем —
         // иначе в плане стоят два силовых блока вместо одного.
@@ -962,7 +977,7 @@
 
         /* ---------- 9. НАСТРОЕНИЕ (падение или низкий день — мягко) ---------- */
         if (A.mood.has && (A.mood.falling || A.mood.lowToday)) {
-            const at = placeAfter(cursor, hr >= MOOD_GAP ? nm : 18 * 60, nm);
+            const at = placeAfter(cursor, hr >= MOOD_EVENING_FROM ? nm : 18 * 60, nm);
             const soft = A.mood.lowToday;
             blocks.push({
                 time: showTime(at, hr), min: at, duration: 10, kind: "inner_state", icon: "🌿",
@@ -1038,7 +1053,7 @@
         /* ---------- 11. ПРИВЫЧКИ: не пропусти два дня подряд ---------- */
         if (A.habits.broken.length) {
             const w = A.habits.worst;
-            const at = placeAfter(cursor, hr >= 17 ? nm : 19 * 60, nm);
+            const at = placeAfter(cursor, hr >= HOUR_LATE - 2 ? nm : HOUR_LATE * 60, nm);
             const streakNote = w.brokenStreak
                 ? "Превышение уже два дня подряд (" + (w.prev || 0) + " и " + (w.y || 0) + " " + (w.unit || "раз") + ")."
                 : "Вчера " + (w.y || 0) + " " + (w.unit || "раз") + " при лимите " + w.limit + ".";
@@ -1168,7 +1183,7 @@
         markPassed(blocks, nm);
         blocks.forEach((b, i) => {
             const next = blocks[i + 1];
-            b.next = next ? next.time : (i === blocks.length - 1 ? "после плана" : "—");
+            b.next = next ? next.time : "";
         });
 
         /* ---------- 17. ФОКУС, ПРОГНОЗ, ОКНО, ПРАВИЛА ---------- */
@@ -1213,6 +1228,10 @@
 
     function focusReason(A, ctx) {
         const V = A.vec;
+        if (V.allZero) {
+            return "Все векторы пока на нуле — начинаем с «" + V.weakRu + "» по порядку. "
+                + "Как только появятся XP, фокус переедет на самый отстающий вектор.";
+        }
         let s = "Слабейший вектор — " + V.weakRu + ": " + Math.round(pillarXpSafe(V.weak)) + " XP при среднем " + Math.round(V.avg) + " XP. "
             + (V.weakGap > 0 ? "Отставание " + Math.round(V.weakGap) + " XP. " : "");
         s += "Главный блок дня — по нему.";
@@ -1230,7 +1249,10 @@
         if (A.sleep.has) parts.push("сон " + r1(A.sleep.last.hours) + " ч");
         if (A.bp.has) parts.push("давление " + A.bp.last.sys + "/" + A.bp.last.dia);
         if (A.mood.has) parts.push("настроение " + A.mood.last + "/10");
-        return pre + (parts.length ? " По вашим данным: " + parts.join(", ") + "." : " Данных пока мало — план собран из того, что есть.");
+        if (!parts.length) {
+            return pre + " Данных пока нет, поэтому план собран из общих принципов. Заполните сон, давление и настроение — и он станет персональным.";
+        }
+        return pre + " По вашим данным: " + parts.join(", ") + "." + (parts.length < 3 ? " Остальное пока не заполнено — план учитывает то, что есть." : "");
     }
 
     function sleepBedTarget(A) {
@@ -1513,7 +1535,7 @@
         r.push({
             on: true,
             rule: "Время: только будущие блоки, прошедшие — «упущено»",
-            detail: "План строится от текущего времени " + hhmm(A.nowMin) + ". Блоки раньше этого времени помечаются как упущенные, а невиновные — «сделайте сейчас»."
+            detail: "План строится от текущего времени " + hhmm(A.nowMin) + ". Блоки раньше этого времени помечаются как «упущено», а те, что пропущены меньше чем на 45 минут, — «сделайте сейчас»."
         });
         return r;
     }
@@ -1675,7 +1697,7 @@
                     <div class="c2-focus-k">ФОКУС ДНЯ</div>
                     <div class="c2-focus-v">${esc(f.ru)}</div>
                     <div class="c2-focus-w">${esc(f.why)}</div>
-                    <div class="c2-focus-m">${f.xp} XP · отставание от среднего ${f.gap > 0 ? Math.round(f.gap) + " XP" : "нет"}</div>
+                    <div class="c2-focus-m">${f.xp} XP · ${f.gap > 0 ? "отставание от среднего " + Math.round(f.gap) + " XP" : "все векторы равны — любой старт уже сдвинет баланс"}</div>
                 </div>
 
                 ${warnHtml}
@@ -1881,16 +1903,6 @@
     function click(freq) {
         const f = gv("playSoftClick", null);
         if (typeof f === "function") { try { f(freq || 520); } catch (e) { /* звук не важен */ } }
-    }
-
-    function pickBestSlot(plan, fromIdx) {
-        // первый не прошедший блок с действием, дальше — просто первый не прошедший
-        const rest = plan.blocks.slice(fromIdx);
-        return rest.find(b => !b.passed && b.action) || rest.find(b => !b.passed) || null;
-    }
-
-    function didPush(plan, phraseRe) {
-        return plan.blocks.some(b => phraseRe.test(String(b.title) + " " + String(b.detail) + " " + String(b.why)));
     }
 
     function composeAnswer(kind, plan) {
