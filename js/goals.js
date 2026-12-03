@@ -55,10 +55,10 @@
     }
 
     /* Строка для вставки внутрь JS-литерала в атрибуте onclick.
-       В атрибуте одинарные кавычки экранируются через &quot; (escHtml),
-       поэтому " не закроет атрибут. Сами мы дополнительно экранируем
-       < и > через \u003C/\u003E и U+2028/U+2029 — они не должны появляться
-       в исходнике inline-скрипта. */
+       В атрибут id попадает уже очищенным (attrId -> только [A-Za-z0-9_-~]),
+       поэтому это «вторая линия обороны»: JSON.stringify даёт корректный
+       JS-литерал, < > и U+2028/U+2029 заменяем на \u-эскейпы, а кавычки
+       для атрибута — в &quot; (браузер декодирует их обратно до "). */
     function jsStr(v) {
         return JSON.stringify(String(v == null ? "" : v))
             .replace(/</g, "\\u003C")
@@ -144,6 +144,70 @@
     }
 
     /* -------- Модель и валидация -------- */
+
+    /* Обратное к esc(): браузер HTML-декодирует значение атрибута перед тем,
+       как передать его в JS. Для id, содержащего "&amp;" (или "&#39;" и т. п.),
+       после экранирования и декода получится ДРУГАЯ строка. Это неизбежно
+       для любого экранирования через escHtml, поэтому id при вставке
+       в атрибут сводим к «безопасным» символам (см. attrId). */
+    function unescapeHtml(s) {
+        return String(s == null ? "" : s)
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&quot;/g, "\"")
+            .replace(/&#39;/g, "'")
+            .replace(/&#96;/g, "`")
+            .replace(/&#x27;/gi, "'")
+            .replace(/&amp;/g, "&");
+    }
+
+    /* id, который гарантированно переживает вставку в HTML-атрибут.
+       Символы [a-zA-Z0-9_-] безопасны во всех контекстах (не требуют
+       ни HTML-, ни JS-экранирования). Любой другой id заменяем репрезентативной
+       меткой "~" + индекс, где "~" невозможно в наших собственных id
+       (они всегда начинаются с "g", см. makeId). Метка детерминирована,
+       уникальна и коротка; resolveRef() переводит её обратно в настоящий id. */
+    function attrId(id, index) {
+        var s = String(id == null ? "" : id);
+        if (/^[A-Za-z0-9_-]{1,64}$/.test(s)) return s;
+        return "~" + index;
+    }
+
+    /* Обратный перевод метки из атрибута в настоящий id цели.
+       "~N" означает «N-я цель массива» — устойчиво к любым символам в id
+       и не даёт подделать ссылку на произвольный id извне. */
+    function resolveRef(ref) {
+        var s = String(ref == null ? "" : ref);
+        var m = /^~(\d{1,6})$/.exec(s);
+        if (!m) return s;
+        var arr = goalsArr();
+        var idx = parseInt(m[1], 10);
+        return (idx >= 0 && idx < arr.length) ? String(arr[idx].id) : "";
+    }
+
+    /* id, который переживёт вставку в атрибут ЛЮБОЙ разметки (в т.ч. option):
+       при выборе option браузер возвращает сам value, а не перерисовывает его,
+       поэтому "~N" переводим обратно тем же resolveRef(). */
+    function attrRef(id, index) { return attrId(id, index); }
+
+    /* Поиск цели по ссылке из события. Основной путь — точное совпадение
+       после resolveRef. Резервный — id мог содержать HTML-сущности, которые
+       браузер декодировал; такой случай разрешаем только при однозначности. */
+    function lookupGoal(rawId) {
+        var arr = goalsArr();
+        var id = resolveRef(rawId);
+        var i;
+        if (!id) return null;
+        for (i = 0; i < arr.length; i++) if (String(arr[i].id) === id) return arr[i];
+
+        var de = unescapeHtml(id);
+        var hit = null;
+        var hits = 0;
+        for (i = 0; i < arr.length; i++) {
+            if (String(arr[i].id) === de) { hit = arr[i]; hits++; }
+        }
+        return hits === 1 ? hit : null;
+    }
 
     /* Сравнение массивов целей по значению. Внутри модуля мы НИКОГДА не
        мутируем state.goals на месте (toggle/remove/add заменяют ссылку),
@@ -281,13 +345,7 @@
 
     /* -------- Операции над целями -------- */
 
-    function findGoal(id) {
-        var arr = goalsArr();
-        for (var i = 0; i < arr.length; i++) {
-            if (arr[i].id === id) return arr[i];
-        }
-        return null;
-    }
+    function findGoal(id) { return lookupGoal(id); }
 
     /* Цели указанного горизонта. */
     function ofHorizon(h) {
@@ -539,21 +597,22 @@
     }
 
     /* Разметка одной цели. ВСЕ пользовательские строки — через esc().
-       Атрибуты data-id — через esc() (то же экранирование кавычек),
-       аргументы onclick — через jsStr(). */
-    function goalItemMarkup(g) {
+       id в data-id и в аргументах onclick — только безопасные символы
+       (attrId), поэтому экранирование здесь носит чисто защитный характер. */
+    function goalItemMarkup(g, index) {
         var cls = "goal-item";
         if (g.done) cls += " done";
         var overdue = isOverdue(g);
         if (overdue) cls += " overdue";
+        var aid = attrId(g.id, index);
 
         var parts = [];
-        parts.push('<div class="' + cls + '" data-id="' + esc(g.id) + '">');
+        parts.push('<div class="' + cls + '" data-id="' + esc(aid) + '">');
         parts.push('<div class="goal-row">');
         parts.push('<input class="goal-check" type="checkbox"'
             + (g.done ? " checked" : "")
             + ' aria-label="цель выполнена"'
-            + ' onclick="GoalsModule.toggle(' + jsStr(g.id) + ')">');
+            + ' onclick="GoalsModule.toggle(' + jsStr(aid) + ')">');
         parts.push('<div class="goal-main">');
         parts.push('<div class="goal-name">' + esc(g.title) + '</div>');
         if (g.note) parts.push('<div class="goal-note">' + esc(g.note) + '</div>');
@@ -578,7 +637,7 @@
 
         parts.push("</div>");
         parts.push('<button class="goal-del" title="Удалить цель" aria-label="удалить"'
-            + ' onclick="GoalsModule.remove(' + jsStr(g.id) + ')">&#215;</button>');
+            + ' onclick="GoalsModule.remove(' + jsStr(aid) + ')">&#215;</button>');
         parts.push("</div>");
         parts.push("</div>");
         return parts.join("");
@@ -592,6 +651,9 @@
         if (!listEl) return;
 
         var list = ofHorizon(h);
+        /* Индекс цели в общем state.goals нужен для безопасной метки в атрибутах
+           (attrId): порядок после сортировки ниже сохранить нельзя. */
+        var allGoals = goalsArr();
         /* Порядок: сначала незавершённые, затем выполненные; внутри —
            ближайший срок выше. Без due — в конце. */
         list.sort(function (a, b) {
@@ -617,7 +679,12 @@
         }
 
         var html = "";
-        for (var j = 0; j < list.length; j++) html += goalItemMarkup(list[j]);
+        for (var j = 0; j < list.length; j++) {
+            // Индекс цели НЕ в этом списке, а в общем state.goals:
+            // метка "~N" в атрибутах обязана давать настоящий id (см. resolveRef).
+            var gi = allGoals.indexOf(list[j]);
+            html += goalItemMarkup(list[j], gi);
+        }
         listEl.innerHTML = html;
     }
 
@@ -646,10 +713,13 @@
         // Сохраняем выбор, если список перерисовывается.
         var prev = sel.value;
         var parents = ofHorizon(parentHz);
+        var allGoals = goalsArr();
         var html = '<option value="">— без родителя —</option>';
         for (var i = 0; i < parents.length; i++) {
             var p = parents[i];
-            html += '<option value="' + esc(p.id) + '">'
+            // value — безопасная ссылка (attrRef): addFromForm() переводит её
+            // обратно в настоящий id через findGoal() -> resolveRef().
+            html += '<option value="' + esc(attrRef(p.id, allGoals.indexOf(p))) + '">'
                 + esc(p.title.length > 60 ? cut(p.title, 60) + "…" : p.title)
                 + (p.done ? " (выполнена)" : "") + "</option>";
         }
@@ -657,7 +727,11 @@
         if (prev) {
             // Возвращаем выбор только если он ещё существует в списке.
             for (var k = 0; k < parents.length; k++) {
-                if (parents[k].id === prev) { sel.value = prev; break; }
+                var ref = attrRef(parents[k].id, allGoals.indexOf(parents[k]));
+                if (String(parents[k].id) === prev || ref === prev) {
+                    sel.value = ref;
+                    break;
+                }
             }
         }
     }
@@ -709,12 +783,13 @@
         }
     }
 
-    /* Удаление с подтверждением. confirm запрещён в Telegram WebApp
-       не всегда, но безопасно вызываем его в try: если confirm недоступен
-       или бросит — считаем, что пользователь подтвердил. */
-    function remove(id) {
-        var g = findGoal(String(id));
-        var title = g ? g.title : "";
+    /* Удаление с подтверждением. confirm в Telegram WebApp доступен не всегда,
+       поэтому вызов обёрнут в try: если его нет — считаем, что подтвердили. */
+    function remove(ref) {
+        var g = findGoal(String(ref));
+        if (!g) return;                       // ссылка не разрешилась — ничего не удаляем
+        var realId = g.id;
+        var title = g.title;
         var ok = true;
         try {
             ok = window.confirm("Удалить цель «" + (title.length > 80 ? cut(title, 80) + "…" : title) + "»?");
@@ -723,13 +798,13 @@
 
         var arr = goalsArr();
         var kids = 0;
-        for (var i = 0; i < arr.length; i++) if (arr[i].parentId === String(id)) kids++;
+        for (var i = 0; i < arr.length; i++) if (arr[i].parentId === realId) kids++;
 
-        var next = arr.filter(function (x) { return x.id !== String(id); });
+        var next = arr.filter(function (x) { return x.id !== realId; });
         // Родитель удалён — у детей обнуляем parentId, чтобы не было висячих ссылок.
         if (kids) {
             for (var j = 0; j < next.length; j++) {
-                if (next[j].parentId === String(id)) next[j].parentId = null;
+                if (next[j].parentId === realId) next[j].parentId = null;
             }
         }
         state.goals = next;
@@ -799,7 +874,6 @@
             var cand = findGoal(String(parentEl.value));
             if (cand && cand.horizon === wantParent) parentId = cand.id;
         }
-
         var note = cut(String(noteEl ? noteEl.value || "" : "").replace(/\u0000/g, "").trim(), MAX_NOTE);
 
         /* Массив не мутируем на месте: создаём новый, чтобы синхронизация

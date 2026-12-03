@@ -453,17 +453,17 @@
                 pluralRu(corr.shortN, "день", "дня", "дней") + " со сном < 6 ч), поэтому сравнить не с чем.";
         }
         var diff = corr.longAvg - corr.shortAvg;   // насколько выше при длинном сне
-        var tail = "Это «связь» в твоих данных, а не причина: возможны и другие объяснения.";
         if (Math.abs(diff) < 0.5) {
             return "Среднее настроение почти не отличается: после сна < 6 ч — " +
                 fmt1(corr.shortAvg) + " (дней: " + corr.shortN + "), после сна ≥ 7 ч — " +
-                fmt1(corr.longAvg) + " (дней: " + corr.longN + "). Явной связи в данных не видно. " + tail;
+                fmt1(corr.longAvg) + " (дней: " + corr.longN + "). Явной связи в данных не видно.";
         }
         var better = diff > 0 ? "≥ 7 ч" : "< 6 ч";
         return "Когда сон был " + better + ", среднее настроение в этот день было выше на " +
             fmt1(Math.abs(diff)) + " балла: " + fmt1(corr.shortAvg) + " при сне < 6 ч (дней: " +
             corr.shortN + ") против " + fmt1(corr.longAvg) + " при сне ≥ 7 ч (дней: " +
-            corr.longN + "). Настроение может быть связано со сном — " + tail;
+            corr.longN + "). Настроение может быть связано со сном. " +
+            "Это связь в твоих данных, а не доказанная причина: возможны и другие объяснения.";
     }
 
     // ---- отдаём вычислительное ядро наружу (для автотестов и отладки) ----
@@ -689,11 +689,7 @@
         return parts.join("");
     }
 
-    // @@PART3@@
-    window.__moodBuildChart = buildChartSvg;
-    window.__moodChart = CHART;
-    window.__moodLabelStep = labelStepFor;
-
+    
     // ================================================================
     // 6. СТИЛИ (инжектор в <style id="mood-css">)
     // ================================================================
@@ -1006,12 +1002,625 @@
         clickSound(523.25);
     }
 
-    // @@PART4@@
 
-    window.__MOOD_UI = {
-        saveMoodTo: saveMoodTo,
-        selectScore: selectScore,
-        renderPanel: function () { return typeof renderPanel === "function" ? renderPanel() : null; }
+    // ================================================================
+    // 8. РАЗМЕТКА ПАНЕЛИ
+    // ================================================================
+
+    function buildStaticMarkup() {
+        var scaleBtns = "";
+        for (var s = 1; s <= 10; s++) {
+            scaleBtns += '<button type="button" class="mood-scale-btn" data-action="score" ' +
+                'data-score="' + s + '" data-band="' + bandOf(s) + '" aria-pressed="false" ' +
+                'aria-label="Настроение ' + s + ' из 10">' + s + '</button>';
+        }
+        var energyOpts = '<option value="">— не указывать —</option>' +
+            [1, 2, 3, 4, 5].map(function (v) {
+                return '<option value="' + v + '">' + v + ' — ' + esc(energyLabel(v)) + '</option>';
+            }).join("");
+        var anxietyOpts = '<option value="">— не указывать —</option>' +
+            [1, 2, 3, 4, 5].map(function (v) {
+                return '<option value="' + v + '">' + v + ' — ' + esc(anxietyLabel(v)) + '</option>';
+            }).join("");
+
+        return '' +
+        '<div class="mood-card" id="mood-input-card">' +
+            '<div class="mood-head"><span>НАСТРОЕНИЕ // ВВОД ЗА СЕГОДНЯ</span><span id="mood-today-key">—</span></div>' +
+            '<button type="button" class="mood-big" id="mood-big" data-action="big" aria-expanded="true">' +
+                '<span id="mood-big-text">КАК НАСТРОЕНИЕ СЕЙЧАС?</span></button>' +
+            '<div class="mood-big-sub" id="mood-today-line">Записи за сегодня ещё нет.</div>' +
+            '<div id="mood-experience" style="margin-top:12px;">' +
+                '<div class="mood-head"><span>ШКАЛА 1–10</span><span>ОДИН ТАП</span></div>' +
+                '<div class="mood-scale" id="mood-scale">' + scaleBtns + '</div>' +
+                '<div class="mood-scale-legend"><span>1 — тяжело</span><span>5–6 — норма</span><span>10 — отлично</span></div>' +
+                '<div class="mood-note" id="mood-score-hint">Нажми цифру, затем «Сохранить».</div>' +
+                '<label class="mood-field"><span>ЗАМЕТКА (НЕОБЯЗАТЕЛЬНО, ДО 200 СИМВОЛОВ)</span>' +
+                    '<textarea id="mood-note" class="mood-input" rows="2" maxlength="200" ' +
+                        'placeholder="что повлияло на день"></textarea></label>' +
+                '<div class="mood-counter" id="mood-note-count">0 / 200</div>' +
+                '<div class="mood-grid2" style="margin-top:8px;">' +
+                    '<label class="mood-field" style="margin-top:0;"><span>ЭНЕРГИЯ</span>' +
+                        '<select id="mood-energy" class="mood-select">' + energyOpts + '</select></label>' +
+                    '<label class="mood-field" style="margin-top:0;"><span>ТРЕВОГА</span>' +
+                        '<select id="mood-anxiety" class="mood-select">' + anxietyOpts + '</select></label>' +
+                '</div>' +
+                '<button type="button" class="mood-save" data-action="save">СОХРАНИТЬ</button>' +
+                '<button type="button" class="mood-save-inline mood-hidden" id="mood-del-today" ' +
+                    'data-action="del-today">УДАЛИТЬ ЗАПИСЬ ЗА СЕГОДНЯ</button>' +
+            '</div>' +
+        '</div>' +
+        '<div class="mood-card">' +
+            '<div class="mood-head"><span>ДИНАМИКА // ПОСЛЕДНИЕ 30 ЗАПИСЕЙ</span><span id="mood-chart-meta">—</span></div>' +
+            '<div class="mood-chart-wrap" id="mood-chart-wrap"></div>' +
+            '<div class="mood-legend">' +
+                '<span><i style="background:var(--amber)"></i>СРЕДНЕЕ УРОВНЕ</span>' +
+                '<span><i style="background:#8fd6b4"></i>ВЫШЕ НА 2+</span>' +
+                '<span><i style="background:var(--danger)"></i>НИЖЕ НА 2+</span>' +
+                '<span style="color:var(--amber)">- - - СРЕДНЕЕ ЗА ПЕРИОД</span>' +
+            '</div>' +
+        '</div>' +
+        '<div class="mood-card" id="mood-stats-card"></div>' +
+        '<div class="mood-card" id="mood-analysis-card"></div>' +
+        '<div class="mood-card" id="mood-history-card"></div>';
+    }
+
+    // ================================================================
+    // 9. РЕНДЕР СТАТИСТИКИ
+    // ================================================================
+
+    function statBox(value, label, sub) {
+        return '<div class="mood-stat"><div class="v">' + esc(value) + '</div>' +
+            '<div class="k">' + esc(label) + '</div>' +
+            (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</div>';
+    }
+
+    function trendView(tr) {
+        if (tr.dir === "up") return { cls: "mood-up", arrow: "▲", label: "РАСТЁТ" };
+        if (tr.dir === "down") return { cls: "mood-down", arrow: "▼", label: "ПАДАЕТ" };
+        if (tr.dir === "stable") return { cls: "mood-stable", arrow: "▬", label: "СТАБИЛЬНО" };
+        return { cls: "mood-unknown", arrow: "◇", label: "МАЛО ДАННЫХ" };
+    }
+
+    function buildStatsHtml(log, today) {
+        if (!log.length) {
+            return '<div class="mood-head"><span>СТАТИСТИКА</span><span>0 ЗАПИСЕЙ</span></div>' +
+                '<div class="mood-note">Пока нечего считать. Первая запись — и здесь появится динамика за 7/30/90 дней.</div>';
+        }
+        var a7 = averageOver(log, 7, today);
+        var a30 = averageOver(log, 30, today);
+        var a90 = averageOver(log, 90, today);
+        var n7 = entriesInWindow(log, 7, today).length;
+        var n30 = entriesInWindow(log, 30, today).length;
+        var n90 = entriesInWindow(log, 90, today).length;
+        var bw = bestWorst(log);
+        var tr = computeTrend(log, today);
+        var streak = longestGoodStreak(log);
+        var dist = distribution(log);
+        var tv = trendView(tr);
+
+        var html = '<div class="mood-head"><span>СТАТИСТИКА</span><span>' + log.length + ' ' +
+            pluralRu(log.length, "ЗАПИСЬ", "ЗАПИСИ", "ЗАПИСЕЙ") + ' // ВСЕГО</span></div>';
+
+        // средние за 7 / 30 / 90
+        html += '<div class="mood-stats">' +
+            statBox(a7 == null ? "—" : fmt1(a7), "7 ДНЕЙ", n7 + " " + pluralRu(n7, "день", "дня", "дней")) +
+            statBox(a30 == null ? "—" : fmt1(a30), "30 ДНЕЙ", n30 + " " + pluralRu(n30, "день", "дня", "дней")) +
+            statBox(a90 == null ? "—" : fmt1(a90), "90 ДНЕЙ", n90 + " " + pluralRu(n90, "день", "дня", "дней")) +
+            '</div>';
+
+        // тренд
+        html += '<div class="mood-trend">' +
+            '<span class="arrow ' + tv.cls + '">' + tv.arrow + '</span>' +
+            '<span class="lbl ' + tv.cls + '">' + tv.label + '</span>' +
+            (tr.delta == null
+                ? '<span class="delta">нужны записи за обе недели</span>'
+                : '<span class="delta">' + (tr.delta > 0 ? "+" : "") + fmt2(tr.delta) +
+                    ' · ' + fmt1(tr.prev) + " → " + fmt1(tr.cur) + '</span>') +
+            '</div>';
+        html += '<div class="mood-note" style="margin-top:2px;">Тренд = среднее за последние 7 дней минус среднее за предыдущие 7. ' +
+            'Разница меньше 0.5 балла считается «стабильно».</div>';
+
+        // лучший / худший день
+        if (bw.best) {
+            html += '<div style="margin-top:10px;">' +
+                '<div class="mood-row"><span>ЛУЧШИЙ ДЕНЬ</span><b style="color:#8fd6b4">' +
+                    bw.best.score + '/10 · ' + esc(fmtHuman(bw.best.date)) + '</b></div>' +
+                '<div class="mood-row"><span>ХУДШИЙ ДЕНЬ</span><b style="color:var(--danger)">' +
+                    bw.worst.score + '/10 · ' + esc(fmtHuman(bw.worst.date)) + '</b></div>' +
+                '<div class="mood-row"><span>СЕРИЯ ДНЕЙ С 7+</span><b>' +
+                    (streak.length ? streak.length + " " + pluralRu(streak.length, "день", "дня", "дней") +
+                        ' (до ' + esc(fmtHuman(streak.end)) + ')' : "нет") + '</b></div>' +
+                '</div>';
+        }
+
+        // распределение полосами
+        var maxN = Math.max(dist.low, dist.mid, dist.high, 1);
+        function barRow(cls, label, count) {
+            var pct = dist.total ? Math.round((count / maxN) * 100) : 0;
+            var share = dist.total ? Math.round((count / dist.total) * 100) : 0;
+            return '<div class="mood-dist-row">' +
+                '<span class="mood-dist-label">' + esc(label) + '</span>' +
+                '<span class="mood-dist-bar"><span class="mood-dist-fill ' + cls + '" ' +
+                    'style="width:' + pct + '%"></span></span>' +
+                '<span class="mood-dist-val">' + count + ' · ' + share + '%</span>' +
+                '</div>';
+        }
+        html += '<div class="mood-dist">' +
+            '<div class="mood-head" style="margin:10px 0 6px;"><span>РАСПРЕДЕЛЕНИЕ</span><span>ВСЕ ЗАПИСИ</span></div>' +
+            barRow("mood-low", "1–3 НИЗКОЕ", dist.low) +
+            barRow("mood-mid", "4–6 СРЕДНЕЕ", dist.mid) +
+            barRow("mood-high", "7–10 ВЫСОКОЕ", dist.high) +
+            '</div>';
+        return html;
+    }
+
+    // ================================================================
+    // 10. РЕНДЕР АНАЛИЗА
+    // ================================================================
+
+    function insight(text, kind, icon) {
+        return '<div class="mood-insight ' + (kind || "") + '">' +
+            '<span class="ic">' + (icon || "·") + '</span><span>' + text + '</span></div>';
+    }
+
+    /* Все выводы детерминированные: считается только то, что есть в данных.
+       Формулировки нейтральные, без медицинских терминов. */
+    function buildAnalysisHtml(log, today) {
+        var html = '<div class="mood-head"><span>АНАЛИЗ</span><span>ПО ДАННЫМ</span></div>';
+
+        if (!log.length) {
+            html += insight("Данных пока нет. Через несколько дней здесь появятся наблюдения о динамике и связи со сном.", "dim", "·");
+            html += disclaimerHtml();
+            return html;
+        }
+        if (log.length === 1) {
+            html += insight('Есть одна запись: <b>' + log[0].score + '/10</b> от ' + esc(fmtHuman(log[0].date)) +
+                '. Для трендов нужно хотя бы 2–3 дня — продолжай отмечать.', "dim", "·");
+            html += disclaimerHtml();
+            return html;
+        }
+
+        var run = recentRun(log);
+        if (run.dir === "up") {
+            html += insight('Настроение <b>растёт ' + run.steps + ' ' +
+                pluralRu(run.steps, "день", "дня", "дней") + ' подряд</b>.', "good", "▲");
+        } else if (run.dir === "down") {
+            html += insight('Настроение <b>падает ' + run.steps + ' ' +
+                pluralRu(run.steps, "день", "дня", "дней") + ' подряд</b>. Это повод проверить сон и нагрузку.', "warn", "▼");
+        } else {
+            html += insight("Резких изменений в последних днях нет — значения держатся на похожем уровне.", "", "–");
+        }
+
+        // малый разрыв в данных
+        var gapDays = daysBetween(log[log.length - 1].date, today);
+        if (gapDays != null && gapDays >= 3) {
+            html += insight('Последняя запись — ' + gapDays + ' ' + pluralRu(gapDays, "день", "дня", "дней") +
+                ' назад. Регулярные отметки делают график точнее.', "dim", "·");
+        }
+
+        // сильные провалы за 30 дней (оценка 1–3)
+        var win30 = entriesInWindow(log, 30, today);
+        var dips = win30.filter(function (e) { return e.score <= 3; });
+        if (dips.length) {
+            var avgDip = mean(dips.map(function (e) { return e.score; }));
+            html += insight('Сильных провалов: <b>' + dips.length + '</b> ' +
+                pluralRu(dips.length, "день", "дня", "дней") + ' за последние 30 (оценка 1–3, средняя ' +
+                fmt1(avgDip) + '). Это не диагноз — просто отметка о тяжёлых днях.', "warn", "!");
+        } else {
+            html += insight("За последние 30 дней оценок ниже 4 не было ни разу.", "good", "✓");
+        }
+
+        // средняя энергия / тревога (если заполнены)
+        var energies = log.filter(function (e) { return e.energy != null; }).map(function (e) { return e.energy; });
+        var anxieties = log.filter(function (e) { return e.anxiety != null; }).map(function (e) { return e.anxiety; });
+        if (energies.length >= 3 || anxieties.length >= 3) {
+            var parts = [];
+            if (energies.length >= 3) parts.push("энергия " + fmt1(mean(energies)) + "/5");
+            if (anxieties.length >= 3) parts.push("тревога " + fmt1(mean(anxieties)) + "/5");
+            html += insight("Среднее по заполненным отметкам: <b>" + esc(parts.join(" · ")) + "</b>.", "", "≈");
+        }
+
+        // ---- связь со сном ----
+        var st = app();
+        var sleepLog = st && Array.isArray(st.sleepLog) ? st.sleepLog : [];
+        var corr = sleepCorrelation(log, sleepLog);
+        var sleepy = sleepInsightText(corr);
+        var sleepKind = corr.enough ? "" : "dim";
+        html += insight("СОН: " + esc(sleepy), sleepKind, "☾");
+
+        html += disclaimerHtml();
+        return html;
+    }
+
+    function disclaimerHtml() {
+        return '<div class="mood-disclaimer">Здесь только наблюдения по твоим записям. ' +
+            'Совпадения не доказывают причину, и это не медицинская оценка состояния.</div>';
+    }
+
+
+    // ================================================================
+    // 11. ИСТОРИЯ ЗАПИСЕЙ
+    // ================================================================
+
+    function buildHistoryHtml(log) {
+        var html = '<div class="mood-head"><span>ПОСЛЕДНИЕ ЗАПИСИ</span><span>' +
+            (log.length ? Math.min(log.length, 10) + " ИЗ " + log.length : "ПУСТО") + '</span></div>';
+        if (!log.length) {
+            html += '<div class="mood-note">Записей пока нет.</div>';
+            return html;
+        }
+        var recent = log.slice(-10).reverse();   // свежие сверху
+        html += recent.map(function (e) {
+            var tags = [];
+            if (e.energy != null) tags.push("Э " + e.energy + "/5");
+            if (e.anxiety != null) tags.push("Т " + e.anxiety + "/5");
+            return '<div class="mood-entry">' +
+                '<span class="d">' + esc(fmtDayMonth(e.date)) + '</span>' +
+                '<span class="sc" style="color:' + scoreColor(e.score) + '">' + e.score + '</span>' +
+                '<span class="nt' + (e.note ? "" : " empty") + '">' +
+                    (e.note ? esc(e.note) : "без заметки") +
+                    (tags.length ? '<div class="tag">' + esc(tags.join(" · ")) + '</div>' : '') +
+                '</span>' +
+                '<button type="button" class="mood-del" data-action="del" data-date="' + esc(e.date) +
+                    '" aria-label="Удалить запись за ' + esc(fmtHuman(e.date)) + '">✕</button>' +
+                '</div>';
+        }).join("");
+        return html;
+    }
+
+    // ================================================================
+    // 12. ПОЛНЫЙ РЕНДЕР ПАНЕЛИ
+    // ================================================================
+
+    var animState = { lastSignature: "" };
+
+    function renderPanel() {
+        var panel = document.getElementById("mood-panel");
+        if (!panel) return false;
+        injectCss();
+        // разметка каркаса строится один раз; если её нет — строим
+        if (!panel.querySelector("#mood-body")) {
+            if (!buildInto(panel)) return false;
+        }
+
+        var today = dateToKey(new Date());
+        var log = sortedLog();
+
+        var chart = buildChartSvg(log, { uid: "moodg" });
+
+        var chartWrap = document.getElementById("mood-chart-wrap");
+        if (chartWrap) {
+            chartWrap.innerHTML = chart.html;
+            var meta = document.getElementById("mood-chart-meta");
+            if (meta) {
+                meta.textContent = chart.empty
+                    ? (chart.n ? "1 ЗАПИСЬ" : "ПУСТО")
+                    : (chart.n + " " + pluralRu(chart.n, "ТОЧКА", "ТОЧКИ", "ТОЧЕК") +
+                       " · СРЕД. " + fmt1(chart.avg));
+            }
+            animateChart(chartWrap);
+        }
+        var st1 = document.getElementById("mood-stats-card");
+        if (st1) st1.innerHTML = buildStatsHtml(log, today);
+        var an1 = document.getElementById("mood-analysis-card");
+        if (an1) an1.innerHTML = buildAnalysisHtml(log, today);
+        var hi1 = document.getElementById("mood-history-card");
+        if (hi1) hi1.innerHTML = buildHistoryHtml(log);
+
+        // состояние формы
+        var keyEl = document.getElementById("mood-today-key");
+        if (keyEl) keyEl.textContent = fmtHuman(today);
+        var noteEl = document.getElementById("mood-note");
+        var todayEntry = entryForDate(today);
+        // не перезаписываем то, что пользователь уже печатает
+        if (noteEl && document.activeElement !== noteEl) {
+            noteEl.value = todayEntry && todayEntry.note ? todayEntry.note : "";
+        }
+        var energyEl = document.getElementById("mood-energy");
+        var anxietyEl = document.getElementById("mood-anxiety");
+        if (energyEl && document.activeElement !== energyEl) {
+            energyEl.value = todayEntry && todayEntry.energy != null ? String(todayEntry.energy) : "";
+        }
+        if (anxietyEl && document.activeElement !== anxietyEl) {
+            anxietyEl.value = todayEntry && todayEntry.anxiety != null ? String(todayEntry.anxiety) : "";
+        }
+        var delBtn = document.getElementById("mood-del-today");
+        if (delBtn) delBtn.classList.toggle("mood-hidden", !todayEntry);
+        updateNoteCounter();
+        updateInputState();
+        // при перерисовке сбрасываем подсветку шкалы
+        draft.score = null;
+        var btns = document.querySelectorAll("#mood-scale .mood-scale-btn");
+        for (var i = 0; i < btns.length; i++) {
+            btns[i].classList.remove("sel");
+            btns[i].setAttribute("aria-pressed", "false");
+        }
+        var hint = document.getElementById("mood-score-hint");
+        if (hint) hint.textContent = "Нажми цифру, затем «Сохранить».";
+        return true;
+    }
+
+    /* Анимация появления линии: перезапускаем stroke-dashoffset через CSS-класс.
+       При отключённых эффектах (state.fxEnabled === false) не анимируем. */
+    function animateChart(root, entryCount) {
+        var st = app();
+        var fx = !st || st.fxEnabled !== false;
+        var line = root.querySelector(".mood-line");
+        var dots = root.querySelectorAll(".mood-point");
+        if (!fx) {
+            if (line) { line.style.strokeDashoffset = "0"; }
+            return;
+        }
+        if (line) {
+            var len = (line.getAttribute("style") || "").match(/stroke-dasharray:(\d+)/);
+            if (len) {
+                line.style.setProperty("--mood-len", len[1]);
+                line.classList.remove("mood-anim");
+                // перезапуск анимации: форсируем reflow
+                void line.getBoundingClientRect();
+                line.classList.add("mood-anim");
+            }
+        }
+        for (var i = 0; i < dots.length; i++) {
+            dots[i].classList.add("mood-anim");
+            dots[i].style.animationDelay = (0.35 + i * 0.028).toFixed(3) + "s";
+        }
+    }
+
+    function updateNoteCounter() {
+        var noteEl = document.getElementById("mood-note");
+        var cnt = document.getElementById("mood-note-count");
+        if (!noteEl || !cnt) return;
+        var n = String(noteEl.value || "").length;
+        cnt.textContent = n + " / " + NOTE_MAX;
+        cnt.classList.toggle("warn", n >= NOTE_MAX);
+    }
+
+    // ================================================================
+    // 13. ВСТРАИВАНИЕ БЛОКА В РАЗДЕЛ «ЗДОРОВЬЕ»
+    // ================================================================
+    /*
+       Панель создаётся ОДИН раз и вставляется ПЕРВЫМ элементом внутрь
+       #view-health через insertBefore(panel, section.firstChild).
+       Существующая разметка раздела не меняется: мы только добавляем
+       свой узел в начало. renderHealth() не переопределяется.
+    */
+    function buildInto(panel) {
+        if (!panel) return false;
+        if (panel.querySelector("#mood-body")) return true;
+        var body = document.createElement("div");
+        body.id = "mood-body";
+        body.innerHTML = buildStaticMarkup();
+        panel.appendChild(body);
+        return true;
+    }
+
+    function ensurePanel() {
+        try {
+            if (typeof document === "undefined" || !document.getElementById) return false;
+            var section = document.getElementById("view-health");
+            if (!section) return false;
+            var existing = document.getElementById("mood-panel");
+            if (existing) {
+                // панель уже стоит, но могла оказаться вне нужного раздела
+                if (existing.parentNode !== section) {
+                    try { section.insertBefore(existing, section.firstChild); } catch (e) {}
+                }
+                buildInto(existing);
+                return true;
+            }
+            var panel = document.createElement("div");
+            panel.id = "mood-panel";
+            panel.className = "mood-panel-host";
+            buildInto(panel);
+            if (typeof section.insertBefore === "function") {
+                section.insertBefore(panel, section.firstChild);
+            } else {
+                // упрощённый DOM (тестовые шимы) — просто добавляем в конец
+                section.appendChild(panel);
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // ================================================================
+    // 14. СОБЫТИЯ (делегирование на панель — без inline-onclick из-за CSP)
+    // ================================================================
+
+    function findPanelEl(el) {
+        while (el && el !== document.body) {
+            if (el.id === "mood-panel") return el;
+            el = el.parentNode;
+        }
+        return null;
+    }
+
+    function confirmDialog(msg) {
+        try { return typeof window.confirm === "function" ? window.confirm(msg) : true; }
+        catch (e) { return false; }
+    }
+
+    function onPanelClick(ev) {
+        var t = ev.target;
+        if (!t || typeof t.getAttribute !== "function") return;
+        var action = t.getAttribute("data-action");
+        if (!action) {
+            // клик по дочернему узлу кнопки (span внутри .mood-big)
+            var parent = t.closest ? t.closest("[data-action]") : null;
+            if (!parent) return;
+            t = parent;
+            action = t.getAttribute("data-action");
+        }
+        var panel = findPanelEl(t);
+        if (!panel) return;
+
+        if (action === "big") {
+            onBigButton();
+        } else if (action === "score") {
+            selectScore(parseInt(t.getAttribute("data-score"), 10));
+        } else if (action === "save") {
+            saveMood();
+        } else if (action === "del-today") {
+            deleteToday();
+        } else if (action === "del") {
+            var date = t.getAttribute("data-date") || "";
+            deleteEntry(date);
+        }
+    }
+
+    function onPanelInput(ev) {
+        var t = ev.target;
+        if (!t || typeof t.getAttribute !== "function") return;
+        if (t.id === "mood-note") {
+            // жёстко ограничиваем длину и в поле (страховка к maxlength)
+            if (String(t.value || "").length > NOTE_MAX) t.value = String(t.value).slice(0, NOTE_MAX);
+            updateNoteCounter();
+        }
+    }
+
+    function deleteToday() {
+        var key = dateToKey(new Date());
+        if (!entryForDate(key)) { toast("ЗА СЕГОДНЯ ЗАПИСИ НЕТ"); return; }
+        if (!confirmDialog("Удалить запись настроения за сегодня?")) return;
+        deleteEntry(key);
+    }
+
+    function deleteEntry(date) {
+        if (!isValidDateKey(date)) return;
+        if (!confirmDialog("Удалить запись за " + fmtHuman(date) + "?")) return;
+        var ok = removeEntry(date);
+        if (!ok) { toast("ЗАПИСЬ НЕ НАЙДЕНА"); return; }
+        persist();
+        try { if (typeof renderAll === "function") renderAll(); } catch (e) {}
+        renderPanel();
+        if (typeof playGentleError === "function") { try { playGentleError(); } catch (e) {} }
+        toast("ЗАПИСЬ УДАЛЕНА");
+    }
+
+    var listenersBound = false;
+    function bindListeners() {
+        var panel = document.getElementById("mood-panel");
+        if (!panel || listenersBound) return;
+        if (typeof panel.addEventListener !== "function") return;
+        panel.addEventListener("click", onPanelClick, false);
+        panel.addEventListener("input", onPanelInput, false);
+        listenersBound = true;
+    }
+
+    // ================================================================
+    // 15. ХУКИ: switchView('health') и renderAll()
+    // ================================================================
+    /*
+       switchView и renderAll объявлены как function declarations в основном
+       скрипте, поэтому присваивание по имени видит их. Переопределяем НЕ
+       renderHealth, а эти две точки входа, и всегда вызываем оригинал:
+       поведение приложения не меняется, просто после него обновляется
+       наша панель.
+    */
+    function hookSwitchView() {
+        if (typeof switchView !== "function" || switchView.__moodHooked) return false;
+        var orig = switchView;
+        var wrapped = function (name) {
+            var r = orig.apply(this, arguments);
+            try {
+                if (name === "health" && ensurePanel()) {
+                    bindListeners();
+                    renderPanel();
+                }
+            } catch (e) { /* панель не должна ломать навигацию */ }
+            return r;
+        };
+        wrapped.__moodHooked = true;
+        wrapped.__orig = orig;
+        try {
+            switchView = wrapped;
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function hookRenderAll() {
+        if (typeof renderAll !== "function" || renderAll.__moodHooked) return false;
+        var orig = renderAll;
+        var wrapped = function () {
+            var r = orig.apply(this, arguments);
+            try {
+                if (ensurePanel()) { bindListeners(); renderPanel(); }
+            } catch (e) { /* см. выше */ }
+            return r;
+        };
+        wrapped.__moodHooked = true;
+        wrapped.__orig = orig;
+        try {
+            renderAll = wrapped;
+            return true;
+        } catch (e) { return false; }
+    }
+
+    // ================================================================
+    // 16. ИНИЦИАЛИЗАЦИЯ
+    // ================================================================
+
+    function init() {
+        try { injectCss(); } catch (e) {}
+        try { ensureLog(); } catch (e) {}
+        var okHooks = false;
+        try { okHooks = hookSwitchView(); } catch (e) {}
+        try { hookRenderAll(); } catch (e) {}
+        try {
+            if (ensurePanel()) { bindListeners(); renderPanel(); }
+        } catch (e) {}
+        if (!okHooks) {
+            // Функции ещё не готовы (или переопределение запрещено) —
+            // повторяем попытку после загрузки страницы.
+            try {
+                if (typeof window.addEventListener === "function") {
+                    window.addEventListener("load", function () {
+                        try { hookSwitchView(); hookRenderAll(); ensurePanel(); bindListeners(); renderPanel(); } catch (e) {}
+                    });
+                }
+                // и наблюдаем за появлением раздела «Здоровье» в DOM
+                if (typeof MutationObserver === "function" && document.documentElement) {
+                    var mo = new MutationObserver(function () {
+                        if (ensurePanel()) {
+                            try { mo.disconnect(); } catch (e) {}
+                            bindListeners();
+                            try { renderPanel(); } catch (e) {}
+                        }
+                    });
+                    mo.observe(document.documentElement, { childList: true, subtree: true });
+                }
+            } catch (e) {}
+        }
+        // Первый рендер мог случиться раньше, чем основной скрипт закончил
+        // инициализацию. Ещё один проход отложенно — когда DOM уже готов.
+        try {
+            if (typeof window.addEventListener === "function") {
+                window.addEventListener("load", function () {
+                    try { if (ensurePanel()) { bindListeners(); renderPanel(); } } catch (e) {}
+                });
+            }
+        } catch (e) {}
+        return true;
+    }
+
+    // Публичный API модуля — для других модулей и отладки.
+    window.__MOOD = {
+        render: function () { try { if (ensurePanel()) { bindListeners(); renderPanel(); } } catch (e) {} },
+        addForDate: function (date, score, note, energy, anxiety) {
+            var ok = upsertEntry({ date: date, score: score, note: note, energy: energy, anxiety: anxiety });
+            if (ok) { persist(); renderPanel(); }
+            return ok;
+        },
+        entries: function () { return sortedLog().slice(); },
+        normalizeMood: normalizeMood,
+        computeTrend: computeTrend,
+        sleepCorrelation: sleepCorrelation
     };
-    // @@PART4@@
+
+    try { init(); } catch (e) {}
+
+    window.__MODULES = window.__MODULES || {};
+    window.__MODULES['mood'] = true;
 })();

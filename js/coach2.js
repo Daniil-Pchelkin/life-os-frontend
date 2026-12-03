@@ -95,6 +95,16 @@
         return p ? p.short : "—";
     }
 
+    /* Значение для onclick="...". Экранировать escHtml нельзя: апостроф в
+       openCourse('id') превратился бы в &#39; и вызов в браузере сломался.
+       Действия собираем только сами (switchView / openCourse / имена
+       window.__coach2_*), а id курса уже прошёл safeCourseId. Здесь —
+       запрет на всё, что может выйти из атрибута. */
+    function attrJs(code) {
+        const s = String(code == null ? "" : code);
+        return s.replace(/["<>&\\\r\n]/g, "");
+    }
+
     /* Экранирование: чужая реализация, но модуль обязан работать и без неё */
     function esc(v) {
         const fn = gv("escHtml", null);
@@ -142,7 +152,10 @@
     }
 
     /* Ключ даты для сравнения. Поддержаны оба формата проекта:
-       'ДД.ММ.ГГГГ' (todayKey) и 'ГГГГ-ММ-ДД' (цели/настроение/привычки). */
+       'ДД.ММ.ГГГГ' (todayKey) и 'ГГГГ-ММ-ДД' (цели/настроение/привычки).
+       Части даты разбираем регуляркой, а НЕ Date.parse: строгий формат
+       '03.12' (так пишется дата в bpLog) в некоторых движках разбирается
+       как год 2003 — и «сегодня» превращалось в «2 дня назад». */
     const MS_DAY = 86400000;
     function dayKeyOf(v) {
         if (!v) return null;
@@ -155,16 +168,31 @@
         return null;
     }
 
+    /* Индекс дня от ЛЮБОЙ даты проекта: ключ 'ГГГГ-ММ-ДД', а также
+       'ДД.ММ.ГГГГ' (todayKey) и 'ГГГГ-ММ-ДД' — всё приводится к одному виду.
+       Ранее сюда попадал '03.12.2026' напрямую и возвращался null, из-за чего
+       «сегодня» сравнивалось с null и просроченные цели не находились. */
     function dayIndex(key) {
-        if (!key) return null;
-        const n = Date.parse(key + "T00:00:00Z");
-        return isFinite(n) ? Math.floor(n / MS_DAY) : null;
+        const k = dayKeyOf(key);
+        if (!k) return null;
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(k);
+        if (!m) return null;
+        const y = +m[1], mo = +m[2], d = +m[3];
+        if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+        const t = Date.UTC(y, mo - 1, d);
+        return isFinite(t) ? Math.floor(t / MS_DAY) : null;
     }
 
     function daysAgoOf(v) {
-        const a = dayIndex(dayKeyOf(v));
-        if (a == null) return null;
-        return dayIndex(today()) - a;
+        const a = dayIndex(v);
+        const b = dayIndex(today());
+        if (a == null || b == null) return null;
+        return b - a;
+    }
+
+    function isOverdue(due) {
+        const d = dayIndex(due), t = dayIndex(today());
+        return d != null && t != null && d < t;
     }
 
     function frDate(v) {
@@ -403,22 +431,14 @@
         if (!all.length) return { has: false, count: 0, open: [], overdue: [], closest: null, dayGoals: [], doneCount: 0 };
 
         const open = all.filter(g => !g.done);
-        const overdue = open.filter(g => {
-            const due = dayKeyOf(g.due);
-            if (!due) return false;
-            const d = dayIndex(due);
-            if (d == null) return false;
-            return d < dayIndex(today());
-        }).sort((a, b) => {
-            const da = dayIndex(dayKeyOf(a.due)) || 0, db = dayIndex(dayKeyOf(b.due)) || 0;
+        const overdue = open.filter(g => isOverdue(g.due)).sort((a, b) => {
+            const da = dayIndex(a.due) || 0, db = dayIndex(b.due) || 0;
             return da - db;    // самая давно просроченная — первой
         });
         const closest = open.filter(g => {
-            const due = dayKeyOf(g.due);
-            if (!due) return false;
-            const d = dayIndex(due);
-            return d != null && d >= dayIndex(today());
-        }).sort((a, b) => (dayIndex(dayKeyOf(a.due)) || 0) - (dayIndex(dayKeyOf(b.due)) || 0))[0] || null;
+            const d = dayIndex(g.due), t = dayIndex(today());
+            return d != null && t != null && d >= t;
+        }).sort((a, b) => (dayIndex(a.due) || 0) - (dayIndex(b.due) || 0))[0] || null;
         const dayGoals = open.filter(g => g.horizon === "day");
         return {
             has: true, count: all.length, open, overdue, closest,
@@ -428,7 +448,9 @@
 
     /* ---------------- АНАЛИЗ: ПРИВЫЧКИ ----------------
        Ожидаемо habits.js: state.habits = [{id,name,kind,unit,dailyLimit,...}],
-       state.habitLog = [{date, habitId, count}]. */
+       state.habitLog = [{date, habitId, count}].
+       Единица «сигарет» в ежедневном лимите — это штуки, их пишут понятным
+       числом; «затяжек» в день может быть сотни, их и считаем «мелкими» (habitIsLight). */
     function habitsAnalysis() {
         const defs = list(st().habits).map(h => obj(h)).filter(h => typeof h.name === "string" && h.name);
         const log = list(st().habitLog).map(e => {
@@ -464,7 +486,7 @@
             });
         });
 
-        const broken = items.filter(i => i.over && i.light);
+        const broken = items.filter(i => i.over);
         const logsToday = log.some(e => e.ago === 0);
         const defsMissing = !defs.length && log.length > 0;
         return {
@@ -493,30 +515,40 @@
         return { done, cur, total: lessons.length, doneCount: done.length };
     }
 
-    /* Незавершённая часть курса: точный следующий модуль + сколько осталось. */
+    /* Незавершённая часть курса: точный следующий модуль + сколько осталось.
+       Два вида курсов: обычные (c.lessons, прогресс по модулям) и
+       «дневные» (c.hasDayPlan, c.days, прогресс по дням через englishDay/
+       englishMax) — у второго lessons нет вообще, поэтому проверку
+       c.hasDayPlan делаем ДО проверки lessons. */
     function coursePick(c) {
         if (!c || typeof c.id !== "string" || typeof c.title !== "string") return null;
         const prog = courseProgressOf(c);
+
+        if (c.hasDayPlan === true) {
+            const days = list(c.days);
+            const totalDays = days.length || 30;
+            const dayCur = num(st().englishDay, 1, 400) || 1;
+            const dayMax = num(st().englishMax, 1, 400) || 1;
+            let dayNo = Math.max(dayCur, dayMax);
+            if (dayNo > totalDays) dayNo = totalDays;
+            if (dayNo < 1) dayNo = 1;
+            const dayRow = days.find(d => num(obj(d).day) === dayNo) || days[dayNo - 1];
+            const title = dayRow && typeof obj(dayRow).title === "string" ? obj(dayRow).title : "";
+            return {
+                id: c.id, title: String(c.title), pillar: c.pillar,
+                xp: num(c.xp, 0) || 0,
+                moduleNo: dayNo, totalModules: totalDays,
+                nextTitle: title,
+                remains: Math.max(1, totalDays - dayNo + 1),
+                isDayPlan: true, lessonsLength: totalDays
+            };
+        }
+
         const lessons = list(c.lessons);
         if (!lessons.length) return null;
         let nextIdx = -1;
         for (let i = 0; i < lessons.length; i++) {
             if (prog.done.indexOf(i) === -1) { nextIdx = i; break; }
-        }
-        let dayNo = null;
-        if (typeof c.hasDayPlan !== "undefined" && c.hasDayPlan) {
-            const max = num(st().englishMax, 1, 999) || 1;
-            const day = num(st().englishDay, 1, 999) || 1;
-            dayNo = Math.max(day, max) > list(c.days).length ? list(c.days).length : Math.max(day, max);
-            const dayRow = list(c.days).find(d => num(d.day) === dayNo) || list(c.days)[dayNo - 1];
-            return {
-                id: c.id, title: String(c.title), pillar: c.pillar,
-                xp: num(c.xp, 0) || 0,
-                moduleNo: dayNo, totalModules: list(c.days).length || 30,
-                nextTitle: dayRow && typeof dayRow.title === "string" ? dayRow.title : "",
-                remains: Math.max(1, (list(c.days).length || 30) - dayNo + 1),
-                isDayPlan: true, lessonsLength: lessons.length || 30
-            };
         }
         if (nextIdx < 0) return null;    // курс пройден целиком
         const lesson = obj(lessons[nextIdx]);
@@ -531,12 +563,23 @@
         };
     }
 
+    /* Идентификатор курса приходит из собственного COURSES (id задан в коде
+       приложения), но в разметку он попадает в onclick. Оставляем только
+       [A-Za-z0-9_] — это снимает любую возможность выйти из обработчика,
+       даже если COURSES когда-нибудь начнут грузить с сервера.
+       Возвращает null, если id небезопасен: такой курс просто не предлагаем. */
+    function safeCourseId(id) {
+        const s = String(id == null ? "" : id);
+        return /^[A-Za-z0-9_]{1,64}$/.test(s) ? s : null;
+    }
+
     function courseSet() {
         const done = new Set(list(st().completedCourses).map(String));
         const out = [];
         coursesList().forEach(c => {
             const o = obj(c);
             if (typeof o.id !== "string" || done.has(o.id)) return;
+            if (!safeCourseId(o.id)) return;     // небезопасный id не предлагаем
             const pick = coursePick(o);
             if (pick) out.push(pick);
         });
@@ -679,10 +722,13 @@
         return Math.round(parts.reduce((a, b) => a + b, 0) / parts.length);
     }
 
-    /* Время «сейчас/указанное окно» для блока: сначала слот, потом минимум. */
+    /* Место блока: слот днём имеет смысл только пока он ещё в будущем.
+       Если слот уже прошёл — ставим сразу после текущего блока, а не
+       «в прошлое»: иначе у каждого блока появлялась бы пометка «упущено»,
+       хотя пользователь только открыл коуча. */
     function placeAfter(cursor, slot, min) {
-        let m = Math.max(cursor, slot);
-        if (m < min) m = min;
+        let m = Math.max(cursor, min);
+        if (num(slot) != null && slot >= min) m = Math.max(m, slot);
         return m;
     }
 
@@ -773,8 +819,48 @@
             why.bp = true;
         }
 
-        /* ---------- 3. ВОССТАНОВЛЕНИЕ (мало сна / плохое самочувствие) ---------- */
-        if (sleepLow || bodyLow) {
+        /* ---------- 3. ГЛАВНЫЙ БЛОК: СЛАБЕЙШИЙ ВЕКТОР ----------
+           Собираем его ДО блока восстановления: если главной задачей дня
+           становится сам отдых/движение при слабом ТЕЛЕ, отдельный блок
+           «Восстановление» не нужен — он дублировал бы ту же мысль.
+           Курс выбирается детерминированно: конкретный курс по смыслу вектора
+           → курс по вектору → любой незавершённый по вектору. */
+        const weak = V.weak;
+        const gapText = V.weakGap > 0
+            ? "отставание от среднего " + Math.round(V.weakGap) + " XP"
+            : "все векторы равны — начинаем с первого";
+        const weakPick = matchCourse(
+            weak === "inner_state" ? ["c_meditation"] : [],
+            [weak],
+            weak === "mind" ? "english|мнемо|памят|эрудит|логик|наук|чтени|скорочт" :
+            weak === "inner_state" ? "медитац|стресс|дыхан" :
+            weak === "body" ? "сила|тело|сон" :
+            weak === "career" ? "время|переговор|деньг|бизнес|финанс" :
+            "общени|переговор|речь|эмоц"
+        );
+        const weakBlock = buildCourseBlock(weakPick, {
+            dur: (sleepLow || bpHigh) ? 15 : sleepSoft ? 20 : 25,
+            tag: "ГЛАВНАЯ ЗАДАЧА ДНЯ",
+            prep: '',
+            why: "слабый вектор — " + V.weakRu + " (" + Math.round(pillarXpSafe(weak)) + " XP, " + gapText + ")"
+        });
+        // Слабый вектор — тело: отдельной тренировки ниже не будет (это был бы дубль),
+        // поэтому главным блоком ставим не «модуль курса», а конкретное движение;
+        // курс по телу остаётся запасным вариантом на следующий день.
+        let mainBlock = weakBlock;
+        if (weak === "body") {
+            const mv = buildBodyBlock(A, { sleepLow, sleepSoft, bpHigh, sport: A.interests.sport, weakIsBody: true, whyList: [] });
+            if (mv) {
+                mv.why = "слабый вектор — " + V.weakRu + " (" + Math.round(pillarXpSafe(weak)) + " XP, " + gapText + ")";
+                mv.icon = "🎯";
+                mainBlock = mv;
+            }
+        }
+        // главный блок сам по себе восстановительный — значит отдых уже учтён
+        const mainCoversRecovery = !!(mainBlock && sleepLow && weak === "body");
+
+        /* ---------- 4. ВОССТАНОВЛЕНИЕ (мало сна / плохое самочувствие) ---------- */
+        if ((sleepLow || bodyLow) && !mainCoversRecovery) {
             const at = showTime(placeAfter(cursor, nm, nm), hr);
             const sameDay = A.sleep.last && A.sleep.last.ago === 0;
             pushBlock(blocks, {
@@ -799,39 +885,19 @@
             why.sleep = true;
         }
 
-        /* ---------- 4. ГЛАВНЫЙ БЛОК: СЛАБЕЙШИЙ ВЕКТОР ----------
-           Основной блок дня. Мера нагрузки зависит от состояния (см. выше). */
-        const weak = V.weak;
-        const gapText = V.weakGap > 0
-            ? "отставание от среднего " + Math.round(V.weakGap) + " XP"
-            : "все векторы равны — начинаем с первого";
-        const weakPick = matchCourse(
-            weak === "inner_state" ? ["c_meditation"] : [],
-            [weak],
-            weak === "mind" ? "english|памят|эрудит|логик" :
-            weak === "inner_state" ? "медитац|стресс|дыхан" :
-            weak === "body" ? "тело|сил|сон" :
-            weak === "career" ? "время|переговор|деньг|бизнес|финанс" :
-            "общени|переговор|речь|эмоц"
-        );
-        const weakBlock = buildCourseBlock(weakPick, {
-            dur: (sleepLow || bpHigh) ? 15 : sleepSoft ? 20 : 25,
-            tag: "ГЛАВНАЯ ЗАДАЧА ДНЯ",
-            prep: '',
-            why: "слабый вектор — " + V.weakRu + " (" + Math.round(pillarXpSafe(weak)) + " XP, " + gapText + ")"
-        });
-        if (weakBlock) {
+        /* ---------- 6. СТАВИМ ГЛАВНЫЙ БЛОК В ПЛАН ---------- */
+        if (mainBlock) {
             const at = placeAfter(cursor, nm, nm);
-            weakBlock.min = at;
-            weakBlock.time = showTime(at, hr);
-            weakBlock.icon = "🎯";
-            blocks.push(weakBlock);
-            cursor = at + weakBlock.duration + 5;
+            mainBlock.min = at;
+            mainBlock.time = showTime(at, hr);
+            mainBlock.icon = mainBlock.icon || "🎯";
+            blocks.push(mainBlock);
+            cursor = at + mainBlock.duration + 5;
             why.weak = true;
             factor.weak = true;
         }
 
-        /* ---------- 5. ТЕЛО ---------- */
+        /* ---------- 7. ТЕЛО ---------- */
         const sport = A.interests.sport;
         const bodyHint = A.work.sit ? "размяться после сидения" : "";
         const needStretch = A.work.sit || A.records.count < 2 || A.interests.pillarSet.has("body");
@@ -844,7 +910,10 @@
                 A.records.count ? "рекорды силы: " + A.records.count + " из " + A.records.total : ""
             ].filter(Boolean)
         });
-        if (bodyBlock) {
+        // Если тело уже получило главный блок дня, отдельную тренировку не дублируем —
+        // иначе в плане стоят два силовых блока вместо одного.
+        const bodyAlreadyMain = !!(mainBlock && weak === "body");
+        if (bodyBlock && !bodyAlreadyMain) {
             const slot = bodyBlock.slot;
             const at = placeAfter(cursor, slot, nm);
             bodyBlock.min = at;
@@ -853,9 +922,12 @@
             cursor = Math.max(cursor, at + bodyBlock.duration + 5);
             if (A.work.sit) why.work = true;
             if (sport) why.interests = true;
+        } else if (bodyBlock && weakBlock && weak === "body") {
+            // блок тела «поглощён» главной задачей — интерес к спорту всё равно учтён в ней
+            if (sport) why.interests = true;
         }
 
-        /* ---------- 6. РАЗМИНКА (сидячая работа) ---------- */
+        /* ---------- 8. РАЗМИНКА (сидячая работа) ---------- */
         if (A.work.sit) {
             const at = placeAfter(cursor, 14 * 60, nm);
             blocks.push({
@@ -888,7 +960,7 @@
             }
         }
 
-        /* ---------- 7. НАСТРОЕНИЕ (падение или низкий день — мягко) ---------- */
+        /* ---------- 9. НАСТРОЕНИЕ (падение или низкий день — мягко) ---------- */
         if (A.mood.has && (A.mood.falling || A.mood.lowToday)) {
             const at = placeAfter(cursor, hr >= MOOD_GAP ? nm : 18 * 60, nm);
             const soft = A.mood.lowToday;
@@ -912,7 +984,7 @@
             // настроение есть, но его мало — просим отметить (это данные для завтра)
         }
 
-        /* ---------- 8. ПРОСРОЧЕННЫЕ ЦЕЛИ ---------- */
+        /* ---------- 10. ПРОСРОЧЕННЫЕ ЦЕЛИ ---------- */
         if (A.goals.overdue.length) {
             const g = A.goals.overdue[0];
             const at = placeAfter(cursor, hr >= 11 ? nm : 11 * 60, nm);
@@ -963,7 +1035,7 @@
             cursor = Math.max(cursor, at + 5);
         }
 
-        /* ---------- 9. ПРИВЫЧКИ: не пропусти два дня подряд ---------- */
+        /* ---------- 11. ПРИВЫЧКИ: не пропусти два дня подряд ---------- */
         if (A.habits.broken.length) {
             const w = A.habits.worst;
             const at = placeAfter(cursor, hr >= 17 ? nm : 19 * 60, nm);
@@ -999,9 +1071,9 @@
             cursor = Math.max(cursor, at + 2);
         }
 
-        /* ---------- 10. ГЛАВНЫЙ ВЕКТОР (закрепляем сильное) ---------- */
-        const strongPick = matchCourse([], [strong], null);
-        if (!V.allZero && strongPick && strongPick.id !== (weakPick && weakPick.id) && !factorsFull(factor) && strong !== weak) {
+        /* ---------- 12. ГЛАВНЫЙ ВЕКТОР (закрепляем сильное) ---------- */
+        const strongPick = matchCourse([], [V.strong], null);
+        if (!V.allZero && strongPick && strongPick.id !== (weakPick && weakPick.id) && !factorsFull(factor) && V.strong !== weak) {
             const cb = buildCourseBlock(strongPick, {
                 dur: (sleepLow || bpHigh) ? 10 : 15,
                 tag: "ЗАКРЕПЛЕНИЕ",
@@ -1016,7 +1088,7 @@
             }
         }
 
-        /* ---------- 11. СОЦИУМ (если он и есть слабый вектор) ---------- */
+        /* ---------- 13. СОЦИУМ (если он и есть слабый вектор) ---------- */
         if (weak === "connections") {
             const at = placeAfter(cursor, 19 * 60, nm);
             blocks.push({
@@ -1033,7 +1105,7 @@
             why.weak = true;
         }
 
-        /* ---------- 12. ЗАДАНИЯ ДНЯ ---------- */
+        /* ---------- 14. ЗАДАНИЯ ДНЯ ---------- */
         const q = A.quests;
         if (q.list.length && q.done < q.total) {
             const left = q.list.filter(x => list(st().quests.done).indexOf(String(obj(x).id)) === -1 && today() === (st().quests && st().quests.date));
@@ -1055,7 +1127,7 @@
             }
         }
 
-        /* ---------- 13. РЕЖИМ СНА (вечером) ---------- */
+        /* ---------- 15. РЕЖИМ СНА (вечером) ---------- */
         const bedTime = sleepBedTarget(A);
         if (hr >= 18) {
             const at = Math.max(cursor, bedTime);
@@ -1099,7 +1171,7 @@
             b.next = next ? next.time : (i === blocks.length - 1 ? "после плана" : "—");
         });
 
-        /* ---------- 15. ФОКУС, ПРОГНОЗ, ОКНО, ПРАВИЛА ---------- */
+        /* ---------- 17. ФОКУС, ПРОГНОЗ, ОКНО, ПРАВИЛА ---------- */
         const focusWhy = focusReason(A, { weakPick, sleepLow, bpHigh });
         const win = A.quests.total > A.quests.done ? A.quests.total - A.quests.done : 0;
         const xpNow = blocks.filter(b => !b.passed && !b.missed).reduce((a, b) => a + (b.xp || 0), 0);
@@ -1202,6 +1274,8 @@
 
     function buildCourseBlock(pick, opts) {
         if (!pick) return null;
+        const cid = safeCourseId(pick.id);
+        if (!cid) return null;                   // небезопасный id не попадает в onclick
         const dur = clamp(opts.dur || 20, 5, 60);
         const mods = pick.isDayPlan ? ("день " + pick.moduleNo + " из " + pick.totalModules) : ("модуль " + pick.moduleNo + " из " + pick.totalModules);
         const nextTitle = pick.nextTitle ? " «" + pick.nextTitle + "»" : "";
@@ -1209,13 +1283,14 @@
         if (pick.isDayPlan) {
             const vocab = (function () {
                 const c = coursesList().find(x => obj(x).id === pick.id);
-                const dayRow = c && list(c.days).find(d => num(d.day) === pick.moduleNo);
-                const v = dayRow && list(dayRow.vocab);
-                if (!v || !v.length) return "";
-                return " Выпишите " + v.slice(0, 5).map(p => obj(p)[0]).filter(Boolean).join(", ") + " и вслух повторите каждое 3 раза.";
+                const dayRow = c && list(c.days).find(d => num(obj(d).day) === pick.moduleNo);
+                const v = dayRow ? list(obj(dayRow).vocab) : [];
+                const words = v.map(p => String(obj(p)[0] || "")).filter(Boolean);
+                if (!words.length) return "";
+                return " Выпишите слова: " + words.join(", ") + " — и вслух повторите каждое 3 раза.";
             })();
-            detail = dur + " минут: " + mods + " курса «" + pick.title + "»." + nextTitle
-                + (nextTitle ? "" : "") + vocab;
+            detail = dur + " минут: " + mods + " курса «" + pick.title + "»" + nextTitle
+                + ". Прочитайте урок, проговорите вслух и отметьте день." + vocab;
         } else {
             detail = dur + " минут: " + mods + " курса «" + pick.title + "»" + nextTitle + ", прочитайте раздел, закройте и объясните своими словами вслух — 2 минуты. Затем ответьте на вопросы теста по этому модулю.";
             if (opts.prep) detail += " " + opts.prep;
@@ -1229,7 +1304,7 @@
             goal: "модуль " + pick.moduleNo + " засчитан",
             duration: dur,
             xp: Math.round(dur * XP_PER_MIN),
-            action: "openCourse('" + pick.id + "')",
+            action: "openCourse('" + cid + "')",
             actionLabel: "ОТКРЫТЬ КУРС",
             courseId: pick.id,
             excerpt: pick.title
@@ -1245,11 +1320,23 @@
         ].filter(Boolean).join(" ");
 
         if (o.sleepLow) {
-            title = "Лёгкое движение: 20 минут на воздухе";
-            detail = "Спокойная ходьба 20 минут в комфортном темпе. Никаких ускорений и силовых — после короткого сна это не восстановит, а добьёт. " + (spec || "");
-            why = "ночь " + r1(A.sleep.last.hours) + " ч — нагрузка снижена";
-            goal = "20 минут ходьбы";
-            dur = 20; xp = 10;
+            if (o.weakIsBody) {
+                // Короткий сон + слабое тело: не ставим рядом «отдых» и «ходьбу» —
+                // это две версии одного и того же. Один спокойный блок на воздухе.
+                title = "ГЛАВНАЯ ЗАДАЧА ДНЯ: восстановление 25 минут на воздухе";
+                detail = "Спокойная ходьба 20 минут в комфортном темпе, затем 5 минут лечь и выдохнуть. "
+                    + "Никаких ускорений и силовых: после " + r1(A.sleep.last.hours) + " ч сна тело набирает "
+                    + "силу через восстановление, а не через перегрузку. " + (spec || "");
+                why = "ночь " + r1(A.sleep.last.hours) + " ч — тело восстанавливаем, а не нагружаем";
+                goal = "25 минут восстановления";
+                dur = 25; xp = 12;
+            } else {
+                title = "Лёгкое движение: 20 минут на воздухе";
+                detail = "Спокойная ходьба 20 минут в комфортном темпе. Никаких ускорений и силовых — после короткого сна это не восстановит, а добьёт. " + (spec || "");
+                why = "ночь " + r1(A.sleep.last.hours) + " ч — нагрузка снижена";
+                goal = "20 минут ходьбы";
+                dur = 20; xp = 10;
+            }
         } else if (o.bpHigh) {
             title = "Спокойная ходьба 20 минут, без рывков";
             detail = "Ровный темп, ровное дыхание, без бега и подъёмов по лестнице. " + (spec || "") + " Нагрузку будем наращивать, когда давление вернётся к вашему комфортному.";
@@ -1480,7 +1567,7 @@
         const xp = b.xp ? `<span class="c2-xp">+${b.xp} XP</span>` : "";
         const why = b.why ? `<div class="c2-why"><span class="c2-why-k">ПОЧЕМУ:</span> ${esc(b.why)}</div>` : "";
         const act = b.action
-            ? `<button class="t-btn c2-act" onclick="${esc(b.action)}">${esc(b.actionLabel || "ОТКРЫТЬ")}</button>`
+            ? `<button class="t-btn c2-act" onclick="${attrJs(b.action)}">${esc(b.actionLabel || "ОТКРЫТЬ")}</button>`
             : "";
         // textContent у числа и hhmm — безопасно; статус из констант
         return `<div class="c2-block${b.passed ? " passed" : ""}" style="--c2c:${color}; animation-delay:${(i * 60)}ms;">

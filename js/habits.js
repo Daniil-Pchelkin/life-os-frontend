@@ -317,24 +317,30 @@
         return count > h.dailyLimit;
     }
 
-    /* Срыв в конкретный день: либо превышен лимит, либо (для вредной
-       привычки без лимита) была хотя бы одна отметка. */
+    /* Срыв в конкретный день — по правилу «дня без превышения»:
+       привычка вредная, лимит задан, и отметок больше лимита.
+       День без записей считается днём с нулём отметок, то есть НЕ срывом
+       (0 не превышает положительный лимит). Трактовка должна совпадать
+       с isOver — иначе серия и «дни воздержания» считались бы по-разному.
+       Привычка без заданного лимита со срывом не считается: сравнивать
+       не с чем. */
     function isSlip(idx, h, dateKey) {
-        var c = countOn(idx, dateKey, h.id);
         if (h.kind === "good") return false;
-        if (h.dailyLimit !== null) return c > h.dailyLimit;
-        return c > 0;
+        if (h.dailyLimit === null) return false;
+        return countOn(idx, dateKey, h.id) > h.dailyLimit;
     }
 
     /* Дни воздержания (для денег и «дней без срыва»).
        Начало отсчёта — quitDate, если он задан; иначе день начала
        ведения привычки. Отсчитываем только ЗАВЕРШЁННЫЕ дни: если считать
        и сегодняшний, сумма росла бы даже в момент, когда человек
-       только что нажал «+1». */
+       только что нажал «+1».
+       Срывом считаем и превышение лимита, и любую отметку: если у
+       привычки цена, то каждая единица — это потраченные деньги, а не
+       только «перебор» сверх допустимого. */
     function abstainDays(idx, h, today) {
         var start = h.quitDate || h.startedAt;
         if (!isDateKey(start)) return 0;
-        var finish = shiftDay(today, -1);            // вчера, включительно
         var span = daysBetween(start, today);        // сегодня - start
         if (span <= 0) return 0;
         // предохранитель: даже при неверной дате цикл конечен
@@ -343,12 +349,13 @@
         for (var i = 1; i <= limit; i++) {
             var day = shiftDay(today, -i);           // идём назад от вчера
             if (day < start) break;
-            if (isSlip(idx, h, day)) break;
+            if (countOn(idx, day, h.id) > 0 || isSlip(idx, h, day)) break;
             ok++;
         }
         if (limit < span) {
-            // очень длинная история: остаток считаем без поштучного перебора
-            ok = Math.max(ok, span);
+            // очень длинная история: остаток без поштучного перебора,
+            // но без утверждений о днях, которые не проверены
+            ok = Math.max(ok, limit);
         }
         return ok;
     }
@@ -385,13 +392,17 @@
        Идём от вчера назад по календарю — БЕЗ skip-логики: день без записей
        считается днём с нулём отметок и серию не разрывает (0 не превышает
        лимит). Разрывает только реальное превышение. Сегодняшний день в
-       серию не входит, пока он не закончился. */
+       серию не входит, пока он не закончился.
+       Отсчёт — от начала ведения привычки: до этой даты отметок не было,
+       и засчитывать эти дни как «дни без превышения» было бы ошибкой —
+       человек ещё не начал счёт. */
     function currentStreak(idx, h, today) {
         if (h.kind === "good") return 0;
+        var from = h.startedAt;
         var n = 0;
         for (var i = 1; i <= MAX_SERIES_DAYS; i++) {
             var day = shiftDay(today, -i);
-            if (day < h.startedAt) break;
+            if (!isDateKey(from) || day < from) break;
             if (isOver(h, countOn(idx, day, h.id))) break;
             n++;
         }
@@ -430,19 +441,30 @@
 
     /* Среднее в день за N последних завершённых дней (сегодня не входит,
        иначе неполный день занижал бы среднее). Плюс тренд: сравнение
-       второй и первой половины окна. */
+       второй и первой половины окна.
+       cur — отметки за новую половину окна (ближе к сегодня),
+       prev — за старую половину.
+       При нечётном окне половины делим так, чтобы новая была не шире
+       старой (cur <= prev): иначе «7/2» давало 3 против 4 дней и ровный
+       ряд показывал ложное снижение. */
     function windowAverage(idx, habits, today, days) {
+        var half = Math.floor(days / 2);
+        var curLen = half;                 // новая половина
+        var prevLen = days - half;         // старая половина (>= новой)
         var cur = 0;
         var prev = 0;
-        var half = Math.floor(days / 2);
         for (var i = 1; i <= days; i++) {
             var d = shiftDay(today, -i);
             var v = totalOn(idx, habits, d);
-            if (i <= half) cur += v; else prev += v;
+            if (i <= curLen) cur += v; else prev += v;
         }
+        var avgCur = curLen > 0 ? cur / curLen : 0;
+        var avgPrev = prevLen > 0 ? prev / prevLen : 0;
         return {
-            avg: cur / days,
-            trend: half > 0 ? (cur - prev) / half : 0   // + значит отметок стало больше
+            // делим СУММУ ОБЕИХ половин на полное окно
+            avg: (cur + prev) / days,
+            // сравнение СРЕДНИХ по половинам: + значит отметок стало больше
+            trend: (avgCur - avgPrev)
         };
     }
 
@@ -549,11 +571,19 @@
         var countsToday = 0;
         var savedTotal = 0;
         var slipYesterday = null;
-        habits.forEach(function (h) {
-            countsToday += countOn(idx, h.id, today);
-            if (isSlip(idx, h, shiftDay(today, -1))) slipYesterday = h.name;
+        rows.forEach(function (r) {
+            countsToday += r.todayCount;
+            savedTotal += r.saved.money;
         });
-        rows.forEach(function (r) { savedTotal += r.saved.money; });
+        // срыв вчера: сообщаем один раз, но называем привычку с самой длинной
+        // текущей серией — так фраза относится к самому заметному счёту
+        var slipRows = rows.filter(function (r) {
+            return isSlip(idx, r.habit, shiftDay(today, -1));
+        });
+        if (slipRows.length) {
+            slipRows.sort(function (a, b) { return b.currentStreak - a.currentStreak; });
+            slipYesterday = slipRows[0].habit.name;
+        }
 
         // «Сегодня под контролем» — ни один лимит не превышен прямо сейчас
         var totalStreak = 0;
@@ -895,7 +925,7 @@
                         '<div class="hb-sub">' + kindTxt + ' · ' + esc(limitTxt) + '</div>' +
                     '</div>' +
                     '<div class="hb-count">' + esc(String(row.todayCount)) +
-                        '<small>СЕГОДНЯ' + esc(unit ? esc(unit).toUpperCase() : "") + '</small>' +
+                        '<small>СЕГОДНЯ' + (unit ? esc(unit.toUpperCase()) : "") + '</small>' +
                     '</div>' +
                 '</div>' +
                 '<div class="hb-row">' +

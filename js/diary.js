@@ -647,8 +647,7 @@
     // Полная отрисовка вкладки.
     function renderDiary() {
         if (typeof document === "undefined" || !document.getElementById) return;
-        const view = document.getElementById(VIEW_ID);
-        if (!view) return;
+        if (!document.getElementById(VIEW_ID)) return;
         ensureView();
         renderStats();
         renderSearchCount();
@@ -704,7 +703,10 @@
 
         // Пустую запись без текста, настроения и тегов не храним: иначе
         // каждое открытие вкладки создавало бы «пустую» заметку на сегодня.
-        if (!entry.text && !entry.tags.length && entry.mood === null) {
+        // Чужие изменения не затираем: если запись была и до вызова, а
+        // пользователь её сознательно очистил (признак — тронутая шкала
+        // настроения или очищенное поле), — только тогда удаляем.
+        if (!entry.text && !entry.tags.length && entry.mood === null && (existing || ui.moodPicked)) {
             removeEntry(date);
         }
 
@@ -777,13 +779,24 @@
     }
 
     // Явное сохранение кнопкой — без ожидания дебаунса.
+    // После сохранения поле НЕ перезаполняем: (1) лишний «прыжок» курсора
+    // посреди набора; (2) если запись на дату успели изменить не через поля
+    // ввода (например, другой код дописал её), перезаливка из state молча
+    // стёрла бы свежие данные. Поправляем только поле даты, если оно
+    // рассинхронизировалось с выбранной датой.
     function saveNow() {
         const saved = flushDiarySave();
+        if (typeof document !== "undefined" && document.getElementById) {
+            const dateInput = document.getElementById("d-date");
+            const date = selectedDate();
+            if (dateInput && dateInput.value !== date) dateInput.value = date;
+        }
         click(saved ? 660 : 440);
         toast(saved ? "ЗАПИСЬ СОХРАНЕНА" : "НЕТ ИЗМЕНЕНИЙ");
-        fillEditor();
         renderList();
         renderStats();
+        renderSearchCount();
+        setSaveLabel();
     }
 
     function deleteCurrent() {
