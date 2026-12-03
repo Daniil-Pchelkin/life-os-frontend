@@ -1463,6 +1463,7 @@
 
         <!-- ВКЛАДКА 3: АРЕНА -->
         <section id="view-arena" class="view">
+            <div id="arena-panel"></div>
 
             <div class="t-panel">
                 <div class="micro-row">
@@ -8948,6 +8949,7 @@
         }
 
         function renderArena() {
+            if (window.ArenaModule && window.ArenaModule.render) { try { window.ArenaModule.render(); } catch (e) {} }
             const opts = [{ id: "total", label: "ОБЩИЙ" }, ...PILLARS.map(p => ({ id: p.id, label: p.short }))];
             document.getElementById("lb-filters").innerHTML = opts.map(o => `
                 <button class="t-btn ${state.lbFilter === o.id ? 't-btn-amber' : ''}" onclick="setLbFilter('${o.id}')">${o.label}</button>
@@ -10199,6 +10201,7 @@
             "coach2",      // улучшенный коуч
             "consent",     // согласие на обработку персональных данных
             "nav",         // навигация: 4 главных вкладки + меню «ЕЩЁ»
+            "arena",       // арена: блиц, споры, рейтинг
         ];
         window.__MODULES = window.__MODULES || {};
 
