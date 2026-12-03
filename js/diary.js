@@ -445,11 +445,20 @@
         num.textContent = "09";
         btn.appendChild(num);
         btn.appendChild(document.createTextNode("ДНЕВНИК"));
-        btnsToBind.push(btn);
+        // Кнопки в доке в index.html работают через inline-onclick
+        // (switchView('...')), а этот обработчик у нас свой. Ставим явный
+        // onclick, чтобы клик открывал вкладку. Раньше кнопка только
+        // создавалась и складывалась в btnsToBind, который нигде не
+        // использовался, — поэтому клик ничего не делал.
+        btn.onclick = function () {
+            try { switchView("diary"); } catch (e) {
+                if (typeof console !== "undefined" && console.warn) {
+                    console.warn("[diary] не удалось открыть вкладку:", e && e.message);
+                }
+            }
+        };
         dock.appendChild(btn);
     }
-
-    const btnsToBind = [];
 
     // Секция вкладки. Статическая разметка: пользовательских данных в ней
     // нет. Лист записей и внутренние блоки заполняются отдельно.

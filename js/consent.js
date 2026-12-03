@@ -296,6 +296,19 @@
         "  font-family:'JetBrains Mono',monospace; color:var(--text,#e8e4da);",
         "}",
         "#consent-gate.consent-gate.open{ display:flex; animation:consentFade .2s ease; }",
+        /* Окно полного текста (#consent-reader) — такой же оверлей, но у него
+           ДРУГОЙ id, поэтому правила выше (#consent-gate…) на него не
+           действовали: элемент оставался обычным блоком в потоке документа и
+           не скрывался после закрытия. Задаём ему ту же базовую геометрию,
+           скрытие по умолчанию и показ через .open. */
+        ".consent-gate{",
+        "  position:fixed; inset:0; z-index:1000;",
+        "  flex-direction:column; align-items:center; justify-content:center;",
+        "  padding:14px; background:rgba(5,5,7,0.94);",
+        "  font-family:'JetBrains Mono',monospace; color:var(--text,#e8e4da);",
+        "  display:none;",
+        "}",
+        ".consent-gate.open{ display:flex; animation:consentFade .2s ease; }",
         "@keyframes consentFade{ from{opacity:0;} to{opacity:1;} }",
         ".consent-box{",
         "  width:100%; max-width:480px; max-height:92vh; display:flex; flex-direction:column;",
@@ -630,13 +643,16 @@
             acceptedAt: new Date().toISOString()
         };
         saveNow();
-        closeReader();
         ОТКАЗ = false;
         unlock();
         refreshSettingsPanel();
         if (hasFn("renderAll")) {
             try { window.renderAll(); } catch (e) {}
         }
+        // Окно полного текста закрываем ПОСЛЕДНИМ: unlock()/renderAll() не
+        // должны вернуть его обратно на экран. И снимаем .open, и
+        // прячем элемент явно — на случай, если CSS-правило не применилось.
+        closeReader();
         toast("СОГЛАСИЕ ПРИНЯТО");
         return true;
     }
@@ -696,6 +712,9 @@
         buildReader();
         var панель = byId(ЧИТАЛКА_ID);
         if (!панель) return;
+        // Снимаем inline display:none, выставленный closeReader(), иначе
+        // окно больше не откроется второй раз.
+        try { if (панель.style) панель.style.display = ""; } catch (e) {}
         try { панель.classList.add("open"); } catch (e) {}
     }
 
@@ -703,6 +722,9 @@
         var панель = byId(ЧИТАЛКА_ID);
         if (!панель) return;
         try { панель.classList.remove("open"); } catch (e) {}
+        // Страховка: если стили почему-то не применились, .open сам по себе
+        // ничего не скроет. Явно убираем элемент с экрана.
+        try { if (панель.style) панель.style.display = "none"; } catch (e) {}
     }
 
     /* ------------------------------------------------------------------
