@@ -21,20 +21,22 @@
     if (window.__NAV && window.__NAV.__installed) return;
 
     /* Главные разделы: остаются в доке. Порядок = порядок на экране. */
-    var PRIMARY = ["home", "courses", "arena", "profile"];
+    var PRIMARY = ["home", "courses", "arena", "vocab", "profile"];
 
     /* Оформление пунктов меню «ЕЩЁ»: короткая подпись и иконка.
        Неизвестная вкладка получит подпись из своей кнопки дока. */
     var META = {
+        vocab: { label: "РЕЧЬ", icon: "◍", hint: "слова, скороговорки, дикция" },
         health: { label: "ЗДОРОВЬЕ", icon: "♥", hint: "давление, пульс, сон" },
         records: { label: "РЕКОРДЫ", icon: "★", hint: "личные достижения" },
         coach: { label: "КОУЧ", icon: "◆", hint: "план на день" },
         goals: { label: "ЦЕЛИ", icon: "◎", hint: "год, месяц, день" },
         diary: { label: "ДНЕВНИК", icon: "✎", hint: "личные записи" },
-        habits: { label: "ПРИВЫЧКИ", icon: "◈", hint: "учёт и графики" }
+        habits: { label: "ПРИВЫЧКИ", icon: "◈", hint: "учёт и графики" },
+        finance: { label: "ФИНАНСЫ", icon: "₽", hint: "траты, статистика, советник" }
     };
 
-    var ORDER = ["health", "records", "coach", "goals", "diary", "habits"];
+    var ORDER = ["finance", "health", "records", "coach", "goals", "diary", "habits"];
 
     var sheet = null;      // элемент шторки
     var isOpen = false;

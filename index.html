@@ -863,6 +863,13 @@
                         0 0 16px rgba(226, 190, 125, 0.12);
         }
 
+        /* Завершённый курс горит зелёным и на главной:
+           в «Сканере» полоска прогресса и число курсов тоже зелёные. */
+        .kpi-done-green {
+            color: #5ed685 !important;
+            text-shadow: 0 0 10px rgba(94, 214, 133, 0.35);
+        }
+
         /* Пульсирующее свечение для важных элементов */
         .pulse-glow {
             animation: pulseGlow 2.4s ease-in-out infinite;
@@ -1047,6 +1054,80 @@
         .course-card:active {
             transform: scale(0.985);
             box-shadow: 0 0 18px rgba(226, 190, 125, 0.16);
+        }
+
+        /* ===== ЗАВЕРШЁННЫЙ КУРС ГОРИТ ЗЕЛЁНЫМ =====
+           Курс считается пройденным, когда сдан тест (state.completedCourses)
+           ИЛИ пройдены все модули курса. Раньше «ПРОЙДЕНО» было только
+           подписью в углу — на длинном списке глаз её не цеплял.
+           Теперь карточка целиком меняет цвет: рамка, фон, свечение,
+           уголок-галочка и зелёная полоска прогресса. */
+        .course-card.is-done {
+            border-color: rgba(94, 214, 133, 0.55);
+            background:
+                linear-gradient(180deg, rgba(94, 214, 133, 0.07), rgba(94, 214, 133, 0.02)),
+                var(--bg-panel-2);
+            box-shadow: 0 0 0 1px rgba(94, 214, 133, 0.10),
+                        0 0 22px rgba(94, 214, 133, 0.10);
+            position: relative;
+            overflow: hidden;
+        }
+        /* Уголок-галочка в правом верхнем углу */
+        .course-card.is-done::after {
+            content: "✓";
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 26px;
+            height: 26px;
+            background: #5ed685;
+            color: #06210f;
+            font-size: 14px;
+            font-weight: 700;
+            line-height: 26px;
+            text-align: center;
+            clip-path: polygon(0 0, 100% 0, 100% 100%);
+            padding-left: 8px;
+            padding-top: 2px;
+            z-index: 2;
+        }
+        .course-card.is-done .course-img {
+            filter: sepia(0.05) contrast(1.05) brightness(0.95) saturate(1.15);
+        }
+        .course-card.is-done .course-title {
+            color: #8ce0a8 !important;
+        }
+        .course-card.is-done .course-done-tag {
+            color: #5ed685;
+            border: 1px solid rgba(94, 214, 133, 0.5);
+            padding: 0 4px;
+            font-weight: 700;
+        }
+        /* Кнопка в завершённом курсе — зелёная, а не «янтарная» */
+        .t-btn.t-btn-done {
+            background: rgba(94, 214, 133, 0.14);
+            color: #8ce0a8;
+            border-color: rgba(94, 214, 133, 0.6);
+        }
+        .t-btn.t-btn-done:hover {
+            background: rgba(94, 214, 133, 0.24);
+            border-color: #5ed685;
+        }
+        /* Полоска «сколько модулей пройдено» — тоже зелёная */
+        .course-mini-bar {
+            height: 3px;
+            background: var(--line);
+            margin-top: 6px;
+            position: relative;
+        }
+        .course-mini-bar > i {
+            display: block;
+            height: 100%;
+            background: var(--amber);
+            width: 0;
+        }
+        .course-card.is-done .course-mini-bar > i {
+            background: #5ed685;
         }
 
         /* Строка телеметрии подсвечивается */
@@ -1538,6 +1619,11 @@
             </div>
         </section>
 
+        <!-- ВКЛАДКА: ФИНАНСЫ И КАЛОРИИ -->
+        <section id="view-finance" class="view">
+            <div id="finance-panel"></div>
+        </section>
+
         <!-- ВКЛАДКА 5: ЗДОРОВЬЕ (БИОМЕТРИЯ) -->
         <section id="view-health" class="view">
 
@@ -1654,6 +1740,11 @@
 
         <!-- ВКЛАДКА 6: РЕКОРДЫ -->
 
+        <!-- ВКЛАДКА: РЕЧЬ (словарь, ситуации, скороговорки, дикция) -->
+        <section id="view-vocab" class="view">
+            <div id="vocab-panel"></div>
+        </section>
+
         <!-- ВКЛАДКА: ИИ-КОУЧ -->
         <section id="view-coach" class="view">
             <div class="t-panel">
@@ -1744,10 +1835,12 @@
         <button class="dock-btn active" data-view="home" onclick="switchView('home')"><span class="dock-num">01</span>СКАНЕР</button>
         <button class="dock-btn" data-view="courses" onclick="switchView('courses')"><span class="dock-num">02</span>КУРСЫ</button>
         <button class="dock-btn" data-view="arena" onclick="switchView('arena')"><span class="dock-num">03</span>АРЕНА</button>
-        <button class="dock-btn" data-view="profile" onclick="switchView('profile')"><span class="dock-num">04</span>ПРОФИЛЬ</button>
-        <button class="dock-btn" data-view="health" onclick="switchView('health')"><span class="dock-num">05</span>ЗДОРОВЬЕ</button>
-        <button class="dock-btn" data-view="records" onclick="switchView('records')"><span class="dock-num">06</span>РЕКОРДЫ</button>
-        <button class="dock-btn" data-view="coach" onclick="switchView('coach')"><span class="dock-num">07</span>КОУЧ</button>
+        <button class="dock-btn" data-view="vocab" onclick="switchView('vocab')"><span class="dock-num">04</span>РЕЧЬ</button>
+        <button class="dock-btn" data-view="profile" onclick="switchView('profile')"><span class="dock-num">05</span>ПРОФИЛЬ</button>
+        <button class="dock-btn" data-view="health" onclick="switchView('health')"><span class="dock-num">06</span>ЗДОРОВЬЕ</button>
+        <button class="dock-btn" data-view="records" onclick="switchView('records')"><span class="dock-num">07</span>РЕКОРДЫ</button>
+        <button class="dock-btn" data-view="coach" onclick="switchView('coach')"><span class="dock-num">08</span>КОУЧ</button>
+        <button class="dock-btn" data-view="finance" onclick="switchView('finance')"><span class="dock-num">09</span>ФИНАНСЫ</button>
 
     </nav>
 
@@ -7510,6 +7603,11 @@
                 });
             }
 
+            // модули-расширения: сохраняем как есть, нормализует каждый модуль сам
+            if (parsed.modules && typeof parsed.modules === "object" && !Array.isArray(parsed.modules)) {
+                out.modules = parsed.modules;
+            }
+
             return out;
         }
 
@@ -7677,7 +7775,7 @@
         }
 
         function switchView(name) {
-            const order = ["home", "courses", "arena", "profile", "health", "records", "coach"];
+            const order = ["home", "courses", "arena", "vocab", "finance", "profile", "health", "records", "coach"];
             const cur = (document.querySelector(".dock-btn.active") || {}).dataset;
             const dir = cur && order.indexOf(name) > order.indexOf(cur.view) ? "right" : "left";
             playTabSwitch(dir);
@@ -7795,6 +7893,13 @@
 
             document.getElementById("ui-streak").innerText = `${state.streak} ДН`;
             document.getElementById("kpi-courses").innerText = `${state.completedCourses.length}/${COURSES.length}`;
+            /* Когда всё пройдено — счётчик курсов горит зелёным (как и карточки). */
+            const kpiEl = document.getElementById("kpi-courses");
+            const allDone = COURSES.length > 0 && state.completedCourses.length >= COURSES.length;
+            if (kpiEl) {
+                kpiEl.classList.toggle("kpi-done-green", allDone);
+                kpiEl.title = allDone ? "Все курсы пройдены" : "";
+            }
             document.getElementById("top-progress").style.width = `${Math.min(100, Math.max(15, (total % 250) / 2.5))}%`;
             document.getElementById("vital-balance").innerText = (36.5 + (total / 400)).toFixed(1);
         }
@@ -7886,21 +7991,32 @@
             const list = COURSES.filter(c => state.courseFilter === "all" || c.pillar === state.courseFilter);
             document.getElementById("courses-list").innerHTML = list.map(c => {
                 const p = PILLARS.find(x => x.id === c.pillar) || PILLARS[0];
-                const isDone = state.completedCourses.includes(c.id);
+                // «Пройден» = сдан тест ИЛИ все модули закрыты. Второй случай
+                // важен: человек мог пройти все модули, но ещё не дойти до теста —
+                // курс для него фактически изучен. У курса без модулей «все
+                // модули закрыты» не наступает: 0 >= 0 дало бы ложную зелёную
+                // отметку сразу при открытии списка.
+                const isDone = state.completedCourses.includes(c.id)
+                    || ((c.lessons || []).length > 0 && courseAllDone(c));
+                const totalLessons = (c.lessons && c.lessons.length) || 0;
+                const doneLessons = totalLessons ? Math.min(courseDoneCount(c), totalLessons) : 0;
+                const pct = isDone ? 100 : (totalLessons ? Math.round((doneLessons / totalLessons) * 100) : 0);
                 return `
-                    <div class="course-card">
+                    <div class="course-card ${isDone ? 'is-done' : ''}">
                         <img src="${escHtml(safeUrl(c.image))}" alt="${escHtml(c.title)}" class="course-img">
                         <div class="course-body">
                             <div>
                                 <div style="display:flex; justify-content:space-between; font-size:9px; color:var(--amber); margin-bottom:4px;">
                                     <span>${p.code} // ${p.short}${c.duration ? ' // ' + c.duration : ''}</span>
-                                    <span>${isDone ? '[ПРОЙДЕНО]' : `+${c.xp} XP`}</span>
+                                    <span class="${isDone ? 'course-done-tag' : ''}">${isDone ? '[ПРОЙДЕНО]' : `+${c.xp} XP`}</span>
                                 </div>
-                                <div style="font-size:13px; font-weight:700; color:var(--amber-bright); margin-bottom:4px;">${c.title}</div>
-                                <div style="font-size:10px; color:var(--ash); line-height:1.4;">${c.desc}</div>
+                                <div class="course-title" style="font-size:13px; font-weight:700; color:var(--amber-bright); margin-bottom:4px;">${escHtml(c.title)}</div>
+                                <div style="font-size:10px; color:var(--ash); line-height:1.4;">${escHtml(c.desc)}</div>
+                                ${totalLessons ? `<div class="course-mini-bar" title="Модулей пройдено: ${doneLessons} из ${totalLessons}"><i style="width:${pct}%;"></i></div>
+                                <div style="font-size:9px; color:${isDone ? '#5ed685' : 'var(--ash)'}; margin-top:3px;">МОДУЛИ ${doneLessons}/${totalLessons}${isDone ? ' // КУРС ЗАВЕРШЁН' : ''}</div>` : ''}
                             </div>
-                            <button class="t-btn ${isDone ? '' : 't-btn-amber'}" onclick="openCourse('${c.id}')">
-                                ${isDone ? 'ПОВТОРИТЬ МАТЕРИАЛ' : 'ИЗУЧИТЬ И СДАТЬ ТЕСТ'}
+                            <button class="t-btn ${isDone ? 't-btn-done' : 't-btn-amber'}" onclick="openCourse('${c.id}')">
+                                ${isDone ? '✓ ПОВТОРИТЬ МАТЕРИАЛ' : 'ИЗУЧИТЬ И СДАТЬ ТЕСТ'}
                             </button>
                         </div>
                     </div>
@@ -8063,12 +8179,12 @@
             const durAttr = Number(l.videoDuration) > 0 ? ` data-duration="${Number(l.videoDuration)}"` : "";
 
             document.getElementById("mc-body").innerHTML = `
-                <div class="mod-lock-bar ${unlocked ? 'open' : ''}">
+                <div class="mod-lock-bar ${allDone ? 'open' : (unlocked ? 'open' : '')}" style="${allDone ? 'border-color:rgba(94,214,133,.6); background:rgba(94,214,133,.08); color:#8ce0a8;' : ''}">
                     <span style="font-size:15px;">${allDone ? "✓" : "▣"}</span>
-                    <span style="flex:1;">МОДУЛЬ ${cur + 1} ИЗ ${total} // ПРОЙДЕНО ${done}</span>
-                    <span style="color:var(--amber);">${Math.round((done / total) * 100)}%</span>
+                    <span style="flex:1;">${allDone ? "КУРС ЗАВЕРШЁН // ВСЕ " + total + " МОДУЛЕЙ" : "МОДУЛЬ " + (cur + 1) + " ИЗ " + total + " // ПРОЙДЕНО " + done}</span>
+                    <span style="color:${allDone ? '#5ed685' : 'var(--amber)'};">${Math.round((done / total) * 100)}%</span>
                 </div>
-                <div class="day-progress"><div class="day-progress-fill" style="width:${(done / total) * 100}%;"></div></div>
+                <div class="day-progress"><div class="day-progress-fill" style="width:${(done / total) * 100}%; background:${allDone ? '#5ed685' : 'var(--amber)'};"></div></div>
                 <div class="mod-chip-row">
                     ${c.lessons.map((_, i) => {
                         const d = isLessonDone(c, i);
@@ -8931,6 +9047,10 @@
                 state.selectedPillar = c.pillar;
                 saveState();
                 renderAll();
+                /* Курс подсветился зелёным — коротко объясняем, что это значит. */
+                if (courseAllDone(c) || state.completedCourses.includes(c.id)) {
+                    setTimeout(() => showToast("КУРС ЗАВЕРШЁН // ОТМЕЧЕН ЗЕЛЁНЫМ"), 1400);
+                }
                 return;
             } else {
                 playSuccessChord();
@@ -8950,6 +9070,12 @@
 
         function renderArena() {
             if (window.ArenaModule && window.ArenaModule.render) { try { window.ArenaModule.render(); } catch (e) {} }
+            // Финансы и калории: живут в одной вкладке «ФИНАНСЫ».
+            // Каждый модуль сам находит свою панель и не падает, если её нет.
+            try { if (window.FinanceModule && typeof window.FinanceModule.render === "function") window.FinanceModule.render(); } catch (e) {}
+            try { if (window.CaloriesModule && typeof window.CaloriesModule.render === "function") window.CaloriesModule.render(); } catch (e) {}
+            // Журнал симптомов и анализ организма — первый блок вкладки «ЗДОРОВЬЕ».
+            try { if (window.Health2Module && typeof window.Health2Module.render === "function") window.Health2Module.render(); } catch (e) {}
             const opts = [{ id: "total", label: "ОБЩИЙ" }, ...PILLARS.map(p => ({ id: p.id, label: p.short }))];
             document.getElementById("lb-filters").innerHTML = opts.map(o => `
                 <button class="t-btn ${state.lbFilter === o.id ? 't-btn-amber' : ''}" onclick="setLbFilter('${o.id}')">${o.label}</button>
@@ -9130,6 +9256,7 @@
             renderTeleTable();
             renderCourses();
             renderArena();
+            try { if (window.VocabModule && typeof window.VocabModule.render === "function") window.VocabModule.render(); } catch (e) { }
             renderProfile();
             renderHealth();
             renderRecords();
@@ -10211,6 +10338,12 @@
             "consent",     // согласие на обработку персональных данных
             "nav",         // навигация: 4 главных вкладки + меню «ЕЩЁ»
             "arena",       // арена: блиц, споры, рейтинг
+            "vocab_data",  // речь: базовый материал (данные, грузится первым)
+            "vocab_extra", // речь: дополнительный материал (данные)
+            "vocab",       // речь: словарь, ситуации, скороговорки, дикция
+            "health2",     // здоровье: журнал симптомов и анализ организма
+            "finance",     // финансы: учёт трат, статистика, советник
+            "calories",    // калории: счётчик по фото и вручную
         ];
         window.__MODULES = window.__MODULES || {};
 
