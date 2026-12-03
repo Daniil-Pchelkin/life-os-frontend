@@ -225,6 +225,111 @@
             color: var(--amber-bright);
         }
 
+        /* Помощник на главной: скажи фразу — запишется в разделы */
+        .assistant-panel { margin-bottom: 12px; }
+
+        .assist-hint {
+            font-size: 10px;
+            color: var(--ash);
+            line-height: 1.5;
+            margin-bottom: 8px;
+        }
+
+        .assist-input-row {
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+        }
+
+        .assist-input {
+            flex: 1;
+            min-width: 0;
+            resize: vertical;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid var(--line-bright);
+            color: var(--amber-bright);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            padding: 8px;
+            line-height: 1.4;
+        }
+
+        .assist-input:focus {
+            outline: none;
+            border-color: var(--amber);
+            background: rgba(226, 190, 125, 0.06);
+        }
+
+        .assist-mic {
+            width: 52px;
+            flex: 0 0 52px;
+            background: transparent;
+            border: 1px solid var(--line-bright);
+            color: var(--amber);
+            font-size: 20px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .assist-mic:hover { border-color: var(--amber); background: rgba(226, 190, 125, 0.1); }
+        .assist-mic.listening {
+            border-color: #e07a5f;
+            color: #e07a5f;
+            animation: assistPulse 1s ease-in-out infinite;
+        }
+
+        @keyframes assistPulse {
+            0%, 100% { background: rgba(224, 122, 95, 0.08); }
+            50% { background: rgba(224, 122, 95, 0.26); }
+        }
+
+        .assist-actions {
+            display: flex;
+            gap: 6px;
+            margin-top: 8px;
+            flex-wrap: wrap;
+        }
+
+        .assist-btn { flex: 1; min-width: 96px; }
+        .assist-btn[hidden] { display: none; }
+
+        .assist-btn-ghost { color: var(--ash); }
+        .assist-btn-ghost:hover { color: var(--amber); }
+
+        .assist-result {
+            margin-top: 10px;
+            border: 1px solid var(--line-bright);
+            border-left: 2px solid var(--amber);
+            padding: 8px 10px;
+            font-size: 11px;
+            line-height: 1.6;
+            color: var(--amber-bright);
+            background: rgba(226, 190, 125, 0.05);
+        }
+
+        .assist-result .assist-line { white-space: pre-wrap; word-break: break-word; }
+        .assist-result .assist-warn { color: var(--ash); font-size: 10px; margin-top: 4px; }
+
+        .assist-examples {
+            margin-top: 8px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+
+        .assist-example-chip {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 9px;
+            color: var(--ash);
+            border: 1px solid var(--line);
+            background: transparent;
+            padding: 4px 6px;
+            cursor: pointer;
+            text-align: left;
+        }
+
+        .assist-example-chip:hover { color: var(--amber); border-color: var(--amber); }
+
         /* Main 2-column HUD Grid */
         .hud-grid {
             display: grid;
@@ -1430,6 +1535,31 @@
 
         <!-- ВКЛАДКА 1: СКАНЕР (ГЛАВНАЯ) -->
         <section id="view-home" class="view active">
+            <!-- ПОМОЩНИК: скажи фразу — запишется в нужный раздел -->
+            <div class="t-panel assistant-panel" id="assistant-panel">
+                <div class="micro-row">
+                    <span>ПОМОЩНИК // СКАЖИ ФРАЗОЙ</span>
+                    <span id="assist-count">ПРИМЕРЫ</span>
+                </div>
+                <div class="assist-hint" id="assist-hint">
+                    Скажи или напиши обычной фразой — я сам разложу по разделам:
+                    здоровье, финансы, калории, привычки, цели, дневник.
+                </div>
+                <div class="assist-input-row">
+                    <textarea id="assist-text" class="assist-input" rows="2"
+                              placeholder="голова болит и температура 38,5" maxlength="1200"></textarea>
+                    <button type="button" class="assist-mic" id="assist-mic"
+                            title="Сказать голосом">🎙</button>
+                </div>
+                <div class="assist-actions">
+                    <button type="button" class="t-btn assist-btn" id="assist-understand">ПОНЯТЬ</button>
+                    <button type="button" class="t-btn assist-btn assist-btn-ghost" id="assist-save" hidden>СОХРАНИТЬ</button>
+                    <button type="button" class="t-btn assist-btn assist-btn-ghost" id="assist-examples">ПРИМЕРЫ</button>
+                </div>
+                <div class="assist-result" id="assist-result" hidden></div>
+                <div class="assist-examples" id="assist-example-list" hidden></div>
+            </div>
+
             <div class="hud-grid">
                 <!-- ЛЕВАЯ КОЛОНКА: БИО-СКАНЕР -->
                 <div class="t-panel">
@@ -9587,6 +9717,300 @@
             return dotDateToIso(v);
         }
 
+        /* ============================================================
+           ПОМОЩНИК НА ГЛАВНОЙ // «СКАЖИ ФРАЗОЙ»
+           ============================================================
+           Раньше фразу можно было сказать только боту в чате, а в
+           приложении — руками заполнять пять разных разделов. Теперь
+           одна строка на главной понимает обычную речь и раскладывает
+           её по здоровью, финансам, калориям, привычкам, целям и дневнику.
+
+           Разбор делает СЕРВЕР (ai.py) — тот же самый, что у бота. Так
+           человек получает одинаковый результат откуда угодно, а словари
+           симптомов и еды не нужно дублировать в браузере.
+
+           Порядок: ПОНЯТЬ (ничего не пишет) -> СОХРАНИТЬ (пишет). Без
+           подтверждения в базу ничего не уходит: случайно сказанное слово
+           не должно попасть в медицинскую историю. */
+
+        const ASSIST = {
+            text: "",
+            items: [],
+            day: "",
+            busy: false,
+            examples: [],
+            rec: null,
+            lastResult: null,
+        };
+
+        function assistEl(id) { return document.getElementById(id); }
+
+        /* Экранирование под наш контракт: escHtml объявлена ниже по
+           тексту скрипта, но функции поднимаются (hoisting), поэтому
+           вызов из этого места безопасен. */
+        function assistEsc(s) {
+            return String(s == null ? "" : s)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        /* Русский ответ сервера/сети в понятную фразу. */
+        function assistErrText(res) {
+            const status = res && typeof res.status === "number" ? res.status : 0;
+            if (status === 0) return "Нет связи с сервером. Попробуй ещё раз.";
+            if (status === 401) return "Telegram не передаёт подпись. Открой приложение через бота.";
+            if (status === 402) return "Пробный период закончился — нужна подписка.";
+            if (status === 413) return "Прогресс стал слишком большим для сохранения.";
+            if (status === 429) return "Слишком много фраз за день. Попробуй завтра.";
+            if (status === 503) return "Сервер на паузе (просыпается). Повтори через минуту.";
+            return "Не получилось. Код ответа: " + status + ".";
+        }
+
+        function assistResult(html, warn) {
+            const box = assistEl("assist-result");
+            if (!box) return;
+            if (!html) { box.hidden = true; box.innerHTML = ""; return; }
+            box.hidden = false;
+            box.innerHTML = '<div class="assist-line">' + html + '</div>' +
+                (warn ? '<div class="assist-warn">' + assistEsc(warn) + '</div>' : "");
+        }
+
+        function assistShowSave(show) {
+            const btn = assistEl("assist-save");
+            if (btn) btn.hidden = !show;
+        }
+
+        /* Кнопка ПОНЯТЬ: разбор без записи. */
+        async function assistUnderstand() {
+            const box = assistEl("assist-text");
+            const text = box ? box.value.trim() : "";
+            if (!text) { showToast("СКАЖИ ИЛИ НАПИШИ ФРАЗУ"); if (box) box.focus(); return; }
+            if (ASSIST.busy) return;
+
+            ASSIST.busy = true;
+            ASSIST.items = [];
+            ASSIST.day = "";
+            assistShowSave(false);
+            assistResult("РАЗБИРАЮ…");
+            const btn = assistEl("assist-understand");
+            if (btn) btn.disabled = true;
+
+            try {
+                const res = await apiFetch("/assist/parse", { method: "POST", body: { text: text } });
+                if (!res.ok || !res.data) {
+                    assistResult('<span style="color:var(--danger)">' + assistEsc(assistErrText(res)) + '</span>');
+                    return;
+                }
+                const items = Array.isArray(res.data.items) ? res.data.items : [];
+                if (!res.data.understood || !items.length) {
+                    assistResult(
+                        "Не нашёл, что записать.",
+                        "Скажи конкретнее: что болит, сколько сделал, сколько потратил. "
+                        + "Например: «голова болит и температура 38»."
+                    );
+                    return;
+                }
+                ASSIST.text = text;
+                ASSIST.items = items;
+                ASSIST.day = res.data.day || "";
+                assistResult(
+                    '<b>ПОНЯЛ' + (ASSIST.day ? ' · ' + assistEsc(ASSIST.day) : '') + ':</b><br>'
+                    + items.map(function (x) { return '• ' + assistEsc(x); }).join('<br>'),
+                    "Нажми СОХРАНИТЬ — и это попадёт в нужные разделы."
+                );
+                assistShowSave(true);
+            } finally {
+                ASSIST.busy = false;
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        /* Кнопка СОХРАНИТЬ: пишет на сервер и сразу подтягивает состояние. */
+        async function assistSave() {
+            if (ASSIST.busy) return;
+            const text = ASSIST.text || "";
+            if (!text) { showToast("СНАЧАЛА НАЖМИ ПОНЯТЬ"); return; }
+
+            ASSIST.busy = true;
+            assistResult("СОХРАНЯЮ…");
+            const btn = assistEl("assist-save");
+            if (btn) btn.disabled = true;
+
+            try {
+                const res = await apiFetch("/assist/apply", { method: "POST", body: { text: text } });
+                if (!res.ok || !res.data) {
+                    assistResult('<span style="color:var(--danger)">' + assistEsc(assistErrText(res)) + '</span>');
+                    return;
+                }
+                const applied = res.data.applied || {};
+                const total = Object.keys(applied).reduce(function (a, k) {
+                    const v = applied[k];
+                    return a + (typeof v === "number" ? v : 0);
+                }, 0);
+
+                /* Сервер вернул сохранённое состояние — принимаем его,
+                   чтобы на главной сразу обновились цифры. Локальный
+                   прогресс при этом не остаётся «старым» до перезагрузки. */
+                if (res.data.state && typeof res.data.state === "object") {
+                    try {
+                        const merged = mergeServerState(res.data.state);
+                        Object.keys(state).forEach(function (k) { delete state[k]; });
+                        Object.assign(state, merged);
+                        saveStateLocal();
+                        SYNC.lastSaved = new Date();
+                        if (SYNC.failed > 0) SYNC.failed = 0;
+                        updateSyncIndicator();
+                        renderAll();
+                    } catch (e) {}
+                }
+
+                const items = Array.isArray(res.data.items) ? res.data.items : [];
+                assistResult(
+                    '<b style="color:#8fd6b4">ЗАПИСАНО:</b><br>'
+                    + items.map(function (x) { return '• ' + assistEsc(x); }).join('<br>'),
+                    "Открой нужный раздел — запись уже там."
+                );
+                assistShowSave(false);
+                ASSIST.items = [];
+                ASSIST.text = "";
+                const tbox = assistEl("assist-text");
+                if (tbox) tbox.value = "";
+                showToast(total > 0 ? "ЗАПИСАНО" : "СОХРАНЕНО");
+            } finally {
+                ASSIST.busy = false;
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        /* Кнопка ПРИМЕРЫ: подсказки, по нажатию подставляются в поле. */
+        async function assistExamples() {
+            const list = assistEl("assist-example-list");
+            if (!list) return;
+            if (!list.hidden) { list.hidden = true; return; }
+
+            if (!ASSIST.examples.length) {
+                try {
+                    const res = await apiFetch("/assist/examples");
+                    if (res.ok && res.data && Array.isArray(res.data.examples)) {
+                        ASSIST.examples = res.data.examples;
+                    }
+                } catch (e) {}
+            }
+            const fallback = [
+                "«голова болит и температура 38»",
+                "«потратил 1500 на продукты»",
+                "«сделал 10 отжиманий и 30 приседаний»",
+                "«настроение 7, выпил 2 литра воды»"
+            ];
+            const examples = ASSIST.examples.length ? ASSIST.examples : fallback;
+            list.innerHTML = examples.map(function (x) {
+                return '<button type="button" class="assist-example-chip" data-assist-example="'
+                    + assistEsc(x) + '">' + assistEsc(x) + '</button>';
+            }).join("");
+            list.hidden = false;
+
+            list.querySelectorAll("[data-assist-example]").forEach(function (btn) {
+                btn.onclick = function () {
+                    const box = assistEl("assist-text");
+                    if (box) {
+                        box.value = String(btn.getAttribute("data-assist-example") || "")
+                            .replace(/^«|»$/g, "");
+                        box.focus();
+                    }
+                    list.hidden = true;
+                    assistShowSave(false);
+                };
+            });
+        }
+
+        /* Микрофон браузера (Web Speech API). В Telegram WebView он
+           обычно недоступен — тогда честно говорим, что писать надо
+           руками. Ничего не притворяемся: молчащий микрофон хуже
+           честной подсказки. */
+        function assistMicSupported() {
+            return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+        }
+
+        function assistListen() {
+            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const mic = assistEl("assist-mic");
+            const box = assistEl("assist-text");
+            if (!SR) {
+                showToast("ЗДЕСЬ ГОЛОС НЕДОСТУПЕН — НАПИШИ ТЕКСТОМ");
+                if (box) box.focus();
+                return;
+            }
+            if (ASSIST.rec) { try { ASSIST.rec.stop(); } catch (e) {} return; }
+
+            const rec = new SR();
+            rec.lang = "ru-RU";
+            rec.interimResults = false;
+            rec.maxAlternatives = 1;
+            ASSIST.rec = rec;
+            if (mic) mic.classList.add("listening");
+
+            rec.onresult = function (ev) {
+                try {
+                    const said = ev.results[0][0].transcript || "";
+                    if (box && said) box.value = said;
+                } catch (e) {}
+            };
+            rec.onerror = function () { showToast("НЕ РАССЛЫШАЛ — ПОПРОБУЙ ЕЩЁ РАЗ"); };
+            rec.onend = function () {
+                if (mic) mic.classList.remove("listening");
+                ASSIST.rec = null;
+                if (box && box.value.trim()) assistUnderstand();
+            };
+            try { rec.start(); } catch (e) {
+                if (mic) mic.classList.remove("listening");
+                ASSIST.rec = null;
+                showToast("МИКРОФОН НЕ ОТКРЫЛСЯ");
+            }
+        }
+
+        /* Навешивает обработчики один раз при старте. */
+        function initAssistant() {
+            if (window.__assistBound) return;
+            const panel = assistEl("assistant-panel");
+            if (!panel) return;
+            window.__assistBound = true;
+
+            const box = assistEl("assist-text");
+            if (box) {
+                box.addEventListener("input", function () {
+                    if (ASSIST.items.length) {
+                        /* Текст изменили после разбора — сохранение
+                           устарело, надо разобрать заново. */
+                        assistShowSave(false);
+                        assistResult("");
+                    }
+                });
+                /* Enter без Shift — «понять», Shift+Enter — перенос строки. */
+                box.addEventListener("keydown", function (ev) {
+                    if (ev.key === "Enter" && !ev.shiftKey) {
+                        ev.preventDefault();
+                        assistUnderstand();
+                    }
+                });
+            }
+
+            const bUnderstand = assistEl("assist-understand");
+            if (bUnderstand) bUnderstand.onclick = function () { assistUnderstand(); };
+            const bSave = assistEl("assist-save");
+            if (bSave) bSave.onclick = function () { assistSave(); };
+            const bExamples = assistEl("assist-examples");
+            if (bExamples) bExamples.onclick = function () { assistExamples(); };
+            const bMic = assistEl("assist-mic");
+            if (bMic) {
+                if (!assistMicSupported()) bMic.title = "Голос здесь недоступен — напиши текстом";
+                bMic.onclick = function () { assistListen(); };
+            }
+        }
+
+
         function pillarXp(id) {
             return (state.stats && state.stats[id] && Number(state.stats[id].xp)) || 0;
         }
@@ -10305,6 +10729,10 @@
                 } catch (e) {}
             }
             renderAll();
+            // Помощник на главной: навешиваем обработчики один раз.
+            // Делаем это до проверки доступа — поле должно работать
+            // сразу, а не через секунду ожидания сервера.
+            try { initAssistant(); } catch (e) {}
             // Проверяем доступ асинхронно, чтобы не задерживать первый рендер.
             checkAccess()
                 .then(() => {
