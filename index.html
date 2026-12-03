@@ -6894,6 +6894,9 @@
             habitLog: [],
             consent: { accepted: false, version: 0, acceptedAt: null },
             coachPlanCache: null,
+            // счётчик помощника «скажи фразой» — лимит записей в день
+            assistDay: "",
+            assistCount: 0,
             health: { sex: "", age: "", height: "", weight: "", lung: null },
             bpLog: [],
             records: {},
@@ -7737,6 +7740,11 @@
             if (parsed.modules && typeof parsed.modules === "object" && !Array.isArray(parsed.modules)) {
                 out.modules = parsed.modules;
             }
+
+            // Дневной счётчик помощника. Без восстановления счётчик
+            // обнулялся при каждом запуске — и лимит записей не ограничивал.
+            out.assistDay = sanitizeDate(parsed.assistDay);
+            out.assistCount = sanitizeNumber(parsed.assistCount, 0, 0, 100000);
 
             return out;
         }
@@ -9859,6 +9867,15 @@
                         const merged = mergeServerState(res.data.state);
                         Object.keys(state).forEach(function (k) { delete state[k]; });
                         Object.assign(state, merged);
+                        /* Счётчик и дата помощника есть только на сервере.
+                           loadState() их не знает и молча выкинул бы — тогда
+                           следующее сохранение стёрло бы лимит записей. */
+                        if (typeof res.data.state.assistDay === "string") {
+                            state.assistDay = sanitizeDate(res.data.state.assistDay);
+                        }
+                        if (typeof res.data.state.assistCount === "number") {
+                            state.assistCount = sanitizeNumber(res.data.state.assistCount, 0, 0, 100000);
+                        }
                         saveStateLocal();
                         SYNC.lastSaved = new Date();
                         if (SYNC.failed > 0) SYNC.failed = 0;
