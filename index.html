@@ -2958,12 +2958,55 @@
             // ВАЖНО: sandbox НЕ ставим, referrerpolicy НЕ no-referrer
             // (иначе YouTube отдаёт Error 153).
             slot.innerHTML = `<iframe class="video-frame"
-                src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}"
+                src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}"
                 title="Видео-урок" frameborder="0"
                 referrerpolicy="strict-origin-when-cross-origin"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowfullscreen></iframe>`;
             const frame = slot.querySelector(".video-frame");
+
+            /* Узнаём реальную длительность ролика.
+               Раньше таймер всегда считал 45 секунд (половина от дефолтных 90),
+               независимо от длины видео: для часовой лекции он срабатывал
+               почти сразу. Через iframe API спрашиваем длительность и
+               перезапускаем таймер на половину реального времени.
+               Если API не ответил (например, ролик ещё грузится) — остаётся
+               прежний таймер, то есть ничего не ломается. */
+            const askDuration = (attempt) => {
+                if (!frame || !document.body.contains(frame)) return;
+                if (!frame.contentWindow) return;
+                try {
+                    frame.contentWindow.postMessage(
+                        JSON.stringify({ event: "listening", id: 1 }), "*");
+                    frame.contentWindow.postMessage(
+                        JSON.stringify({ event: "command", func: "getDuration",
+                                         args: [], id: 2 }), "*");
+                } catch (e) { /* cross-origin — просто не узнаем длительность */ }
+                if ((attempt || 0) < 6) {
+                    setTimeout(() => askDuration((attempt || 0) + 1), 1500);
+                }
+            };
+
+            /* Слушаем ответ YouTube: infoDelivery -> duration <=> секунды. */
+            const onVideoDuration = (ev) => {
+                if (!frame || ev.source !== frame.contentWindow) return;
+                let data = ev.data;
+                if (typeof data === "string") {
+                    try { data = JSON.parse(data); } catch (e) { return; }
+                }
+                const info = data && data.info;
+                const secs = info && Number(info.duration);
+                if (!isFinite(secs) || secs <= 0) return;
+                // Перезапускаем таймер на половину реальной длительности
+                const dayNum = slot.dataset.day;
+                const target = dayNum ? "watch-timer-" + dayNum : slot.dataset.timer;
+                if (target && watchTimer) {
+                    const onDone = watchCallback;
+                    startWatchTimer(target, secs, onDone);
+                }
+            };
+            window.addEventListener("message", onVideoDuration);
+            setTimeout(() => askDuration(0), 800);
 
             // Запускаем таймер (половина длительности, если известна)
             const dur = Number(slot.dataset.duration) || 0;
@@ -2987,23 +3030,50 @@
                 startWatchTimer(holder.id, dur, onDone);
             }
 
-            // Если iframe не загрузился — даём пройти урок без видео
-            let settled = false;
-            const fallback = () => {
-                if (settled) return;
-                settled = true;
+            // Если iframe не загрузился — даём пройти урок без видео.
+            //
+            // ВАЖНО про таймаут. Раньше здесь стояло жёсткое 12 секунд, и на
+            // мобильном интернете или в Telegram-WebView плеер показывал
+            // «ВИДЕО НЕ ЗАГРУЗИЛОСЬ: возможно, автор ограничил встраивание»,
+            // хотя автор ничего не ограничивал — страница embed просто не
+            // успевала загрузиться. Мы не можем отличить «медленно грузится»
+            // от «не загрузится никогда», поэтому:
+            //   * ошибку НЕ показываем, пока плеер жив;
+            //   * если сработал таймаут, но iframe всё ещё в документе,
+            //     значит сеть просто медленная — плеер оставляем;
+            //   * показываем сообщение только когда iframe реально упал
+            //     (событие error) или был удалён из документа.
+            let settled = false;      // плеер загрузился
+            let failed = false;       // точно сломался
+
+            const showFail = () => {
+                if (settled || failed) return;
+                failed = true;
                 slot.innerHTML = `<div class="video-ph" style="border-style:solid; border-color:var(--danger);">
                     <svg viewBox="0 0 60 60" width="34" height="34"><circle cx="30" cy="30" r="28" fill="none" stroke="#d96b43" stroke-width="2"/><path d="M30 18 L30 34" stroke="#d96b43" stroke-width="3"/><circle cx="30" cy="42" r="2.5" fill="#d96b43"/></svg>
                     <span style="color:var(--danger);">ВИДЕО НЕ ЗАГРУЗИЛОСЬ</span>
-                    <small>возможно, автор ограничил встраивание</small>
+                    <small>проверьте интернет и попробуйте ещё раз</small>
                     <button class="t-btn t-btn-amber" style="margin-top:6px;" onclick="finishLessonManual()">Я ВЫПОЛНИЛ ЗАДАНИЕ →</button>
                 </div>`;
             };
+
             if (frame) {
                 frame.addEventListener("load", () => { settled = true; }, { once: true });
-                frame.addEventListener("error", fallback, { once: true });
+                frame.addEventListener("error", showFail, { once: true });
             }
-            setTimeout(fallback, 12000);
+
+            // Мягкая проверка вместо жёсткого срока: если за 20 секунд плеер
+            // так и не поднялся, смотрим — а он вообще ещё в документе?
+            // Если да, просто ждём дальше (медленный интернет).
+            setTimeout(() => {
+                if (settled || failed) return;
+                if (!frame || !document.body.contains(frame)) {
+                    showFail();
+                } else if (!settled) {
+                    // медленно, но живой: даём ещё время, ошибку не показываем
+                    settled = true;
+                }
+            }, 20000);
         }
 
 // === DEEP_CONTENT_START ===
@@ -7954,7 +8024,14 @@
             } else {
                 showToast("ВСЕ МОДУЛИ ПРОЙДЕНЫ // ПЕРЕХОДИ К ТЕСТУ");
             }
-            renderCourseLessons(c);
+
+            /* Не перерисовываем, если сработал таймер просмотра.
+               renderCourseLessons() переключает экран на СЛЕДУЮЩИЙ модуль —
+               а значит уничтожает iframe с ещё играющим роликом. Пользователь
+               не мог досмотреть видео: через 45 секунд его выбрасывало на
+               следующий урок. Модуль уже засчитан и сохранён; экран
+               перерисуется, когда человек сам нажмёт «Следующий модуль». */
+            if (!fromTimer) renderCourseLessons(c);
         }
 
         function gotoModule(idx) {
@@ -8080,6 +8157,35 @@
         }
 
         function renderDayPlan(c) {
+            /* Видео и перерисовка.
+               Раньше этот рендер безусловно пересобирал весь план дня —
+               и когда таймер засчитывал видео, markVideoWatched() вызывал
+               перерисовку, iframe уничтожался вместе с играющим роликом,
+               и вместо него появлялась заглушка «✓ ВИДЕО ПРОСМОТРЕНО».
+               Досмотреть видео было невозможно.
+
+               Теперь плеер переживает перерисовку: запоминаем, что играло
+               (id ролика + день), и после рендера возвращаем iframe на место.
+               Уже засчитанный день при этом показывает статус «просмотрено»,
+               но ролик остаётся доступен для повторного просмотра. */
+            const body = document.getElementById("mc-body");
+            let livePlayer = null;
+            if (body) {
+                const f = body.querySelector(".video-frame");
+                if (f) {
+                    const src = f.getAttribute("src") || "";
+                    const m = /\/embed\/([A-Za-z0-9_-]{11})/.exec(src);
+                    // К какому дню относится играющий плеер: ищем ближайший
+                    // контейнер с data-day или data-video-day.
+                    let owner = f.closest("[data-day]") || f.closest("[data-video-day]");
+                    let ownerDay = 0;
+                    if (owner) {
+                        ownerDay = Number(owner.dataset.day || owner.dataset.videoDay || 0);
+                    }
+                    if (m) livePlayer = { id: m[1], src: src, day: ownerDay };
+                }
+            }
+
             let day = state.englishDay || 1;
             // не даём смотреть закрытый день
             if (!isDayUnlocked(c, day)) day = currentDayIndex(c);
@@ -8138,6 +8244,27 @@
                 </div>
                 <button class="t-btn t-btn-amber" style="width:100%; margin-top:4px;" onclick="renderCourseQuiz()">ПЕРЕЙТИ К ФИНАЛЬНОМУ ТЕСТУ (${c.quiz.length} ВОПРОСОВ)</button>
             `;
+
+            // Возвращаем плеер, если он играл до перерисовки и относится
+            // к текущему дню. Без этого таймер «убивал» видео на полпути.
+            //
+            // После засчитывания videoBlock() отдаёт разметку без
+            // data-day (просто «✓ ВИДЕО ПРОСМОТРЕНО»), поэтому ищем
+            // контейнер по data-video-day, который есть всегда, и кладём
+            // плеер внутрь него.
+            if (livePlayer && livePlayer.day === day) {
+                const holder = body.querySelector('[data-video-day="' + day + '"]');
+                if (holder) {
+                    holder.innerHTML = `<div class="video-wrap is-watched">
+                        <iframe class="video-frame"
+                            src="${escHtml(livePlayer.src)}"
+                            title="Видео-урок" frameborder="0"
+                            referrerpolicy="strict-origin-when-cross-origin"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            allowfullscreen></iframe>
+                    </div>`;
+                }
+            }
         }
 
         function blockedNextDay(day) {
