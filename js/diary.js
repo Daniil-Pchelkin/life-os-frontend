@@ -600,6 +600,10 @@
                         (mood !== null ? '<span class="d-entry-mood">' + mood + '/10</span>' : "") +
                     '</div>' +
                     (badge ? '<div class="d-entry-badge">' + esc(badge) + '</div>' : "") +
+                    // Текст дневника — самый свободный ввод в приложении:
+                    // он ВСЕГДА проходит esc(); переводы строк сохраняет CSS
+                    // (white-space: pre-wrap), а не <br>, иначе пришлось бы
+                    // вставлять разметку в пользовательскую строку.
                     (e.text
                         ? '<div class="d-entry-text">' + esc(e.text) + '</div>'
                         : '<div class="d-entry-empty">только настроение, без текста</div>') +
