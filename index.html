@@ -24,9 +24,10 @@
         script-src 'self' 'unsafe-inline' https://telegram.org;
         style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
         font-src 'self' https://fonts.gstatic.com data:;
-        img-src 'self' data:;
+        img-src 'self' data: https://*.ytimg.com https://*.ggpht.com;
         frame-src https://www.youtube-nocookie.com https://www.youtube.com;
         connect-src 'self' https://*.onrender.com https://*.vercel.app https://api.telegram.org;
+        media-src 'self' blob: https://*.googlevideo.com https://*.youtube.com https://*.ytimg.com;
         object-src 'none';
         base-uri 'none';
         form-action 'none';
@@ -10070,6 +10071,7 @@
             "habits",      // вредные привычки
             "coach2",      // улучшенный коуч
             "consent",     // согласие на обработку персональных данных
+            "nav",         // навигация: 4 главных вкладки + меню «ЕЩЁ»
         ];
         window.__MODULES = window.__MODULES || {};
 

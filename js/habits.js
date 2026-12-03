@@ -561,7 +561,7 @@
         var rows = habits.map(function (h) {
             return {
                 habit: h,
-                todayCount: countOn(idx, h.id, today),
+                todayCount: countOn(idx, today, h.id),
                 currentStreak: currentStreak(idx, h, today),
                 bestStreak: bestStreak(idx, h, today),
                 saved: savedMoney(idx, log, h, today)
@@ -1115,6 +1115,10 @@
     window.HABITS_remove = function (id) { removeHabit(id); };
     window.HABITS_reset = function (id) { resetToday(id); };
     window.HABITS_render = function () { renderView(); };
+    /* Полная перерисовка: нормализует state, обновляет бейдж в меню и
+       рисует вкладку. Вызывается извне (index.html) после загрузки
+       данных с сервера — чтобы UI не отставал от данных. */
+    window.HABITS_sync = function () { syncView(true); };
 
     /* Для отладки и возможного использования другими модулями:
        чистая арифметика без DOM. */
@@ -1135,40 +1139,91 @@
        ЗАПУСК
        ----------------------------------------------------------------- */
 
-    function boot() {
-        ensureStyle();
-        ensureView();
-        normalizeStore();
-        updateDockBadge();
-        renderView();
+    /* Приводит вкладку привычек в актуальный вид.
 
-        // Подписка на переключение вкладок: switchView из index.html уже
-        // определен, но проверяем тип — модуль должен переживать песочницу.
+       Почему не полагаемся на обёртку window.renderAll: renderAll объявлена
+       в index.html как function внутри <script>, и его собственные вызовы
+       (loadFromServer, switchView) идут НАПРЯМУЮ в эту функцию, минуя
+       window.renderAll. Поэтому обёртка не срабатывала, и после загрузки
+       данных с сервера список и графики оставались старыми — данные менялись,
+       а UI нет.
+
+       Здесь — самостоятельная перерисовка по требованию: её вызывают
+       switchView, переключение видимости, таймер и действия пользователя. */
+    function syncView(force) {
+        try {
+            normalizeStore();
+            updateDockBadge();
+            if (force || viewActive()) renderView();
+        } catch (e) {
+            if (window.console && console.warn) console.warn("[habits] syncView", e);
+        }
+    }
+
+    function boot() {
+        try { ensureStyle(); } catch (e) {}
+        try { ensureView(); } catch (e) {}
+        try { normalizeStore(); } catch (e) {}
+        try { updateDockBadge(); } catch (e) {}
+        try { renderView(); } catch (e) {}
+
+        // Подписка на переключение вкладок.
+        // Обёртка нужна, чтобы при открытии вкладки данные были свежими;
+        // сама функция при этом по-прежнему в index.html.
         if (typeof window.switchView === "function") {
             var original = window.switchView;
             window.switchView = function (name) {
                 var res = original.apply(this, arguments);
-                if (name === "habits") { normalizeStore(); renderView(); }
+                syncView(name === "habits");
                 return res;
             };
         }
 
-        // Сохранения могут прийти с сервера позже (loadFromServer → renderAll).
+        // Плюс обёртка renderAll — на случай, если index.html станет
+        // вызывать его через window.renderAll.
         if (typeof window.renderAll === "function") {
             var originalRender = window.renderAll;
             window.renderAll = function () {
                 var res = originalRender.apply(this, arguments);
-                if (viewActive()) { normalizeStore(); renderView(); }
-                updateDockBadge();
+                syncView();
                 return res;
             };
         }
 
+        // Клики по док-кнопке «ПРИВЫЧКИ»: index.html в своей switchView
+        // снимает .active со всех .view и ставит нужной — но если по каким-то
+        // причинам вкладка не открылась, дорисуем её сами.
+        document.addEventListener("click", function (ev) {
+            try {
+                var t = ev && ev.target;
+                while (t && t.getAttribute) {
+                    if (t.getAttribute("data-view") === "habits") {
+                        // даём switchView из index.html отработать первым
+                        setTimeout(function () { syncView(true); }, 0);
+                        return;
+                    }
+                    t = t.parentNode;
+                }
+            } catch (e) {}
+        }, true);
+
+        // Периодическая сверка: данные могли измениться без нашего участия
+        // (сохранение с другого устройства, возврат на вкладку, смена суток).
+        try {
+            setInterval(function () {
+                if (viewActive()) syncView();
+            }, 5000);
+        } catch (e) {}
+
         document.addEventListener("visibilitychange", function () {
             // возвращаемся в приложение на следующий день — старые цифры
             // за «сегодня» уже неверны
-            if (!document.hidden) { normalizeStore(); updateDockBadge(); refreshIfActive(); }
+            if (!document.hidden) syncView();
         });
+
+        // Вкладку могли открыть до того, как модуль загрузился
+        // (или сразу после загрузки данных с сервера).
+        syncView();
     }
 
     if (document.readyState === "loading") {

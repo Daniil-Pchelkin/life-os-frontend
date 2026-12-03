@@ -53,6 +53,19 @@
 
     var ТЕКСТ_ОКНА = "СОГЛАСИЕ НА ОБРАБОТКУ ПЕРСОНАЛЬНЫХ ДАННЫХ";
 
+    /* Ключ «памятки» о согласии в localStorage.
+
+       Зачем отдельно от state: loadFromServer()/mergeServerState() в
+       index.html пересобирают state из DEFAULT_STATE и копируют поля по
+       белому списку. Если сервер прислал состояние БЕЗ поля consent (старая
+       запись, гонка сохранений, частичный ответ), согласие в state
+       обнулялось — и окно вылезало снова при каждом запуске.
+
+       Здесь лежит независимая отметка: раз пользователь согласился, окно
+       больше не показывается, что бы ни случилось с state. Отзыв согласия
+       (/отзыв старше) эту отметку тоже очищает. */
+    var КЛЮЧ_ПАМЯТКИ = "axiom_consent_v1";
+
     /* ------------------------------------------------------------------
        ОБРАЩЕНИЯ К API index.html
        Всё через typeof: в старом Telegram WebView и в тестовом DOM-шиме
@@ -155,10 +168,70 @@
     }
 
     /* Единственный источник истины «согласие действует».
-       Согласие на старую редакцию текста требует повторного подтверждения. */
+
+       Согласие считается действующим, если оно записано ЛИБО в state,
+       ЛИБО в независимой памятке localStorage. Второе — страховка от
+       потери поля consent при пересборке state (см. КЛЮЧ_ПАМЯТКИ).
+
+       Правило для новой редакции текста сохраняется: если ТЕКУЩАЯ_ВЕРСИЯ
+       выше той, на которую согласились, окно показывается снова. */
     function isAccepted() {
         var c = readConsent();
-        return c.accepted === true && c.version >= ТЕКУЩАЯ_ВЕРСИЯ;
+        if (c.accepted === true && c.version >= ТЕКУЩАЯ_ВЕРСИЯ) return true;
+        var m = readMemo();
+        if (m && m.accepted === true && m.version >= ТЕКУЩАЯ_ВЕРСИЯ) return true;
+        return false;
+    }
+
+    /* Памятка о согласии в localStorage. Битое значение не ломает модуль:
+       при любой ошибке считаем, что памятки нет. */
+    function readMemo() {
+        try {
+            if (typeof localStorage === "undefined" || !localStorage
+                || typeof localStorage.getItem !== "function") return null;
+            var raw = localStorage.getItem(КЛЮЧ_ПАМЯТКИ);
+            if (!raw) return null;
+            var parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+            var c = normalizeConsent(parsed);
+            return (c.accepted === true && c.version > 0) ? c : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function writeMemo(consent) {
+        try {
+            if (typeof localStorage === "undefined" || !localStorage
+                || typeof localStorage.setItem !== "function") return;
+            if (consent && consent.accepted === true) {
+                localStorage.setItem(КЛЮЧ_ПАМЯТКИ, JSON.stringify({
+                    accepted: true,
+                    version: consent.version,
+                    acceptedAt: consent.acceptedAt || null
+                }));
+            } else {
+                localStorage.removeItem(КЛЮЧ_ПАМЯТКИ);
+            }
+        } catch (e) {}
+    }
+
+    /* Возвращает согласие в state принудительно (после пересборки state
+       серверными данными), опираясь на памятку. Нужно, чтобы остальной код
+       видел валидное state.consent, а не пустую заглушку. */
+    function restoreFromMemo() {
+        var st = stateObj();
+        if (!st) return false;
+        var m = readMemo();
+        if (!m) return false;
+        var cur = normalizeConsent(st.consent);
+        if (cur.accepted === true && cur.version >= m.version) return false;
+        st.consent = {
+            accepted: true,
+            version: m.version,
+            acceptedAt: m.acceptedAt || cur.acceptedAt || null
+        };
+        return true;
     }
 
     /* Дата для человека в местном времени: ДД.ММ.ГГГГ ЧЧ:ММ.
@@ -642,6 +715,9 @@
             version: ТЕКУЩАЯ_ВЕРСИЯ,
             acceptedAt: new Date().toISOString()
         };
+        // Памятка пишется ДО saveNow(): если сохранение состояния не удастся
+        // (нет сети, ошибка сервера), окно всё равно больше не покажем.
+        writeMemo(st.consent);
         saveNow();
         ОТКАЗ = false;
         unlock();
@@ -658,11 +734,14 @@
     }
 
     /* Отзыв: отметка снимается, записи остаются. Приложение снова
-       закрывается окном согласия. */
+       закрывается окном согласия.
+       Отзыв — осознанное действие человека, поэтому памятка тоже стирается:
+       иначе восстановление из памятки тут же «вернуло» бы согласие. */
     function revokeConsent() {
         var st = stateObj();
         if (!st) return false;
         st.consent = { accepted: false, version: 0, acceptedAt: null };
+        writeMemo(null);
         saveNow();
         closeModalsSafely();
         refreshSettingsPanel();
@@ -894,8 +973,13 @@
 
     /* Одно место, где решается, блокировать ли приложение. Принятого
        согласия достаточно, чтобы снять блокировку навсегда — «застрять»
-       в окне нельзя. */
+       в окне нельзя.
+
+       Перед проверкой восстанавливаем согласие из памятки: state могли
+       только что пересобрать серверными данными (loadFromServer), и поле
+       consent в нём пропало. Без этого окно появлялось бы повторно. */
     function sync() {
+        try { restoreFromMemo(); } catch (e) {}
         if (isAccepted()) {
             ОТКАЗ = false;
             unlock();
@@ -953,7 +1037,13 @@
         openText: openText,
         accept: acceptConsent,
         revoke: revokeConsent,
-        refresh: sync
+        refresh: sync,
+        /* Возвращает согласие в state, если оно сохранилось в памятке.
+           Вызывается после подмены state серверными данными
+           (loadFromServer -> renderAll). Возвращает true, если что-то
+           восстановлено. */
+        restore: restoreFromMemo,
+        hasAcceptedMemo: function () { return readMemo() !== null; }
     };
 
     if (typeof window !== "undefined") window.__consent = API;
