@@ -393,7 +393,7 @@
         s.salaryDay = (sd !== null && sd >= 1 && sd <= 31) ? sd : null;
 
         var mi = Math.round(num(o.monthIncome, null));
-        s.monthIncome = (mi !== null && mi >= 0 && mi <= 31) ? mi : null;
+        s.monthIncome = (mi !== null && mi > 0) ? mi : null;
 
         var nm = str(o.name, 30).trim();
         if (nm) s.name = nm;
@@ -1409,8 +1409,116 @@
        ================================================================= */
 
     var CSS = [
-        '#finance-panel { padding: 0; }',
-        '.fin-wrap { display: block; }',
+        /* --- каркас: одна колонка, ровно 100% ширины, ничего не ездит ------- */
+        '#finance-panel { padding: 0; max-width: 100%; overflow-x: hidden; }',
+        '.fin-wrap { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }',
+        '.fin-wrap *, .fin-wrap *::before, .fin-wrap *::after { box-sizing: border-box; }',
+        '.fin-wrap { color: var(--text); font-family: inherit; }',
+        '.fin-wrap > .fin-card, .fin-wrap > .fin-tiles, .fin-wrap > .fin-tlight { margin-left: 10px; margin-right: 10px; }',
+        '.fin-wrap > .fin-card { margin-bottom: 10px; }',
+        /* -- кнопки «показать все» и мелкие действия ----------------------- */
+        '.fin-more { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 8px 10px; min-height: 32px; background: transparent; border: 1px dashed var(--line-bright); color: var(--ash); font: inherit; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; }',
+        '.fin-more:active { color: var(--amber); border-color: var(--amber); }',
+        '.fin-addbig { display: block; width: 100%; box-sizing: border-box; margin: 2px 0 10px; padding: 13px 10px; min-height: 46px; background: rgba(226,190,125,0.12); border: 1px solid var(--amber); color: var(--amber-bright); font: inherit; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; cursor: pointer; }',
+        '.fin-addbig:active { background: rgba(226,190,125,0.24); }',
+        /* -- заголовок дня в истории ---------------------------------------- */
+        '.fin-day { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ash); }',
+        '.fin-day b { color: var(--text); font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; }',
+        /* -- полоса долей и категории --------------------------------------- */
+        '.fin-stack { display: flex; width: 100%; height: 10px; border: 1px solid var(--line); overflow: hidden; background: var(--bg-panel-2); }',
+        '.fin-stack i { display: block; height: 100%; min-width: 0; }',
+        '.fin-cat { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "d n m" ". bar bar"; gap: 3px 7px; align-items: center; margin-top: 7px; }',
+        '.fin-cat .d { grid-area: d; width: 8px; height: 8px; border-radius: 50%; }',
+        '.fin-cat .n { grid-area: n; font-size: 11px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }',
+        '.fin-cat .n small { margin-left: 6px; font-size: 9px; color: var(--ash); }',
+        '.fin-cat .m { grid-area: m; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--amber-bright); white-space: nowrap; }',
+        '.fin-cat .bar { grid-area: bar; display: block; width: 100%; height: 3px; background: var(--line); }',
+        '.fin-cat .bar i { display: block; height: 100%; }',
+        '.fin-cat.big .n { font-size: 13px; font-weight: 700; }',
+        '.fin-cat.big .m { font-size: 14px; }',
+        /* -- карточка совета ------------------------------------------------ */
+        '.fin-act { border: 1px solid var(--line); border-left-width: 2px; background: var(--bg-panel-2); padding: 8px 9px; margin-top: 8px; min-width: 0; }',
+        '.fin-act .t { font-size: 11.5px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }',
+        '.fin-act .f { margin-top: 3px; font-size: 10.5px; color: var(--ash); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }',
+        '.fin-act .why, .fin-act .a { margin-top: 6px; font-size: 10px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }',
+        '.fin-act .why b, .fin-act .a b { color: var(--ash); letter-spacing: 0.08em; font-size: 8.5px; }',
+        '.fin-act.warn { border-left-color: var(--amber); }',
+        '.fin-act.danger { border-left-color: var(--danger); }',
+        '.fin-act.ok { border-left-color: #5ed685; }',
+        '.fin-act.info { border-left-color: var(--line-bright); }',
+        /* -- вкладки --------------------------------------------------------- */
+        '.fin-tabs { display: flex; gap: 4px; margin: 0 10px 10px; }',
+        '.fin-tab { flex: 1 1 0; min-width: 0; min-height: 38px; padding: 7px 4px; background: transparent; border: 1px solid var(--line); color: var(--ash); font: inherit; font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+        '.fin-tab.on { color: #0b0b0d; background: var(--amber); border-color: var(--amber); font-weight: 700; }',
+        /* -- маленькая печать о приватности ---------------------------------- */
+        '.fin-priv { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ash); }',
+        '.fin-priv b { color: #5ed685; font-size: 9px; }',
+        /* -- карточка свободных денег и прочее ------------------------------- */
+        '.fin-note { margin-top: 8px; font-size: 9.5px; line-height: 1.45; color: var(--ash); overflow-wrap: anywhere; }',
+        '.fin-empty { padding: 12px 10px; border: 1px dashed var(--line-bright); font-size: 10.5px; line-height: 1.5; color: var(--ash); overflow-wrap: anywhere; }',
+        '.fin-sec { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ash); }',
+        '.fin-sec::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); }',
+        '@media (max-width: 360px) { .fin-tiles { gap: 4px; } .fin-tile { padding: 7px 5px; } .fin-tab { font-size: 7.5px; letter-spacing: 0.03em; padding: 6px 3px; } }',
+        '@media (max-width: 340px) { .fin-bal { font-size: 32px; } .fin-kv .v { font-size: 17px; } .fin-tab { font-size: 8px; letter-spacing: 0.04em; } .fin-split .v { font-size: 14px; } .fin-tile .v { font-size: 17px; } .fin-tile .k { font-size: 7px; } .fin-cat .m { font-size: 10px; } }',
+
+        /* --- плитки верхнего экрана ---------------------------------------- */
+        '.fin-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }',
+        '.fin-tile { border: 1px solid var(--line-bright); background: linear-gradient(165deg, #131317, #0d0d10); padding: 9px 7px 8px; min-width: 0; position: relative; overflow: hidden; }',
+        '.fin-tile .k { font-size: 8px; letter-spacing: 0.12em; color: var(--ash); text-transform: uppercase; line-height: 1.35; min-height: 21px; }',
+        '.fin-tile .v { font-family: "Rajdhani", system-ui, sans-serif; font-size: 21px; line-height: 1.1; font-weight: 700; color: var(--text); margin-top: 3px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }',
+        '.fin-tile .s { font-size: 8px; color: var(--ash); letter-spacing: 0.04em; margin-top: 3px; line-height: 1.35; overflow-wrap: anywhere; }',
+        '.fin-tile .s.bad { color: var(--danger); }',
+        '.fin-tile .s.ok { color: #5ed685; }',
+        '.fin-tile.acc { background: linear-gradient(165deg, rgba(226,190,125,0.16), rgba(226,190,125,0.04)); border-color: var(--amber); }',
+        '.fin-tile.acc .k { color: var(--amber); }',
+        '.fin-tile.acc .v { color: var(--amber-bright); }',
+        '.fin-tile.acc::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 2px; background: var(--amber); }',
+
+        /* --- светофор денег ------------------------------------------------ */
+        '.fin-tlight { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-left-width: 3px; background: var(--bg-panel-2); padding: 8px 10px; margin-bottom: 10px; }',
+        '.fin-tlight .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ash); }',
+        '.fin-tlight .tx { font-size: 10px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; min-width: 0; }',
+        '.fin-tlight .tx b { letter-spacing: 0.08em; }',
+        '.fin-tlight.good { border-left-color: #5ed685; } .fin-tlight.good .dot { background: #5ed685; } .fin-tlight.good .tx b { color: #5ed685; }',
+        '.fin-tlight.mid { border-left-color: var(--amber); } .fin-tlight.mid .dot { background: var(--amber); } .fin-tlight.mid .tx b { color: var(--amber-bright); }',
+        '.fin-tlight.bad { border-left-color: var(--danger); } .fin-tlight.bad .dot { background: var(--danger); } .fin-tlight.bad .tx b { color: var(--danger); }',
+        '.fin-tlight.na { border-left-color: var(--line-bright); }',
+
+        /* --- полоса категорий ---------------------------------------------- */
+        '.fin-stack { display: flex; width: 100%; height: 14px; border: 1px solid var(--line); overflow: hidden; background: #09090b; }',
+        '.fin-stack i { display: block; height: 100%; min-width: 2px; }',
+        '.fin-cat { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); }',
+        '.fin-cat:last-child { border-bottom: 0; }',
+        '.fin-cat .d { width: 8px; height: 8px; align-self: center; }',
+        '.fin-cat .n { font-size: 11px; color: var(--text); min-width: 0; overflow-wrap: anywhere; }',
+        '.fin-cat .n small { color: var(--ash); font-size: 9px; margin-left: 5px; }',
+        '.fin-cat .m { font-size: 11px; font-weight: 700; color: var(--amber-bright); white-space: nowrap; font-variant-numeric: tabular-nums; }',
+        '.fin-cat .bar { grid-column: 2 / span 2; height: 3px; background: #09090b; overflow: hidden; display: flex; }',
+        '.fin-cat .bar i { display: block; height: 100%; }',
+        '.fin-cat.big .n { font-size: 12px; font-weight: 700; }',
+        '.fin-more { display: block; width: 100%; min-height: 34px; margin-top: 6px; background: transparent; border: 1px dashed var(--line-bright); color: var(--ash); font: inherit; font-size: 9px; letter-spacing: 0.1em; cursor: pointer; }',
+        '.fin-more:active { color: var(--amber-bright); border-color: var(--amber); }',
+
+        /* --- советы: коротко, остальное за «ещё N советов» ------------------ */
+        '.fin-act { border: 1px solid var(--line-bright); border-left: 3px solid var(--amber); background: var(--bg-panel-2); padding: 8px 10px; margin-bottom: 6px; }',
+        '.fin-act .t { font-size: 11px; font-weight: 700; color: var(--text); line-height: 1.35; overflow-wrap: anywhere; }',
+        '.fin-act .f { font-family: "Rajdhani", system-ui, sans-serif; font-size: 15px; font-weight: 700; color: var(--amber-bright); margin: 2px 0 0; overflow-wrap: anywhere; }',
+        '.fin-act .why { font-size: 9px; color: var(--ash); line-height: 1.5; margin-top: 4px; overflow-wrap: anywhere; }',
+        '.fin-act .why b { color: var(--amber); }',
+        '.fin-act .a { font-size: 9.5px; color: var(--text); line-height: 1.5; margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 4px; overflow-wrap: anywhere; }',
+        '.fin-act .a b { color: var(--amber); }',
+        '.fin-act.warn { border-left-color: var(--amber); }',
+        '.fin-act.danger { border-left-color: var(--danger); } .fin-act.danger .f { color: var(--danger); }',
+        '.fin-act.ok { border-left-color: #5ed685; }',
+        '.fin-act.info { border-left-color: var(--amber-dim); }',
+
+        /* --- дни в списке операций ----------------------------------------- */
+        '.fin-day { display: flex; justify-content: space-between; gap: 8px; font-size: 8px; letter-spacing: 0.12em; color: var(--ash); text-transform: uppercase; padding: 9px 0 3px; border-bottom: 1px solid var(--line-bright); }',
+        '.fin-day b { color: var(--amber); font-weight: 700; letter-spacing: 0.04em; }',
+        '.fin-addbig { display: block; width: 100%; min-height: 46px; margin-bottom: 8px; background: var(--amber); border: 1px solid var(--amber-bright); color: #0b0b0d; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; cursor: pointer; }',
+        '.fin-addbig:active { transform: scale(0.99); }',
+
+        '.fin-priv { display: flex; align-items: center; gap: 6px; font-size: 9px; color: var(--ash); letter-spacing: 0.04em; margin-bottom: 10px; line-height: 1.4; }',
         '.fin-priv { display: flex; align-items: center; gap: 6px; font-size: 9px; color: var(--ash); letter-spacing: 0.04em; margin-bottom: 10px; line-height: 1.4; }',
         '.fin-priv b { color: var(--amber); font-weight: 700; }',
         '.fin-tabs { display: flex; gap: 4px; margin-bottom: 10px; }',
@@ -1456,9 +1564,9 @@
         '.fin-fld label { display: block; font-size: 8px; color: var(--ash); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 3px; }',
         '.fin-op { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }',
         '.fin-op .body { flex: 1 1 auto; min-width: 0; }',
-        '.fin-op .nm { font-size: 10px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+        '.fin-op .nm { font-size: 11px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
         '.fin-op .sub { font-size: 8px; color: var(--ash); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-        '.fin-op .amt { font-weight: 700; font-size: 11px; white-space: nowrap; }',
+        '.fin-op .amt { font-weight: 700; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }',
         '.fin-op .amt.e { color: var(--danger); }',
         '.fin-op .amt.i { color: #8fbf9f; }',
         '.fin-del { min-width: 40px; min-height: 40px; background: transparent; border: 1px solid var(--line); color: var(--ash); font: inherit; cursor: pointer; }',
@@ -1481,9 +1589,9 @@
         '.fin-legend b { color: var(--text); }',
         '.fin-bars { width: 100%; height: 110px; display: block; }',
         '.fin-bar-lbl { font-size: 8px; fill: var(--ash); font-family: inherit; }',
-        '.fin-empty { padding: 14px 10px; border: 1px dashed var(--line-bright); font-size: 10px; color: var(--ash); line-height: 1.6; text-align: center; }',
+        '.fin-empty { padding: 14px 10px; border: 1px dashed var(--line-bright); font-size: 10px; color: var(--ash); line-height: 1.6; text-align: center; overflow-wrap: anywhere; }',
         '.fin-sec { font-size: 9px; font-weight: 700; letter-spacing: 0.12em; color: var(--amber); margin: 12px 0 6px; text-transform: uppercase; }',
-        '.fin-result { border: 1px solid var(--line-bright); background: #0b0b0e; padding: 9px 10px; margin-top: 8px; font-size: 10px; line-height: 1.6; color: var(--text); }',
+        '.fin-result { border: 1px solid var(--line-bright); background: #0b0b0e; padding: 9px 10px; margin-top: 8px; font-size: 10px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }',
         '.fin-result .big { font-family: "Rajdhani", sans-serif; font-size: 24px; font-weight: 700; color: var(--amber-bright); line-height: 1.1; }',
         '.fin-result .why { color: var(--ash); font-size: 9px; margin-top: 4px; }',
         '.fin-result .err { color: var(--danger); }',
@@ -1491,8 +1599,7 @@
         '.fin-split { display: flex; gap: 6px; margin: 6px 0; }',
         '.fin-split > div { flex: 1 1 0; border: 1px solid var(--line); padding: 6px; min-width: 0; text-align: center; }',
         '.fin-split .k { font-size: 7px; color: var(--ash); letter-spacing: 0.06em; text-transform: uppercase; }',
-        '.fin-split .v { font-family: "Rajdhani", sans-serif; font-size: 17px; font-weight: 700; color: var(--amber-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-        '@media (max-width: 340px) { .fin-bal { font-size: 32px; } .fin-kv .v { font-size: 17px; } .fin-tab { font-size: 8px; letter-spacing: 0.04em; } .fin-split .v { font-size: 14px; } }'
+        '.fin-split .v { font-family: "Rajdhani", sans-serif; font-size: 17px; font-weight: 700; color: var(--amber-bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }'
     ].join("\n");
 
     function injectCss() {
@@ -1516,13 +1623,20 @@
         calc: "runway",       // какой калькулятор открыт
         kind: "expense",      // Что записываем
         cat: "food",
-        form: { amount: "", date: "", note: "" },
+        form: { amount: "", date: "", note: "", askOpen: false },
         lastAdvice: null,
         calcInput: {},
         calcResult: null,
         balanceOpen: false,
         confirmDel: "",
-        salaryOpen: false
+        salaryOpen: false,
+        /* -- вид верхнего экрана: что показано сразу, а что за кнопкой ------ */
+        openForm: false,      // форма «новая трата» развёрнута
+        catsOpen: false,      // «показать все» категории
+        adviceOpen: false,    // «показать все» советы
+        monthsOpen: false,    // «показать все» месяцы
+        listsOpen: false,     // «показать все» операции и регулярные платежи
+        advDetails: {}        // какие советы раскрыты («почему так»)
     };
 
     var DOM = { panel: null, listeners: false };
@@ -1533,11 +1647,11 @@
 
     function getPanel() {
         var p = byId("finance-panel");
-        if (p) return p;
-        if (DOM.panel && DOM.panel.parentNode) return DOM.panel;
-        return null;
+        return p || null;
     }
 
+    /* Наша панель живёт в секции «ФИНАНСЫ». Если index.html её не дал —
+       создаём сами и вкладываем в секцию, как и раньше. */
     function ensurePanel() {
         try {
             if (typeof document === "undefined" || !document) return false;
@@ -1545,11 +1659,10 @@
             if (p) { DOM.panel = p; bind(); return true; }
             var section = byId("view-finance");
             if (!section || typeof document.createElement !== "function") return false;
-            p = document.createElement("div");
-            p.id = "finance-panel";
-            if (typeof section.insertBefore === "function") section.insertBefore(p, section.firstChild || null);
-            else section.appendChild(p);
-            DOM.panel = p;
+            var el = document.createElement("div");
+            try { el.id = "finance-panel"; } catch (e1) {}
+            try { section.appendChild(el); } catch (e2) {}
+            DOM.panel = el;
             bind();
             return true;
         } catch (e) { return false; }
@@ -1559,66 +1672,184 @@
 
     function h(s) { return esc(s); }
 
+    /* Сколько советов видно на первом экране. Остальные — за одной кнопкой:
+       три конкретных действия читаются, девять — нет. */
+    var ADVICE_SHOWN = 3;
+
+    /* Совет всегда отвечает на ОДИН вопрос и укладывается в три строки:
+       что (заголовок) · цифра · что делать. «Почему» — по кнопке. */
+    function adviceItemHtml(it, i, open) {
+        var lvl = (it.level === "warn" || it.level === "danger" || it.level === "ok" || it.level === "info") ? it.level : "info";
+        var why = String(it.why || "");
+        if (why.length > 220) why = why.slice(0, 217) + "…";
+        var out = '<div class="fin-act ' + lvl + '">' +
+            '<div class="t">' + h(it.title) + '</div>';
+        if (it.fig) out += '<div class="f">' + h(it.fig) + '</div>';
+        if (open) {
+            if (why) out += '<div class="why"><b>ПОЧЕМУ:</b> ' + h(why) + '</div>';
+            if (it.act) out += '<div class="a"><b>ЧТО ДЕЛАТЬ:</b> ' + h(it.act) + '</div>';
+        }
+        out += '<button type="button" class="fin-more" data-fin-act="adv-more" data-i="' + i + '">' +
+            (open ? "СВЕРНУТЬ" : "ПОЧЕМУ ТАК") + '</button>';
+        out += '</div>';
+        return out;
+    }
+
     function adviceHtml(a) {
-        if (!a) return "";
+        if (!a || typeof a !== "object") return "";
         var out = "";
+        var items = Array.isArray(a.items) ? a.items : [];
+        if (!items.length) {
+            out += '<div class="fin-empty">Советов пока нет — запиши пару трат, и советник включится.</div>';
+        } else {
+            var shown = UI.adviceOpen ? items.length : Math.min(items.length, ADVICE_SHOWN);
+            for (var i = 0; i < shown; i++) {
+                if (!items[i] || typeof items[i] !== "object") continue;
+                out += adviceItemHtml(items[i], i, !!UI.advDetails[i]);
+            }
+            if (items.length > ADVICE_SHOWN) {
+                out += '<button type="button" class="fin-more" data-fin-act="adv-more-all">' +
+                    (UI.adviceOpen ? "СВЕРНУТЬ" : "ЕЩЁ " + (items.length - ADVICE_SHOWN) + " СОВЕТА") + '</button>';
+            }
+        }
         var plan = a.plan;
         if (plan && plan.tone !== "none" && (plan.need > 0 || plan.total > 0)) {
-            out += '<div class="fin-sec">' + (a.asked ? "Разбивка " + h(rub(a.asked)) : "Как потратить остаток") + '</div>';
+            out += '<div class="fin-sec">' + h(a.asked ? "Разбивка " + rub(a.asked) : "Как потратить остаток") + '</div>';
             out += '<div class="fin-split">' +
                 '<div><div class="k">нужды</div><div class="v">' + h(fmt(plan.need)) + '</div></div>' +
                 '<div><div class="k">сбережения</div><div class="v">' + h(fmt(plan.save)) + '</div></div>' +
                 '<div><div class="k">свободно</div><div class="v">' + h(fmt(plan.free)) + '</div></div>' +
                 '</div>';
         }
-        var items = a.items || [];
-        for (var i = 0; i < items.length; i++) {
-            var it = items[i];
-            var lvl = (it.level === "warn" || it.level === "danger" || it.level === "ok" || it.level === "info") ? it.level : "info";
-            out += '<div class="fin-advice ' + lvl + '">' +
-                '<div class="t">' + h(it.title) + '</div>' +
-                '<div class="f">' + h(it.fig) + '</div>' +
-                '<div class="w">Почему: ' + h(it.why) + '</div>' +
-                '<div class="a">Что делать: <b>' + h(it.act) + '</b></div>' +
-                '</div>';
-        }
-        if (!items.length) out += '<div class="fin-empty">Советов пока нет.</div>';
         return out;
     }
 
     function tabsHtml() {
-        var t = [["summary", "СВОДКА"], ["ops", "ОПЕРАЦИИ"], ["calc", "РАСЧЁТЫ"]], out = "";
+        var t = [["summary", "ОБЗОР"], ["ops", "ОПЕРАЦИИ"], ["calc", "КАЛЬКУЛЯТОРЫ"]], out = "";
         for (var i = 0; i < t.length; i++) {
             out += '<button type="button" class="fin-tab' + (UI.tab === t[i][0] ? " on" : "") + '" data-fin-tab="' + t[i][0] + '">' + t[i][1] + "</button>";
         }
         return out;
     }
 
+    /* ----------------------------------------------------------------
+       Светофор денег.
+         зелёный  — на руках больше 30% месячного дохода;
+         жёлтый   — 10…30%;
+         красный  — меньше 10%.
+       Слова важнее цвета: «ДЕНЬГИ ЕСТЬ / НА ИСХОДЕ / ВПРИТЫК» стоят рядом.
+       Сравнивать не с чем (нет дохода или баланса) — честно говорим, что
+       нужна цифра, а не красим наугад.
+       ---------------------------------------------------------------- */
+    function moneyLamp(d, ov) {
+        if (ov.balance === null) {
+            return { tone: "na", word: "НЕТ ЦИФРЫ", text: "Укажи баланс и зарплату — покажу, на сколько хватает денег и почему." };
+        }
+        var inc = num(ov.incomeMonth, 0) || 0;
+        var incNow = num(ov.incomeThis, 0) || 0;
+        var base = inc > 0 ? inc : incNow;
+        if (!(base > 0)) {
+            return { tone: "na", word: "БЕЗ ОПОРЫ", text: "Не знаю месячного дохода: запиши зарплату — светофор загорится и объяснит, что делать." };
+        }
+        var share = ov.balance / base;
+        var pctTxt = Math.max(0, Math.round(share * 100));
+        if (ov.balance < 0) {
+            return { tone: "bad", word: "МИНУС", text: "Баланс ушёл в минус. Сначала закрой обязательные платежи, новые траты — только по списку." };
+        }
+        if (share >= 0.3) {
+            return { tone: "good", word: "ДЕНЬГИ ЕСТЬ", text: "На руках " + pctTxt + "% месячного дохода — есть запас. Держи темп ниже " + rub(ov.perDay === null ? 0 : ov.perDay) + " в день." };
+        }
+        if (share >= 0.1) {
+            return { tone: "mid", word: "ТУГО", text: "Осталось " + pctTxt + "% месячного дохода. Лимит " + rub(ov.perDay === null ? 0 : ov.perDay) + " в день, крупные покупки — после зарплаты." };
+        }
+        return { tone: "bad", word: "ВПРИТЫК", text: "Осталось " + pctTxt + "% месячного дохода — меньше десятой части. Только необходимое, остальное на паузу." };
+    }
+
+    /* Три плитки: Баланс · Расход за месяц · Осталось дней.
+       У «осталось дней» подпись меняется: до зарплаты или до конца месяца. */
+    function tilesHtml(d, ov) {
+        var lamp = moneyLamp(d, ov);
+        var balCls = ov.balance !== null && ov.balance < 0;
+        var tiles = '<div class="fin-tiles">';
+
+        tiles += '<div class="fin-tile acc"><div class="k">БАЛАНС</div>' +
+            '<div class="v">' + (ov.balance === null ? "—" : h(rub(ov.balance))) + '</div>' +
+            '<div class="s">' + h(lamp.word) + '</div></div>';
+
+        var delta = "";
+        if (ov.spentPrev > 0) {
+            var diff = ov.spent - ov.spentPrev;
+            var pct = Math.round(diff / ov.spentPrev * 100);
+            delta = (diff > 0 ? "+" : "") + pct + "% к прошлому";
+        } else {
+            delta = ov.opsThis ? ov.opsThis + " " + pluralRu(ov.opsThis, "запись", "записи", "записей") : "пока пусто";
+        }
+        tiles += '<div class="fin-tile"><div class="k">РАСХОД ЗА МЕСЯЦ</div>' +
+            '<div class="v">' + h(rub(ov.spent)) + '</div>' +
+            '<div class="s' + (ov.spentPrev > 0 && ov.spent > ov.spentPrev ? " bad" : "") + '">' + h(delta) + '</div></div>';
+
+        var daysLbl = "ОСТАЛОСЬ ДНЕЙ";
+        var daysNum = ov.salaryIn !== null ? ov.salaryIn : ov.daysLeft;
+        var daysSub = ov.salaryIn !== null
+            ? (ov.salaryIn === 0 ? "зарплата сегодня" : "до зарплаты")
+            : "до конца месяца";
+        tiles += '<div class="fin-tile"><div class="k">' + daysLbl + '</div>' +
+            '<div class="v">' + daysNum + '</div>' +
+            '<div class="s">' + h(daysSub) + '</div></div>';
+
+        tiles += '</div>';
+
+        tiles += '<div class="fin-tlight ' + lamp.tone + '"><span class="dot"></span>' +
+            '<span class="tx"><b>' + h(lamp.word) + '.</b> ' + h(lamp.text) + '</span></div>';
+        return tiles;
+    }
+
+    /* Полоса «куда ушли деньги»: топ-3 крупно, остальное — по кнопке.
+       Вся статистика месяца в одну полоску: один взгляд, никакой таблицы. */
+    function catsHtml(d, ov, total, cats) {
+        var out = '<div class="fin-card"><div class="fin-bal-lbl">Куда ушли деньги · ' + h(monthName(todayParts().m)) + '</div>';
+        out += '<div class="fin-stack">';
+        for (var i = 0; i < cats.length; i++) {
+            var w = total > 0 ? Math.max(1, Math.round(cats[i].sum / total * 1000) / 10) : 0;
+            out += '<i style="width:' + w + '%;background:' + catColor(cats[i].id) + '"></i>';
+        }
+        out += '</div>';
+
+        var shown = UI.catsOpen ? cats.length : Math.min(cats.length, 3);
+        for (i = 0; i < shown; i++) {
+            var c = cats[i], share = total > 0 ? Math.round(c.sum / total * 100) : 0;
+            out += '<div class="fin-cat' + (i === 0 ? " big" : "") + '">' +
+                '<span class="d" style="background:' + catColor(c.id) + '"></span>' +
+                '<span class="n">' + h(catName(c.id)) + '<small>' + share + '%</small></span>' +
+                '<span class="m">' + h(rub(c.sum)) + '</span>' +
+                '<span class="bar"><i style="width:' + Math.max(1, share) + '%;background:' + catColor(c.id) + '"></i></span>' +
+                '</div>';
+        }
+        /* «показать все N» — даже когда видны все три: список открывает
+           проценты и суммы, а не прячет. Кнопка просто становится
+           переключателем «свернуть». */
+        out += '<button type="button" class="fin-more" data-fin-act="cats">' +
+            (UI.catsOpen ? "СВЕРНУТЬ" : "ПОКАЗАТЬ ВСЕ \u00B7 " + cats.length) + '</button>';
+        out += '<div class="fin-note">Средний чек ' + h(rub(ov.avgCheck)) + ' · в день ~' + h(rub(ov.avgDay)) + ' · операций ' + ov.opsThis + '.</div>';
+        out += monthTrendHtml(d);
+        out += '</div>';
+        return out;
+    }
+
+    /* Баланс больше не отдельная гора карточек — это три плитки и одна
+       строка источника. Баланс и зарплату правим маленькими кнопками. */
     function balanceCard(d, ov) {
         var bal = ov.balance;
-        var neg = bal !== null && bal < 0;
-        var src = ov.balanceSource === "explicit" ? "Баланс, который ты указал."
-            : (ov.balanceSource === "forecast" ? "Прогноз: средний доход минус траты этого месяца."
-                : "Баланс не задан — траты не списываются.");
-        var restrictedHint = function (v) {
-            if (v === null || v === undefined) return "Нужны траты или доход в истории.";
-            if (v === Infinity) return "—";
-            return rub(v);
-        };
-        return '<div class="fin-card">' +
-            '<div class="fin-bal-lbl">Сейчас на руках</div>' +
-            '<div class="fin-bal' + (neg ? " neg" : "") + '">' + (bal === null ? "—" : h(fmt(bal))) + ' <small>\u20BD</small></div>' +
-            '<div class="fin-bal-src">' + h(src) + '<br>Остаток до конца месяца: <b style="color:var(--amber)">' + (ov.rest === null ? "—" : h(rub(ov.rest))) + '</b></div>' +
-            '<div class="fin-kv">' +
-            '<div><div class="k">Безопасно в день</div><div class="v amb">' + (ov.perDay === null ? "—" : h(fmt(ov.perDay))) + '</div></div>' +
-            '<div><div class="k">Дней до месяца конца</div><div class="v">' + ov.daysLeft + '</div></div>' +
-            '</div>' +
-            '<div style="height:6px"></div>' +
-            '<button type="button" class="fin-btn mini" data-fin-act="edit-balance">' + (bal === null ? "УКАЗАТЬ БАЛАНС" : "ИЗМЕНИТЬ БАЛАНС") + '</button> ' +
-            '<button type="button" class="fin-btn mini" data-fin-act="edit-salary">ЗАРПЛАТА</button>' +
-            '</div>' +
-            (UI.balanceOpen ? balanceForm(d) : "") +
-            (UI.salaryOpen ? salaryForm(d) : "");
+        var src = ov.balanceSource === "explicit" ? "баланс указан вручную"
+            : (ov.balanceSource === "forecast" ? "прогноз по доходам и тратам"
+                : "баланс не задан — траты не списываются");
+        var out = tilesHtml(d, ov);
+        out += '<div class="fin-row" style="border-bottom:0"><span class="l" style="color:var(--ash)">' + h(src) + '</span>' +
+            '<span class="r"><button type="button" class="fin-btn mini" data-fin-act="edit-balance">БАЛАНС</button> ' +
+            '<button type="button" class="fin-btn mini" data-fin-act="edit-salary">ЗАРПЛАТА</button></span></div>';
+        out += (UI.balanceOpen ? balanceForm(d) : "");
+        out += (UI.salaryOpen ? salaryForm(d) : "");
+        return out;
     }
 
     function balanceForm() {
@@ -1643,35 +1874,121 @@
             '<button type="button" class="fin-btn" data-fin-act="close-salary">ОТМЕНА</button></div></div>';
     }
 
+    /* Первый экран — ответ на четыре вопроса, по одной карточке на вопрос:
+       1) сколько у меня денег (плитки + светофор);
+       2) куда ушли деньги (полоса категорий);
+       3) что сделать прямо сейчас (до 3 советов);
+       4) мои операции (последние дни + кнопка «добавить трату»).
+       Всё остальное — за кнопками «показать все», чтобы не громоздить. */
     function summaryHtml(d, ov) {
         var out = "";
         out += balanceCard(d, ov);
 
-        out += '<div class="fin-card"><div class="fin-bal-lbl">Этот месяц против прошлого</div>';
-        out += '<div class="fin-row"><span class="l">Траты · ' + h(monthName(todayParts().m)) + '</span><span class="r">' + h(rub(ov.spent)) + '</span></div>';
-        out += '<div class="fin-row"><span class="l">Траты · прошлый месяц</span><span class="r">' + (ov.spentPrev > 0 ? h(rub(ov.spentPrev)) : "нет данных") + '</span></div>';
-        if (ov.spentPrev > 0) {
-            var diff = Math.round((ov.spent - ov.spentPrev) * 100) / 100;
-            var plus = diff >= 0;
-            out += '<div class="fin-row"><span class="l">Изменение</span><span class="r ' + (plus ? "bad" : "ok") + '">' +
-                (plus ? "+" : "") + h(rub(diff)) + ' (' + (ov.spentPrev > 0 ? Math.round(diff / ov.spentPrev * 100) : 0) + '%)</span></div>';
-        }
-        out += '<div class="fin-row"><span class="l">Доходы за месяц</span><span class="r ok">' + h(rub(ov.incomeThis)) + '</span></div>';
-        out += '</div>';
-
-        /* Советник */
-        var adv = UI.lastAdvice || advice("expense");
-        out += '<div class="fin-card"><div class="fin-bal-lbl" style="color:var(--amber)">СОВЕТНИК // КАК ПОТРАТИТЬ С УМОМ</div>';
+        /* Советы — раньше статистики: вопрос «что делать прямо сейчас»
+           важнее ответа «куда ушли», а категории и траты остаются ниже. */
+        out += '<div class="fin-card"><div class="fin-bal-lbl" style="color:var(--amber)">ЧТО СДЕЛАТЬ ПРЯМО СЕЙЧАС</div>';
+        var adv = advice("expense");
         var amountVal = UI.form.amount || "";
-        out += '<div class="fin-fld" style="margin-top:8px"><label>Сколько хочешь распределить</label>' +
-            '<input class="fin-input" id="fin-ask-amount" type="text" inputmode="decimal" placeholder="оставь пустым — посчитаю остаток" value="' + h(amountVal) + '"></div>';
-        out += '<button type="button" class="fin-btn amber full" id="fin-advice-btn" data-fin-act="advice">СОВЕТ</button>';
-        out += '<div id="fin-advice-box" style="margin-top:10px">' + adviceHtml(adv) + '</div>';
+        out += '<div id="fin-advice-box">' + adviceHtml(adv) + '</div>';
+        out += '<button type="button" class="fin-more" data-fin-act="ask-toggle">' +
+            (UI.form.askOpen ? "СВЕРНУТЬ РАСЧЁТ" : "РАСПРЕДЕЛИТЬ СУММУ") + '</button>';
+        if (UI.form.askOpen) {
+            out += '<div class="fin-fld"><label>Сколько хочешь распределить</label>' +
+                '<input class="fin-input" id="fin-ask-amount" type="text" inputmode="decimal" placeholder="оставь пустым — посчитаю остаток" value="' + h(amountVal) + '"></div>';
+            out += '<button type="button" class="fin-btn amber full" id="fin-advice-btn" data-fin-act="advice">РАССЧИТАТЬ</button>';
+        }
         out += '<div class="fin-note">Расчёт по последним 30/90 дням твоих записей. Это ориентир, не инвестиционная рекомендация.</div>';
         out += '</div>';
 
-        out += statsHtml(d, ov);
-        out += recurHtml(d);
+        var curExp = expensesOf(monthOps(d.ops, ov.key));
+        var total = sumOf(curExp);
+        var cats = curExp.length ? byCat(curExp) : [];
+        out += cats.length
+            ? catsHtml(d, ov, total, cats)
+            : '<div class="fin-card"><div class="fin-bal-lbl">Куда ушли деньги · ' + h(monthName(todayParts().m)) + '</div>' +
+              '<div class="fin-empty">За этот месяц трат нет. Запиши пару — покажу, на что уходит больше всего.</div></div>';
+
+        out += opsPreviewHtml(d);
+        out += listsHtml(d, ov);
+        return out;
+    }
+
+    /* «Мои операции»: крупная кнопка всегда на виду + последние дни.
+       Форма открывается по кнопке и не занимает пол-экрана, пока не нужна. */
+    function opsPreviewHtml(d) {
+        var out = '<div class="fin-card"><div class="fin-bal-lbl">МОИ ОПЕРАЦИИ</div>';
+        if (!UI.openForm) {
+            out += '<button type="button" class="fin-addbig" data-fin-act="open-form">+ ДОБАВИТЬ ТРАТУ</button>';
+        } else {
+            out += '<button type="button" class="fin-addbig" data-fin-act="open-form">СВЕРНУТЬ ФОРМУ</button>';
+            out += opFormHtml(d);
+        }
+        if (!d.ops.length) {
+            out += '<div class="fin-empty">Пока пусто. Первая трата включит статистику и советник.</div>';
+        } else {
+            var list = d.ops.slice().sort(function (a, b) {
+                var x = String(a.date) + String(a.id), y = String(b.date) + String(b.id);
+                return x < y ? 1 : (x > y ? -1 : 0);
+            });
+            var limit = UI.listsOpen ? list.length : 6;
+            var lastDay = "", shown = 0, i;
+            for (i = 0; i < list.length && shown < limit; i++) {
+                var o = list[i];
+                var mm = catMetaWith(o.cat, d.custom);
+                var nm = mm ? mm.name : "Прочее";
+                if (o.date !== lastDay) {
+                    lastDay = o.date;
+                    out += '<div class="fin-day"><span>' + h(dayLabel(o.date)) + '</span>' +
+                        '<b>' + h(daySum(list, o.date)) + '</b></div>';
+                }
+                out += '<div class="fin-op" data-id="' + h(o.id) + '">' +
+                    '<div class="body"><div class="nm">' + h(nm) + (o.note ? ' — ' + h(o.note) : '') + '</div>' +
+                    '<div class="sub">' + h(o.date) + '</div></div>' +
+                    '<div class="amt ' + (o.kind === "income" ? "i" : "e") + '">' + (o.kind === "income" ? "+" : "\u2212") + h(fmt(o.amount)) + '</div>' +
+                    (UI.confirmDel === o.id
+                        ? '<button type="button" class="fin-del" data-fin-act="del-op-yes" data-id="' + h(o.id) + '" title="Точно удалить">✓</button>' +
+                          '<button type="button" class="fin-del" data-fin-act="del-op-no" title="Отмена">×</button>'
+                        : '<button type="button" class="fin-del" data-fin-act="del-op" data-id="' + h(o.id) + '" title="Удалить">×</button>') +
+                    '</div>';
+                shown++;
+            }
+            if (list.length > 6) {
+                out += '<button type="button" class="fin-more" data-fin-act="lists">' +
+                    (UI.listsOpen ? "СВЕРНУТЬ" : "ВСЕ ОПЕРАЦИИ · " + list.length) + '</button>';
+            }
+        }
+        out += '</div>';
+        return out;
+    }
+
+    function dayLabel(iso) {
+        var s = String(iso || "");
+        if (s === todayIso()) return "Сегодня";
+        var y = new Date(Date.now() - 86400000);
+        var ys = y.getFullYear() + "-" + pad2(y.getMonth() + 1) + "-" + pad2(y.getDate());
+        if (s === ys) return "Вчера";
+        return s.slice(8, 10) + "." + s.slice(5, 7) + "." + s.slice(0, 4);
+    }
+
+    function daySum(list, date) {
+        var sum = 0, i, o;
+        for (i = 0; i < list.length; i++) {
+            o = list[i];
+            if (o.date !== date) continue;
+            if (o.kind === "income") sum += o.amount; else sum -= o.amount;
+        }
+        return (sum >= 0 ? "+" : "\u2212") + rub(Math.abs(Math.round(sum * 100) / 100));
+    }
+
+    /* Регулярные платежи и месяцы/статистика — свёрнуты, чтобы обзор
+       оставался коротким. Всё «подробнее» живёт здесь. */
+    function listsHtml(d, ov) {
+        var out = '<button type="button" class="fin-more" data-fin-act="months">' +
+            (UI.monthsOpen ? "СВЕРНУТЬ СТАТИСТИКУ" : "ПОДРОБНЕЕ · СТАТИСТИКА И МЕСЯЦЫ") + '</button>';
+        if (UI.monthsOpen) {
+            out += statsHtml(d, ov);
+            out += recurHtml(d);
+        }
         return out;
     }
 
@@ -1680,22 +1997,16 @@
         var curExp = expensesOf(monthOps(d.ops, ov.key));
         var total = sumOf(curExp);
         if (!curExp.length) {
-            out += '<div class="fin-empty">Запиши пару трат — покажу графики по категориям и месяцам.</div></div>';
+            out += '<div class="fin-empty">Запиши траты — покажу графики по категориям и месяцам.</div></div>';
             return out;
         }
         var cats = byCat(curExp);
-        out += '<div class="fin-donut-wrap">' + donut(cats, total) + '<div class="fin-legend">';
-        var topN = cats.slice(0, 6), i;
-        for (i = 0; i < topN.length; i++) {
-            out += '<div><span class="fin-dot" style="background:' + catColor(topN[i].id) + '"></span><b>' + h(fmt(topN[i].sum)) + '</b> ' +
-                h(catName(topN[i].id)) + ' · ' + Math.round(topN[i].sum / total * 100) + '%</div>';
-        }
-        out += '</div></div>';
-
         out += '<div class="fin-row"><span class="l">Самая дорогая категория</span><span class="r">' + h(catName(cats[0].id)) + ' · ' + h(rub(cats[0].sum)) + '</span></div>';
         out += '<div class="fin-row"><span class="l">Средний чек</span><span class="r">' + h(rub(ov.avgCheck)) + '</span></div>';
         out += '<div class="fin-row"><span class="l">В день в среднем</span><span class="r">' + h(rub(ov.avgDay)) + '</span></div>';
         out += '<div class="fin-row"><span class="l">Операций за месяц</span><span class="r">' + ov.opsThis + '</span></div>';
+        out += '<div class="fin-row"><span class="l">Доходы за месяц</span><span class="r ok">' + h(rub(ov.incomeThis)) + '</span></div>';
+        out += monthTrendHtml(d);
 
         var keys = lastKeys(6), vals = [], k, ops, sp;
         for (k = 0; k < keys.length; k++) {
@@ -1704,7 +2015,6 @@
             vals.push(sp);
         }
         out += '<div class="fin-sec">траты по месяцам</div>' + bars(keys, vals);
-        out += monthTrendHtml(d);
         out += '<div class="fin-note">Столбец справа — текущий месяц (неполный).</div>';
         out += '</div>';
         return out;
@@ -1770,12 +2080,11 @@
         return out;
     }
 
-    function opsHtml(d, ov) {
+    /* Форма «новая трата/доход». Одна и та же на обзоре (по кнопке) и на
+       вкладке операций, поэтому вынесена в отдельную функцию. */
+    function opFormHtml(d) {
         var out = '';
         var cats = expenseCats(d.custom);
-
-        /* форма ввода */
-        out += '<div class="fin-card"><div class="fin-bal-lbl">' + (UI.kind === "income" ? "НОВЫЙ ДОХОД" : "НОВАЯ ТРАТА") + '</div>';
         out += '<div class="fin-chips">' +
             '<button type="button" class="fin-chip exp' + (UI.kind === "expense" ? " on" : "") + '" data-fin-act="kind" data-kind="expense">ТРАТА</button>' +
             '<button type="button" class="fin-chip inc' + (UI.kind === "income" ? " on" : "") + '" data-fin-act="kind" data-kind="income">ДОХОД</button>' +
@@ -1786,16 +2095,24 @@
             '</div>';
         out += '<div class="fin-fld"><label>Категория</label><div class="fin-chips" id="fin-cats">';
         var list = UI.kind === "income" ? INCOME : cats;
-        var i;
-        for (i = 0; i < list.length; i++) {
+        for (var i = 0; i < list.length; i++) {
             var cid = list[i].id;
             out += '<button type="button" class="fin-chip' + (UI.cat === cid ? " on" : "") + '" data-fin-act="cat" data-cat="' + h(cid) + '">' + h(list[i].name) + '</button>';
         }
         out += '</div></div>';
         out += '<div class="fin-fld"><label>Заметка</label><input class="fin-input" id="fin-note" type="text" maxlength="120" placeholder="необязательно" value="' + h(UI.form.note) + '"></div>';
-        out += '<div class="fin-g2"><button type="button" class="fin-btn amber" data-fin-act="add-op">ЗАПИСАТЬ</button>' +
-            '<button type="button" class="fin-btn" data-fin-act="add-advice">СОВЕТ</button></div>';
+        out += '<button type="button" class="fin-btn amber full" data-fin-act="add-op">ЗАПИСАТЬ</button>';
         out += '<div class="fin-note">Сумму можно писать как «1 500», «1,5к», «2к». Отрицательные и текстовые суммы не принимаются.</div>';
+        return out;
+    }
+
+    function opsHtml(d, ov) {
+        var out = '';
+        var i;
+
+        /* форма ввода — на этой вкладке она главная, поэтому открыта */
+        out += '<div class="fin-card"><div class="fin-bal-lbl">' + (UI.kind === "income" ? "НОВЫЙ ДОХОД" : "НОВАЯ ТРАТА") + '</div>';
+        out += opFormHtml(d);
         out += '</div>';
 
         /* свои категории */
@@ -1812,20 +2129,28 @@
         }
         out += '</div>';
 
-        /* история */
+        /* история — по дням, компактно */
         out += '<div class="fin-card"><div class="fin-bal-lbl">История · ' + d.ops.length + ' ' + pluralRu(d.ops.length, "запись", "записи", "записей") + '</div>';
         if (!d.ops.length) {
             out += '<div class="fin-empty" style="margin-top:8px">Пока пусто. Запиши первую трату — с неё начнётся статистика и советник.</div>';
         } else {
-            var shown = d.ops.slice(0, 30);
+            var sorted = d.ops.slice().sort(function (a, b) {
+                var x = String(a.date) + String(a.id), y = String(b.date) + String(b.id);
+                return x < y ? 1 : (x > y ? -1 : 0);
+            });
+            var shown = sorted.slice(0, 30);
+            var lastDay = "";
             for (i = 0; i < shown.length; i++) {
                 var o = shown[i];
                 var mm = catMetaWith(o.cat, d.custom);
                 var nm = mm ? mm.name : "Прочее";
-                var cnt = d.ops.filter(function (x) { return x.cat === o.cat && x.kind === o.kind; }).length;
+                if (o.date !== lastDay) {
+                    lastDay = o.date;
+                    out += '<div class="fin-day"><span>' + h(dayLabel(o.date)) + '</span><b>' + h(daySum(sorted, o.date)) + '</b></div>';
+                }
                 out += '<div class="fin-op" data-id="' + h(o.id) + '">' +
                     '<div class="body"><div class="nm">' + h(nm) + (o.note ? ' — ' + h(o.note) : '') + '</div>' +
-                    '<div class="sub">' + h(o.date) + ' · ' + o.amount.toFixed(2).replace(".", ",") + ' \u20BD</div></div>' +
+                    '<div class="sub">' + h(o.date) + '</div></div>' +
                     '<div class="amt ' + (o.kind === "income" ? "i" : "e") + '">' + (o.kind === "income" ? "+" : "\u2212") + h(fmt(o.amount)) + '</div>' +
                     (UI.confirmDel === o.id
                         ? '<button type="button" class="fin-del" data-fin-act="del-op-yes" data-id="' + h(o.id) + '" title="Точно удалить">✓</button>' +
@@ -1954,12 +2279,21 @@
         var d = data();
         var ov = overview(d);
         var out = '<div class="fin-wrap">';
-        out += '<div class="fin-priv"><b>\u25CF</b><span>Хранится только у вас и никому не передаётся</span></div>';
+        out += '<div class="fin-priv"><b>\u25CF</b><span>Данные только на этом устройстве</span></div>';
         out += tabsHtml();
         if (UI.tab === "summary") out += summaryHtml(d, ov);
         else if (UI.tab === "ops") out += opsHtml(d, ov);
-        else out += calcForm();
+        else out += calcHtml();
         out += '</div>';
+        return out;
+    }
+
+    /* Калькуляторы — отдельная вкладка со своими подписями, чтобы обзор
+       оставался коротким. */
+    function calcHtml() {
+        var out = '<div class="fin-card"><div class="fin-bal-lbl">КАЛЬКУЛЯТОРЫ</div>' +
+            '<div class="fin-note" style="margin-top:4px">Выбери вопрос — посчитаю ответ по твоим цифрам.</div></div>';
+        out += calcForm();
         return out;
     }
 
@@ -1967,20 +2301,35 @@
        11. РЕНДЕР
        ================================================================= */
 
+    /* Рисуем и в панель, и в саму секцию «ФИНАНСЫ»: если панель пустая
+       (или её ещё нет), экран не остаётся пустым. Исключение из построения
+       разметки никогда не превращается в пустоту — показываем заглушку. */
     function render() {
+        try { injectCss(); } catch (e0) {}
+        var html;
         try {
-            injectCss();
-            var p = getPanel() || (ensurePanel() ? DOM.panel : null);
-            if (!p) return false;
-            var html;
-            try {
-                html = buildHtml();
-            } catch (e) {
-                html = '<div class="fin-card"><div class="fin-empty">Не удалось построить раздел. Данные сохранены, попробуй перезагрузить приложение.</div></div>';
+            html = buildHtml();
+        } catch (e) {
+            html = '<div class="fin-wrap"><div class="fin-card"><div class="fin-empty">Не удалось построить раздел. Данные сохранены, попробуй перезагрузить приложение.</div></div></div>';
+        }
+        var ok = false;
+        var p = null;
+        try { p = getPanel(); } catch (e0) {}
+        if (!p) { try { ok = ensurePanel(); } catch (e1) {} p = DOM.panel || null; }
+        try {
+            if (p && typeof p === "object") {
+                try { p.innerHTML = html; ok = true; } catch (e2) {}
             }
-            try { p.innerHTML = html; } catch (e2) { return false; }
-            return true;
-        } catch (e) { return false; }
+        } catch (e3) {}
+        /* страховка: секция могла оказаться без нашей панели */
+        try {
+            var sec = byId("view-finance");
+            if (sec) {
+                var cur = sec.innerHTML;
+                if (!cur || String(cur).indexOf("fin-wrap") < 0) { sec.innerHTML = html; ok = true; }
+            }
+        } catch (e4) {}
+        return ok;
     }
 
     /* --- сохранение полей формы перед перерисовкой ------------------- */
@@ -2055,6 +2404,29 @@
                 rememberForm();
                 UI.tab = ["summary", "ops", "calc"].indexOf(attrOf(t, "data-fin-tab")) >= 0 ? attrOf(t, "data-fin-tab") : "summary";
                 click(520); break;
+
+            /* --- переключатели «показать все» / «подробнее» ---------------- */
+            case "open-form":
+                rememberForm();
+                UI.openForm = !UI.openForm; click(420); break;
+            case "close-form":
+                UI.openForm = false; click(400); break;
+            case "cats":
+                UI.catsOpen = !UI.catsOpen; click(400); break;
+            case "adv-more-all":
+                rememberForm();
+                UI.adviceOpen = !UI.adviceOpen; click(400); break;
+            case "adv-more": {
+                rememberForm();
+                var ai = Math.round(num(attrOf(t, "data-i"), -1));
+                if (ai >= 0) UI.advDetails[ai] = !UI.advDetails[ai];
+                click(360); break;
+            }
+            case "months":
+                UI.monthsOpen = !UI.monthsOpen; click(400); break;
+            case "lists":
+                UI.listsOpen = !UI.listsOpen; click(400); break;
+
             case "kind":
                 rememberForm();
                 UI.kind = attrOf(t, "data-kind") === "income" ? "income" : "expense";
@@ -2092,8 +2464,13 @@
                 d.salaryDay = dn;
                 UI.salaryOpen = false; commit(); toast("Зарплата сохранена"); break;
 
+            case "ask-toggle":
+                UI.form.askOpen = !UI.form.askOpen;
+                break;
+
             case "advice":
                 rememberForm();
+                UI.form.askOpen = true;
                 var ask = readField("fin-ask-amount");
                 var q = (ask === null || ask.trim() === "") ? null : parseMoneyInput(ask);
                 if (ask !== null && ask.trim() !== "" && q === null) {
@@ -2113,6 +2490,7 @@
                 r = addOp(UI.kind, amt, UI.cat, date, UI.form.note);
                 if (!r.ok) { toast(r.why); break; }
                 UI.form.amount = ""; UI.form.note = ""; UI.form.date = todayIso();
+                UI.openForm = false;
                 UI.lastAdvice = advice("expense");
                 click(600); toast((UI.kind === "income" ? "Доход записан: " : "Трата записана: ") + rub(r.op.amount));
                 break;

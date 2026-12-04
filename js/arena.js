@@ -133,6 +133,8 @@
         mineErr: null,
         leaderboard: null,
         leaderboardErr: null,
+        matchFails: 0,
+        matchErr: null,
         search: { active: false, started: 0, timer: 0, note: "", found: null },
         answerFor: null,     // "matchId:qIndex" — на что уже отвечено
         pendingSpar: null,   // недописанный черновик
@@ -845,6 +847,7 @@
             queue: normQueue(o.queue),
             topics: normTopics(o.topics),
             top: arr(o.top).map(normTop).filter(Boolean).slice(0, 10),
+            queueTotal: nonNeg(o.queue_total, null),
             blitz: obj(firstDef(o.blitz, o.current_blitz, o.queue_state)),
             matchId: safeId(firstDef(o.match_id, o.active_match_id, o.current_match_id))
         };
@@ -1298,9 +1301,14 @@
 
     function loadMatch(id) {
         if (!id) return Promise.resolve(null);
+        // Счётчик неудач подряд: сеть может моргнуть, но если сервер
+        // систематически не отдаёт матч — не делаем вид, что всё хорошо.
+        if (UI.myMatchId !== id) UI.matchFails = 0;
         return api("/arena/match/" + encodeURIComponent(id)).then(function (res) {
             var data = getJson(res);
             if (data) {
+                UI.matchFails = 0;
+                UI.matchErr = null;
                 var m = normMatch(data);
                 if (m) {
                     UI.myMatch = m;
@@ -1310,7 +1318,18 @@
                 UI.myMatch = null;
                 UI.myMatchId = null;
                 UI.answerFor = null;
+                UI.matchFails = 0;
+                UI.matchErr = null;
                 toast("МАТЧ ЗАКРЫТ");
+            } else if (res && res.status === 401) {
+                UI.myMatch = null;
+                UI.myMatchId = null;
+                UI.matchErr = errText(res);
+            } else {
+                UI.matchFails = (intOr(UI.matchFails, 0) || 0) + 1;
+                if (UI.matchFails >= 2) {
+                    UI.matchErr = errText(res, "Сервер не отдал состояние боя.");
+                }
             }
             scheduleRender(0);
             return UI.myMatch;
@@ -1609,6 +1628,8 @@
         UI.myMatchId = null;
         UI.myMatch = null;
         UI.answerFor = null;
+        UI.matchFails = 0;
+        UI.matchErr = null;
         syncPoll();
         scheduleRender(0);
     }
@@ -1621,6 +1642,8 @@
         UI.myMatchId = mid;
         UI.answerFor = null;
         UI.myMatch = null;
+        UI.matchFails = 0;
+        UI.matchErr = null;
         saveUi();
         scheduleRender(0);
         loadMatch(mid);
@@ -1995,6 +2018,9 @@
         '  color: var(--ash); border: 1px dashed var(--line); background: rgba(0,0,0,0.2);',
         '}',
         '.ar-empty b { display: block; color: var(--amber); font-size: 9px; letter-spacing: 0.12em; margin-bottom: 5px; }',
+        '.ar-empty-friendly { text-align: left; border-style: solid; border-color: rgba(226,190,125,0.28); background: rgba(226,190,125,0.05); }',
+        '.ar-me-strip { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 10px; color: var(--amber); letter-spacing: 0.06em; }',
+        '.ar-me-strip b { display: inline; font-size: 13px; margin: 0; }',
         '.ar-sec-title { font-size: 8px; color: var(--ash); letter-spacing: 0.12em; margin: 12px 0 4px; }',
         '.ar-sec-title:first-child { margin-top: 0; }',
         /* --- лидерборд --- */
@@ -2185,6 +2211,16 @@
         // 1) идёт матч
         if (UI.myMatchId) {
             if (UI.myMatch) return fightHtml(UI.myMatch);
+            if (UI.matchErr) {
+                // Сервер стабильно не отдаёт бой. Лучше сказать прямо и дать
+                // кнопку, чем вечно крутить скелетон «синхронизация».
+                return '<div class="ar-card ar">' +
+                    '<div class="ar-empty"><b>БОЙ НЕ ОТКРЫВАЕТСЯ</b>' + esc(UI.matchErr) +
+                    '<br>Прогресс боя хранится на сервере — он не потерян.</div>' +
+                    '<button type="button" class="ar-btn ar-btn-main" data-act="match-open" data-id="' + esc(UI.myMatchId) + '">ПОПРОБОВАТЬ ЕЩЁ</button>' +
+                    '<button type="button" class="ar-btn ar-btn-ghost" data-act="match-leave" style="margin-top:8px;">НАЗАД К ВЫБОРУ</button>' +
+                '</div>';
+            }
             return '<div class="ar-card ar">' +
                 '<div class="ar-sec-title">СИНХРОНИЗАЦИЯ МАТЧА</div>' +
                 '<div class="ar-skel"></div><div class="ar-skel" style="width:70%"></div>' +
@@ -2288,9 +2324,15 @@
         var locked = !!(UI.answerFor && UI.answerFor === answeredKey);
         var roundOver = left != null && left <= 0;
         var q = m.question;
+        // «Свой ответ уже отправлен» переживает перезагрузку экрана: держим
+        // это по данным матча (me.answered), а не только по памяти вкладки.
+        var myAnswered = me.answered === true || locked;
 
         var timerBlock = "";
         if (m.roundEndsAt != null) {
+            // ВАЖНО: id="ar-fight-tm" уже стоит на самом элементе таймера ниже,
+            // поэтому здесь НЕЛЬЗЯ вешать тот же id на родителя — иначе
+            // getElementById находит не тот узел и время не обновляется.
             registerTick("ar-fight-tm", "ar-fight-tm", function () {
                 if (!UI.myMatch || UI.myMatch.id !== m.id) return null;
                 return msLeft(m.roundEndsAt, m.raw);
@@ -2307,22 +2349,26 @@
         if (q) {
             var opts = q.choices.map(function (c, i) {
                 var cls = "ar-opt";
-                if (locked || roundOver) cls += " locked";
-                else if (UI.answerFor && UI.answerFor === answeredKey) cls += " locked";
+                if (myAnswered || roundOver) cls += " locked";
                 if (UI.lastChoice != null && UI.lastChoice.id === m.id && UI.lastChoice.q === m.qIndex && UI.lastChoice.c === i) cls += " picked";
                 return '<button type="button" class="' + cls + '" data-act="answer" data-c="' + i + '">' +
                     '<span class="ltr">' + esc(LETTERS[i] || (i + 1)) + '</span><span>' + esc(c) + '</span></button>';
             }).join("");
             qBlock = '<div class="ar-q">' + esc(q.q) + '</div>' + opts;
-            if (locked) {
+            if (myAnswered) {
                 qBlock += '<div class="ar-wait">ОТВЕТ ПРИНЯТ · <span class="dots">ЖДЁМ СОПЕРНИКА</span></div>';
             } else if (roundOver) {
                 qBlock += '<div class="ar-wait">ВРЕМЯ РАУНДА ИСТЕКЛО · ЖДЁМ СЛЕДУЮЩИЙ</div>';
             }
+        } else if (myAnswered) {
+            // Ответ уже дан, а вопрос сервер не отдаёт (правильный станет
+            // виден только в финале) — это норма, а не «сервер готовит».
+            qBlock = '<div class="ar-empty"><b>ОТВЕТ ПРИНЯТ</b>' +
+                'Ждём соперника и следующий раунд. Экран обновится сам — ' +
+                'закрывать бой не нужно.</div>';
         } else {
             qBlock = '<div class="ar-empty"><b>ЖДЁМ СЛЕДУЮЩИЙ РАУНД</b>' +
-                'Сервер готовит вопрос. Раунд начнётся автоматически — экран обновится сам.</div>';
-            if (locked) qBlock += '<div class="ar-wait">ОТВЕТ ПРИНЯТ · <span class="dots">ОЖИДАНИЕ</span></div>';
+                'Раунд начнётся автоматически — экран обновится сам.</div>';
         }
 
         var meScore = me.score, themScore = them.score;
@@ -2707,8 +2753,18 @@
         } else if (rows == null) {
             body = '<div class="ar-skel"></div><div class="ar-skel" style="width:80%"></div><div class="ar-skel" style="width:60%"></div>';
         } else if (!rows.length) {
-            body = '<div class="ar-empty"><b>СЕЗОН ТОЛЬКО НАЧАЛСЯ</b>' +
-                'Рейтинг пока пуст. Сыграйте бой — и место в сезоне появится.</div>';
+            // Пустой лидерборд в маленьком приложении — это норма, а не
+            // поломка. Говорим прямо, как выйти наверх, и показываем
+            // собственную позицию, чтобы экран не выглядел «не загрузился».
+            var me = UI.data || {};
+            body = '<div class="ar-empty ar-empty-friendly"><b>ПЕРВЫЙ РЕЙТИНГ ЕЩЁ НЕ ЗАВОЁВАН</b>' +
+                'Здесь появляются те, кто уже сыграл хотя бы один бой. ' +
+                'Вы сейчас в стартовом дивизионе — сыграйте блиц, и место в сезоне появится.' +
+                (me.rating != null
+                    ? '<div class="ar-me-strip">ВАШ РЕЙТИНГ: <b>' + esc(me.rating) + '</b>' +
+                      ' · ВЕКТОР: ' + esc((me.rank && (me.rank.name || me.rank)) || "НОВИЧОК") + '</div>'
+                    : "") +
+                '</div>';
         } else {
             body = '<div class="ar-lb-row ar-lb-head"><span>МЕСТО</span><span>ОПЕРАТОР</span><span style="text-align:right;">РЕЙТИНГ</span><span style="text-align:right;">ПОБЕД</span></div>' +
                 rows.slice(0, 50).map(function (r) {
@@ -2735,7 +2791,7 @@
             body + topHtmlBlock +
             '<button type="button" class="ar-btn ar-btn-ghost" data-act="lb-refresh" style="margin-top:10px;">ОБНОВИТЬ</button>' +
             '<div class="ar-foot">Рейтинг Эло: новичок (первые 10 боёв) ходит по K=32 — так он быстрее находит свой уровень. ' +
-            'Сезон не сбрасывает рейтинг, но место считается за последние 30 дней: нельзя один раз набрать очки и сидеть.</div>' +
+            'Рейтинг не сбрасывается между сезонами: место зависит от того, как вы играете, а не от того, когда зашли.</div>' +
         '</div>';
     }
 

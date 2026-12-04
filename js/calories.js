@@ -1663,13 +1663,16 @@
        ================================================================= */
 
     var CSS = [
-        '#calories-panel { margin:0; padding:0; }',
-        '.cal { color:var(--text); font-size:12px; line-height:1.45; }',
+        '#calories-panel { margin:0; padding:0; max-width:100%; overflow-x:hidden; }',
+        '.cal { color:var(--text); font-size:12px; line-height:1.45; max-width:100%; overflow-wrap:anywhere; }',
         '.cal * { box-sizing:border-box; }',
-        '.cal-card { background:var(--bg-panel); border:1px solid var(--line); padding:12px; margin-bottom:10px; position:relative; }',
-        '.cal-card::before { content:""; position:absolute; left:0; top:0; width:2px; height:100%; background:var(--amber-dim); }',
-        '.cal-mrow { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:9px; letter-spacing:0.12em; color:var(--ash); text-transform:uppercase; margin-bottom:8px; }',
-        '.cal-mrow b { color:var(--amber); font-weight:500; }',
+        /* карточки — та же система, что у финансов и коуча: одна карточка = один вопрос */
+        '.cal-card { background:var(--bg-panel); border:1px solid var(--line); padding:12px; margin-bottom:10px; position:relative; max-width:100%; }',
+        '.cal-card::before { content:""; position:absolute; left:0; top:0; width:2px; height:100%; background:var(--amber); opacity:0.55; }',
+        '.cal-title { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:9px; letter-spacing:0.12em; color:var(--ash); text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:5px; margin-bottom:9px; }',
+        '.cal-title b { color:var(--amber); font-weight:400; letter-spacing:0.04em; }',
+        '.cal-title-legacy { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:9px; letter-spacing:0.12em; color:var(--ash); text-transform:uppercase; margin-bottom:8px; }',
+        '.cal-title-legacy b { color:var(--amber); font-weight:500; }',
         '.cal-priv { display:flex; gap:8px; align-items:flex-start; font-size:10px; color:var(--ash); background:rgba(226,190,125,0.06); border:1px dashed var(--line-bright); padding:8px 10px; margin-bottom:10px; line-height:1.5; }',
         '.cal-priv .i { color:var(--amber); flex:none; }',
         '.cal-big { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; }',
@@ -1696,10 +1699,10 @@
         '.cal-btn.sm { min-height:40px; padding:6px 10px; font-size:9px; }',
         '.cal-row { display:flex; gap:6px; flex-wrap:wrap; }',
         '.cal-row.grow > * { flex:1 1 auto; }',
-        '.cal-tabs { display:flex; gap:0; border:1px solid var(--line); margin-bottom:10px; overflow:hidden; }',
-        '.cal-tab { flex:1; min-height:40px; padding:8px 4px; background:transparent; border:0; border-right:1px solid var(--line); color:var(--ash); font-family:inherit; font-size:9px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; touch-action:manipulation; }',
+        '.cal-tabs { display:flex; gap:0; border:1px solid var(--line); margin-bottom:10px; overflow:hidden; background:rgba(0,0,0,0.18); }',
+        '.cal-tab { flex:1; min-width:0; min-height:38px; padding:8px 3px; background:transparent; border:0; border-right:1px solid var(--line); color:var(--ash); font-family:inherit; font-size:9px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; touch-action:manipulation; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
         '.cal-tab:last-child { border-right:0; }',
-        '.cal-tab.on { background:rgba(226,190,125,0.12); color:var(--amber-bright); box-shadow:inset 0 -2px 0 var(--amber); }',
+        '.cal-tab.on { background:rgba(226,190,125,0.12); color:var(--amber-bright); box-shadow:inset 0 -2px 0 var(--amber); font-weight:700; }',
         '.cal-inp { width:100%; min-height:40px; padding:8px 10px; background:var(--bg); color:var(--text); border:1px solid var(--line-bright); font-family:inherit; font-size:13px; -webkit-appearance:none; appearance:none; }',
         '.cal-inp:focus { outline:none; border-color:var(--amber); }',
         '.cal-inp.nmr { font-variant-numeric:tabular-nums; }',
@@ -1862,8 +1865,7 @@
         }
 
         return '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>СЕГОДНЯ · ' + esc(dayLabel(today)) + '</span><span>' + goalBadgeHtml(goal) + '</span></div>' +
-            '<div class="cal-priv"><span class="i">◉</span><span>Фото никуда не отправляется и хранится только в этом открытом приложении. Оценка по снимку — приблизительная подсказка, порцию всегда подтверждаешь ты.</span></div>' +
+            '<div class="cal-title"><span>СЕГОДНЯ · ' + esc(dayLabel(today)) + '</span><span>' + goalBadgeHtml(goal) + '</span></div>' +
             '<div class="cal-big">' +
                 '<span class="v">' + esc(fmtK(sum.kcal)) + '</span>' +
                 '<span class="u">ИЗ ' + esc(fmtK(target)) + ' ККАЛ</span>' +
@@ -1876,6 +1878,7 @@
                 '<div><div class="k">УГЛЕВОДЫ</div><div class="n">' + esc(fmtK(sum.c)) + '<small> г</small></div></div>' +
             '</div>' +
             srcNote +
+            '<div class="cal-priv"><span class="i">◉</span><span>Фото никуда не отправляется и хранится только в этом открытом приложении. Оценка по снимку — приблизительная подсказка, порцию всегда подтверждаешь ты.</span></div>' +
         '</div>';
     }
 
@@ -1964,7 +1967,7 @@
     function portionPanelHtml() {
         var f = UI.pick && UI.pick.foodId != null ? foodById(UI.pick.foodId) : null;
         if (!f) {
-            return '<div class="cal-card cal"><div class="cal-mrow"><span>ПОРЦИЯ</span><span>выбери продукт выше</span></div>' +
+            return '<div class="cal-card cal"><div class="cal-title"><span>ПОРЦИЯ</span><span>выбери продукт выше</span></div>' +
                 '<div class="cal-note">Нажми на продукт из списка — и задай граммы. Ккал и Б/Ж/У посчитаются сами.</div></div>';
         }
         var g = UI.pick.grams;
@@ -1975,14 +1978,14 @@
                 esc(f.u[u].name) + '<small>' + esc(fmtG(f.u[u].g)) + ' г</small></button>';
         }
         return '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>ПОРЦИЯ</span><span>' + esc(f.n) + '</span></div>' +
+            '<div class="cal-title"><span>ПОРЦИЯ</span><span>' + esc(f.n) + '</span></div>' +
             '<div class="cal-inline">' +
                 '<button type="button" class="cal-btn" data-act="gminus" aria-label="минус 10 грамм">−10</button>' +
                 '<input id="cal-g" class="cal-inp nmr" type="number" inputmode="decimal" min="1" max="' + esc(MAX_GRAMS) + '" step="10" value="' + esc(g) + '" aria-label="граммы">' +
                 '<button type="button" class="cal-btn" data-act="gplus" aria-label="плюс 10 грамм">+10</button>' +
             '</div>' +
             '<div class="cal-chips">' + units + '</div>' +
-            '<div class="cal-mrow" style="margin:4px 0 6px;"><span>В ПОРЦИИ</span><span>' + esc(fmtK(p.kc)) + ' ККАЛ / 100 Г = ' + esc(fmtK(f.kc)) + '</span></div>' +
+            '<div class="cal-title" style="margin:4px 0 6px;"><span>В ПОРЦИИ</span><span>' + esc(fmtK(p.kc)) + ' ККАЛ / 100 Г = ' + esc(fmtK(f.kc)) + '</span></div>' +
             '<div class="cal-mac">' +
                 '<div><div class="k">БЕЛКИ</div><div class="n">' + esc(fmtK(p.p)) + '<small> г</small></div></div>' +
                 '<div><div class="k">ЖИРЫ</div><div class="n">' + esc(fmtK(p.f)) + '<small> г</small></div></div>' +
@@ -1998,11 +2001,11 @@
 
     function addTabHtml() {
         return '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>БЫСТРОЕ ДОБАВЛЕНИЕ</span><span>приём пищи</span></div>' +
+            '<div class="cal-title"><span>БЫСТРОЕ ДОБАВЛЕНИЕ</span><span>приём пищи</span></div>' +
             mealChipsHtml() +
             recentHtml() +
             '<div class="cal-sep"></div>' +
-            '<div class="cal-mrow"><span>ПОИСК ПО БАЗЕ</span><span>' + esc(arr((window.CaloriesModule && window.CaloriesModule.FOODS) || FOODS).length) + ' ПРОДУКТОВ</span></div>' +
+            '<div class="cal-title"><span>ПОИСК ПО БАЗЕ</span><span>' + esc(arr((window.CaloriesModule && window.CaloriesModule.FOODS) || FOODS).length) + ' ПРОДУКТОВ</span></div>' +
             searchListHtml() +
         '</div>' + portionPanelHtml();
     }
@@ -2010,7 +2013,7 @@
     function photoTabHtml() {
         var ph = UI.photo;
         var out = '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>ОЦЕНКА ПО ФОТО</span><span>локально, без сервера</span></div>' +
+            '<div class="cal-title"><span>ОЦЕНКА ПО ФОТО</span><span>локально, без сервера</span></div>' +
             '<div class="cal-photo">' +
                 '<input id="cal-file" type="file" accept="image/*" capture="environment" style="display:none">' +
                 '<button type="button" class="cal-btn pri wide" data-act="take-photo">СДЕЛАТЬ ФОТО</button>' +
@@ -2039,7 +2042,7 @@
 
         if (ph.state === "done") {
             var stx = ph.stats;
-            out += '<div class="cal-photo"><div class="cal-mrow"><span>НАЙДЕНО ПО ЦВЕТУ</span><span>' + esc(arr(ph.suggestions).length) + ' ВАРИАНТА</span></div>';
+            out += '<div class="cal-photo"><div class="cal-title"><span>НАЙДЕНО ПО ЦВЕТУ</span><span>' + esc(arr(ph.suggestions).length) + ' ВАРИАНТА</span></div>';
             if (!arr(ph.suggestions).length) {
                 out += '<div class="cal-empty">По цвету не нашлось ничего похожего — на снимке может быть мало еды или очень плохой свет.<br>Выбери блюдо вручную на вкладке «+ ПРИЁМ».</div>';
             } else {
@@ -2087,7 +2090,7 @@
     function mineTabHtml() {
         var d = data();
         var out = '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>МОИ БЛЮДА</span><span>' + esc(arr(d.mine).length) + ' СОХРАНЕНО</span></div>';
+            '<div class="cal-title"><span>МОИ БЛЮДА</span><span>' + esc(arr(d.mine).length) + ' СОХРАНЕНО</span></div>';
         var mine = arr(d.mine);
         if (!mine.length) {
             out += '<div class="cal-empty">Пока пусто.<br>Выбери продукт из базы, задай граммы и нажми «СОХРАНИТЬ КАК МОЁ БЛЮДО» — потом это блюдо добавляется одним нажатием.</div>';
@@ -2107,7 +2110,7 @@
         out += '</div>';
 
         out += '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>СОБРАТЬ СВОЁ БЛЮДО</span><span>' + esc(str(UI.mineBuilder.name, MAX_NAME) ? "состав: " + arr(UI.mineBuilder.items).length : "пусто") + '</span></div>' +
+            '<div class="cal-title"><span>СОБРАТЬ СВОЁ БЛЮДО</span><span>' + esc(str(UI.mineBuilder.name, MAX_NAME) ? "состав: " + arr(UI.mineBuilder.items).length : "пусто") + '</span></div>' +
             '<div class="cal-field"><label class="cal-lab" for="cal-mine-name">Название блюда</label>' +
                 '<input id="cal-mine-name" class="cal-inp" type="text" maxlength="' + esc(MAX_NAME) + '" placeholder="например: мой завтрак" value="' + esc(UI.mineBuilder.name) + '"></div>' +
             '<div class="cal-field"><label class="cal-lab" for="cal-mine-search">Найти продукт для состава</label>' +
@@ -2168,7 +2171,7 @@
         var act = null;
         for (var i = 0; i < ACTIVITY.length; i++) if (ACTIVITY[i].id === goal.activity) act = ACTIVITY[i];
         var out = '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>ДНЕВНАЯ НОРМА</span><span>' + goalBadgeHtml(goal) + '</span></div>' +
+            '<div class="cal-title"><span>ДНЕВНАЯ НОРМА</span><span>' + goalBadgeHtml(goal) + '</span></div>' +
             '<div class="cal-big"><span class="v">' + esc(fmtK(goal.kcal)) + '</span><span class="u">ККАЛ / ДЕНЬ</span></div>';
         if (goal.bmr != null) {
             out += '<div class="cal-note">Основной обмен (Миффлин – Сан Жеор): <b>' + esc(fmtK(goal.bmr)) + '</b> ккал. ' +
@@ -2188,7 +2191,7 @@
         out += '</div>';
 
         out += '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>ПРОФИЛЬ ДЛЯ РАСЧЁТА</span><span>' + esc(goal.source) + '</span></div>' +
+            '<div class="cal-title"><span>ПРОФИЛЬ ДЛЯ РАСЧЁТА</span><span>' + esc(goal.source) + '</span></div>' +
             '<div class="cal-note" style="margin-bottom:8px;">Эти поля — только для этой вкладки. Профиль «Здоровья» (пол/возраст/рост/вес) читается, но НЕ перезаписывается: пустое поле = взять значение оттуда.</div>' +
             '<div class="cal-field"><label class="cal-lab" for="cal-sex">Пол</label>' +
                 '<select id="cal-sex" class="cal-inp">' +
@@ -2246,7 +2249,7 @@
         var g = "";
         for (var i = 0; i < GLASS_MAX_DAY; i++) g += '<i class="' + (i < glasses ? "f" : "") + '"></i>';
         return '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>ВОДА ЗА СЕГОДНЯ</span><span>стакан = ' + esc(GLASS_ML) + ' мл</span></div>' +
+            '<div class="cal-title"><span>ВОДА ЗА СЕГОДНЯ</span><span>стакан = ' + esc(GLASS_ML) + ' мл</span></div>' +
             '<div class="cal-water">' +
                 '<span class="gl">' + esc(fmtK(ml)) + ' <small>мл</small></span>' +
                 '<button type="button" class="cal-btn" data-act="water-add" data-ml="' + esc(GLASS_ML) + '">+ СТАКАН</button>' +
@@ -2310,7 +2313,7 @@
         var hint = counted
             ? "Среднее за дни с записями: " + avg + " ккал · максимум: " + max + " ккал"
             : "за последние 14 дней записей нет";
-        return '<div class="cal-card cal"><div class="cal-mrow"><span>ИСТОРИЯ 14 ДНЕЙ</span><span>ккал в день</span></div>' +
+        return '<div class="cal-card cal"><div class="cal-title"><span>ИСТОРИЯ 14 ДНЕЙ</span><span>ккал в день</span></div>' +
             '<div class="cal-hist">' + svg + '</div><div class="cal-hint hint">' + esc(hint) + '</div>' +
         '</div>';
     }
@@ -2319,7 +2322,7 @@
         var today = todayKey();
         var list = entriesOf(today);
         return '<div class="cal-card cal">' +
-            '<div class="cal-mrow"><span>ДНЕВНИК · ' + esc(dayLabel(today)) + '</span><span>' + esc(list.length) + ' ' + esc(pluralRu(list.length, "запись", "записи", "записей")) + '</span></div>' +
+            '<div class="cal-title"><span>ДНЕВНИК · ' + esc(dayLabel(today)) + '</span><span>' + esc(list.length) + ' ' + esc(pluralRu(list.length, "запись", "записи", "записей")) + '</span></div>' +
             mealListHtml(list) +
         '</div>';
     }

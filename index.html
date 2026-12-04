@@ -6894,6 +6894,9 @@
             habitLog: [],
             consent: { accepted: false, version: 0, acceptedAt: null },
             coachPlanCache: null,
+            // главная (js/home.js): свои данные модуль не хранит, но поле
+            // объявлено, чтобы loadState() не терял его при сохранении
+            home: {},
             // счётчик помощника «скажи фразой» — лимит записей в день
             assistDay: "",
             assistCount: 0,
@@ -7740,6 +7743,13 @@
             if (parsed.modules && typeof parsed.modules === "object" && !Array.isArray(parsed.modules)) {
                 out.modules = parsed.modules;
             }
+
+            // главная (js/home.js): собственных данных не хранит — плитки и
+            // сводка считаются из остальных разделов. Поле сохраняем как
+            // объект, чтобы настройки модуля не терялись при перезагрузке.
+            out.home = (parsed.home && typeof parsed.home === "object" && !Array.isArray(parsed.home))
+                ? parsed.home
+                : {};
 
             // Дневной счётчик помощника. Без восстановления счётчик
             // обнулялся при каждом запуске — и лимит записей не ограничивал.
@@ -9405,6 +9415,7 @@
             renderAchievements();
             renderInterests();
             renderDuelList();
+            try { if (window.HomeModule && typeof window.HomeModule.render === "function") window.HomeModule.render(); } catch (e) { }
             syncSettingsUI();
         }
 
@@ -10782,6 +10793,7 @@
             "coach2",      // улучшенный коуч
             "consent",     // согласие на обработку персональных данных
             "nav",         // навигация: 4 главных вкладки + меню «ЕЩЁ»
+            "home",        // главная: командный центр дня (блоки на #view-home)
             "arena",       // арена: блиц, споры, рейтинг
             "vocab_data",  // речь: базовый материал (данные, грузится первым)
             "vocab_extra", // речь: дополнительный материал (данные)

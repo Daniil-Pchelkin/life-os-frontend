@@ -697,7 +697,19 @@
     }
 
     /* ---------------- СОСТОЯНИЕ ДЛЯ ПАНЕЛИ (переживает перерисовку) ---------------- */
-    const UI = { explain: false, feedback: null };
+    /* Что раскрыто на экране. По умолчанию — только план на сегодня:
+       задачи с галочками по времени суток, до пяти пунктов. Всё остальное
+       (почему так, факты, правила, «сколько сделано») — по кнопкам. */
+    const UI = {
+        explain: false, feedback: null,
+        showAll: false,     // показать все пункты дня (а не первые пять)
+        done: {},           // ключ блока -> отмечено вручную
+        whys: {},           // ключ блока -> «почему так» раскрыто
+        more: {},           // ключ блока -> «развернуть» длинный текст
+        briefOpen: false,   // подробности плана (факты, победа, завтра)
+        doneOpen: false     // лента уже сделанного
+    };
+    const DONE_STORE = "coach2-done-v1";
     let CLICK_HOOK = "";   // страховочный click-обработчик ставится только один раз
     let WRAPPER = null;    // наша обёртка renderCoach — чтобы не навесить её дважды
 
@@ -1581,30 +1593,154 @@
         return { body: "ТЕЛО", mind: "РАЗУМ", inner_state: "ПСИХИКА", career: "КАПИТАЛ", connections: "СОЦИУМ", quest: "ЗАДАНИЯ", system: "СИСТЕМА" }[k] || "ПЛАН";
     }
 
+    /* ---------------- СОСТОЯНИЕ «СДЕЛАНО» (только этот день) -------- */
+
+    function dayKey() {
+        try {
+            const d = new Date();
+            return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+        } catch (e) { return "today"; }
+    }
+
+    function loadDone() {
+        try {
+            const raw = gv("localStorage", null);
+            const s = raw && typeof raw.getItem === "function" ? raw.getItem(DONE_STORE) : null;
+            if (!s) return;
+            const o = JSON.parse(s);
+            if (!o || o.day !== dayKey() || !o.map) return;
+            Object.keys(o.map).forEach(k => { if (o.map[k] === true) UI.done[k] = true; });
+        } catch (e) { /* хранилище недоступно — просто нет отметок */ }
+    }
+
+    function saveDone() {
+        try {
+            const raw = gv("localStorage", null);
+            if (!raw || typeof raw.setItem !== "function") return;
+            raw.setItem(DONE_STORE, JSON.stringify({ day: dayKey(), map: UI.done }));
+        } catch (e) { /* приватный режим — не страшно */ }
+    }
+
+    function blockKey(b, i) {
+        return i + "|" + String(b.time || "") + "|" + String(b.title || "").slice(0, 40);
+    }
+
+    function isDone(b, k) { return UI.done[k] === true; }
+
+    /* Время суток — главная группировка: утро / день / вечер. Ночной отбой
+       уходит в «вечер», чтобы список не разрастался лишней группой. */
+    function dayPart(b) {
+        const m = Number(b.min);
+        if (b.isBedtime) return { id: "evening", ru: "ВЕЧЕР", mark: "\u25D1" };
+        if (isFinite(m) && m < 12 * 60) return { id: "morning", ru: "УТРО", mark: "\u25D0" };
+        if (isFinite(m) && m < 18 * 60) return { id: "day", ru: "ДЕНЬ", mark: "\u25D1" };
+        return { id: "evening", ru: "ВЕЧЕР", mark: "\u25D2" };
+    }
+
+    /* Моноширинные символы вместо эмодзи-картинок: так экран читается как
+       пульт, а не как лента соцсети. */
+    const PART_ICON = {
+        morning: "\u25D0", day: "\u25D1", evening: "\u25D2",
+        mind: "\u25B2", body: "\u25A0", inner_state: "\u25C6",
+        career: "\u25A3", connections: "\u25CF"
+    };
+
+    function blockIcon(b) {
+        const k = String(b.kind || "");
+        if (b.isBedtime || /bed|sleep/i.test(k)) return "\u263E";
+        if (/mind|study|learn|course/i.test(k)) return "\u25B2";
+        if (/body|move|sport|walk/i.test(k)) return "\u25A0";
+        if (/inner/i.test(k)) return "\u25C6";
+        if (/career|work|quest/i.test(k)) return "\u25A3";
+        if (/connection|social/i.test(k)) return "\u25CF";
+        return "\u25AA";
+    }
+
+    /* Длинный текст — не в лоб, а в две строки с кнопкой «развернуть». */
+    function clippedText(text, cls, open, key, limit) {
+        const s = String(text == null ? "" : text);
+        const max = limit || 120;
+        if (s.length <= max) return `<div class="${cls}">${esc(s)}</div>`;
+        const shown = open ? s : s.slice(0, max - 1).replace(/\s+\S*$/, "") + "…";
+        return `<div class="${cls}">${esc(shown)}</div>` +
+            `<button class="t-btn c2-mini" onclick="__coach2_more('${attrJs(key)}')">${open ? "СВЕРНУТЬ" : "РАЗВЕРНУТЬ"}</button>`;
+    }
+
+    /* Один пункт плана. Ответов на вопросы — три: что сделать (крупно),
+       когда (слева) и отметка «сделано» (чекбокс справа). «Почему так» —
+       одна кнопка, раскрывает 1–2 строки объяснения. */
     function blockHtml(b, i) {
         const color = KIND_COLOR[b.kind] || "var(--amber)";
-        const status = b.passed
-            ? (b.now ? `<span class="c2-st now">СДЕЛАЙТЕ СЕЙЧАС</span>` : `<span class="c2-st missed">УПУЩЕНО</span>`)
-            : `<span class="c2-st dur">${b.duration ? b.duration + " МИН" : ""}</span>`;
+        const key = blockKey(b, i);
+        const done = isDone(b, key);
+        const missed = !!b.missed;
+        const isNow = !!b.now;
+        const status = done
+            ? `<span class="c2-st done">СДЕЛАНО</span>`
+            : (isNow ? `<span class="c2-st now">СДЕЛАЙ СЕЙЧАС</span>`
+                : (missed ? `<span class="c2-st missed">УПУЩЕНО</span>`
+                    : `<span class="c2-st dur">${b.duration ? b.duration + " МИН" : ""}</span>`));
         const xp = b.xp ? `<span class="c2-xp">+${b.xp} XP</span>` : "";
-        const why = b.why ? `<div class="c2-why"><span class="c2-why-k">ПОЧЕМУ:</span> ${esc(b.why)}</div>` : "";
+        const whyOpen = !!UI.whys[key];
+        const moreOpen = !!UI.more[key];
         const act = b.action
             ? `<button class="t-btn c2-act" onclick="${attrJs(b.action)}">${esc(b.actionLabel || "ОТКРЫТЬ")}</button>`
             : "";
-        // textContent у числа и hhmm — безопасно; статус из констант
-        return `<div class="c2-block${b.passed ? " passed" : ""}" style="--c2c:${color}; animation-delay:${(i * 60)}ms;">
-            <div class="c2-time">${esc(b.timeLabel || b.time)}</div>
-            <div class="c2-main">
-                <div class="c2-row1">
-                    <span class="c2-icon">${esc(b.icon || "•")}</span>
-                    <span class="c2-title">${esc(b.title)}</span>
-                </div>
-                <div class="c2-meta">${status}${xp}<span class="c2-kind" style="color:${color};">${esc(kindLabel(b.kind))}</span>${b.next ? `<span class="c2-next">ДО ${esc(b.next)}</span>` : ""}</div>
-                <div class="c2-detail">${esc(b.detail)}</div>
-                ${why}
-                ${act ? `<div class="c2-acts">${act}</div>` : ""}
-            </div>
-        </div>`;
+        let out = `<div class="c2-block${done ? " done" : ""}${missed ? " missed" : ""}" style="--c2c:${color}; animation-delay:${(i * 60)}ms;">`;
+        out += `<button class="c2-check${done ? " on" : ""}" onclick="__coach2_done('${attrJs(key)}')" aria-label="Отметить">${done ? "\u2713" : ""}</button>`;
+        out += `<div class="c2-main">`;
+        out += `<div class="c2-row1"><span class="c2-time">${esc(b.timeLabel || b.time)}</span>` +
+            `<span class="c2-icon">${esc(blockIcon(b))}</span>` +
+            `<span class="c2-title">${esc(b.title)}</span></div>`;
+        out += `<div class="c2-meta">${status}${xp}<span class="c2-kind" style="color:${color};">${esc(kindLabel(b.kind))}</span></div>`;
+        if (b.detail) out += clippedText(b.detail, "c2-detail", moreOpen, key, 110);
+        const whyBtn = b.why
+            ? `<button class="t-btn c2-mini" onclick="__coach2_whyone('${attrJs(key)}')">${whyOpen ? "СВЕРНУТЬ" : "ПОЧЕМУ ТАК"}</button>`
+            : "";
+        if (whyBtn || act) out += `<div class="c2-acts">${whyBtn}${act}</div>`;
+        if (whyOpen && b.why) out += `<div class="c2-why"><span class="c2-why-k">ПОЧЕМУ:</span> ${esc(b.why)}</div>`;
+        out += `</div></div>`;
+        return out;
+    }
+
+    /* План дня: полоса прогресса, серия, задачи по времени суток.
+       На экране — не больше пяти пунктов, остальные за кнопкой. */
+    function planHtml(plan) {
+        const blocks = Array.isArray(plan.blocks) ? plan.blocks : [];
+        const total = blocks.length;
+        const doneN = blocks.filter((b, i) => isDone(b, blockKey(b, i))).length;
+        const pct = total ? Math.round(doneN / total * 100) : 0;
+        const streakRaw = st();
+        const streakN = num(streakRaw && streakRaw.streak, 0, null);
+        const streak = streakN == null ? 0 : Math.floor(streakN);
+
+        let out = `<div class="c2-card c2-progress-card">`;
+        out += `<div class="c2-k">ПРОГРЕСС · СЕРИЯ</div>`;
+        out += `<div class="c2-big">${doneN} / ${total}</div>`;
+        out += `<div class="c2-sub">${total ? "пунктов отмечено" : "на сегодня пунктов нет"} · серия <b>${streak}</b> ${plural(streak, "день", "дня", "дней")} подряд</div>`;
+        out += `<div class="c2-progress"><i style="width:${pct}%"></i></div>`;
+        out += `</div>`;
+
+        if (!total) {
+            return out + `<div class="c2-empty">На сегодня блоков нет — отличный день, чтобы отметить прогресс и закрыть задания.</div>`;
+        }
+
+        const shown = UI.showAll ? blocks.slice() : blocks.slice(0, 5);
+        let lastPart = "";
+        for (let i = 0; i < blocks.length; i++) {
+            const b = blocks[i];
+            if (shown.indexOf(b) < 0) continue;
+            const part = dayPart(b);
+            if (part.id !== lastPart) {
+                lastPart = part.id;
+                out += `<div class="c2-sec-h">${part.mark} ${part.ru}</div>`;
+            }
+            out += blockHtml(b, i);
+        }
+        if (total > 5) {
+            out += `<button class="t-btn c2-wide" onclick="__coach2_all()">${UI.showAll ? "СВЕРНУТЬ" : "ВСЕ ПУНКТЫ · " + total}</button>`;
+        }
+        return out;
     }
 
     function factsHtml(plan) {
@@ -1653,6 +1789,15 @@
         </div>`;
     }
 
+    function warnIcon(kind) {
+        const k = String(kind || "");
+        if (k === "sleep") return "\u263E";
+        if (k === "mood") return "\u25C6";
+        if (k === "bp-help") return "\u2139";
+        if (k.indexOf("bp") === 0) return "\u2665";
+        return "\u25B2";
+    }
+
     function renderPanel(forceRebuild) {
         const host = document.getElementById("coach2-panel");
         if (!host) return;
@@ -1664,17 +1809,15 @@
             return;
         }
         if (!plan) return;
+        if (!UI.doneLoaded) { UI.doneLoaded = true; loadDone(); }
 
         const f = plan.focusOfDay;
         const fcolor = KIND_COLOR[f.pillar] || "var(--amber)";
-        const blocksHtml = plan.blocks.length
-            ? plan.blocks.map(blockHtml).join("")
-            : `<div class="c2-empty">На сегодня блоков нет — отличный день, чтобы отметить прогресс и закрыть задания.</div>`;
 
         const warnHtml = plan.warnings.length ? `
             <div class="c2-warns">
                 ${plan.warnings.map(w => `<div class="c2-warn${w.kind.indexOf("bp") === 0 ? " danger" : ""}">
-                    <span class="c2-warn-ic">${w.kind === "sleep" ? "🌙" : w.kind === "mood" ? "🌿" : w.kind === "bp-help" ? "ℹ" : "🩺"}</span>
+                    <span class="c2-warn-ic">${warnIcon(w.kind)}</span>
                     <span>${esc(w.text)}</span>
                 </div>`).join("")}
             </div>` : "";
@@ -1683,53 +1826,56 @@
             <div class="c2-panel">
                 <div class="c2-head">
                     <div class="c2-head-l">
-                        <span class="c2-tag">УМНЫЙ КОЧ // ПЕРСОНАЛЬНЫЙ ПЛАН</span>
-                        <span class="c2-date">${esc(plan.date)} · собрано в ${esc(plan.generatedAt)}</span>
+                        <span class="c2-tag">КОУЧ // ПЛАН НА СЕГОДНЯ</span>
+                        <span class="c2-date">${esc(plan.date)} · ${esc(plan.generatedAt)}</span>
                     </div>
                     <div class="c2-head-r">
-                        <span class="c2-forecast">ПРОГНОЗ: <b>+${plan.forecast.xpNow} XP</b></span>
+                        <span class="c2-forecast">+${plan.forecast.xpNow} XP</span>
                     </div>
-                </div>
-
-                <div class="c2-greet">${esc(plan.greeting)}</div>
-
-                <div class="c2-focus" style="--c2c:${fcolor};">
-                    <div class="c2-focus-k">ФОКУС ДНЯ</div>
-                    <div class="c2-focus-v">${esc(f.ru)}</div>
-                    <div class="c2-focus-w">${esc(f.why)}</div>
-                    <div class="c2-focus-m">${f.xp} XP · ${f.gap > 0 ? "отставание от среднего " + Math.round(f.gap) + " XP" : "все векторы равны — любой старт уже сдвинет баланс"}</div>
                 </div>
 
                 ${warnHtml}
 
-                <div class="c2-win">
-                    <span class="c2-win-k">ОКНО ДНЯ</span>
-                    <span class="c2-win-v">${esc(plan.window.from)} → ${esc(plan.window.to)}</span>
-                    <span class="c2-win-k">БЛОКОВ</span>
-                    <span class="c2-win-v">${plan.blocks.length}${plan.forecast.passed ? ` · ${plan.forecast.passed} упущено` : ""}</span>
+                ${planHtml(plan)}
+
+                <div class="c2-focus" style="--c2c:${fcolor};">
+                    <div class="c2-focus-k">ФОКУС ДНЯ</div>
+                    <div class="c2-focus-v">${esc(f.ru)}</div>
+                    ${clippedText(f.why, "c2-focus-w", !!UI.more.focus, "focus", 130)}
+                    <div class="c2-focus-m">${f.xp} XP · ${f.gap > 0 ? "отставание от среднего " + Math.round(f.gap) + " XP" : "все векторы равны — любой старт сдвинет баланс"}</div>
                 </div>
 
                 <div class="c2-actions">
-                    <button class="t-btn t-btn-amber c2-btn" onclick="__coach2_rebuild()">ПЕРЕСТРОИТЬ ПЛАН</button>
-                    <button class="t-btn c2-btn" onclick="__coach2_why()">ПОЧЕМУ ТАКОЙ ПЛАН</button>
+                    <button class="t-btn t-btn-amber c2-btn" onclick="__coach2_rebuild()">ПЕРЕСТРОИТЬ</button>
+                    <button class="t-btn c2-btn" onclick="__coach2_why()">${UI.explain ? "СВЕРНУТЬ" : "ПОЧЕМУ ТАК"}</button>
                 </div>
-
-                <div class="c2-sec-h">ПЛАН НА СЕГОДНЯ <span class="c2-note">прошло ${plan.forecast.passed} из ${plan.blocks.length}</span></div>
-                <div class="c2-blocks">${blocksHtml}</div>
 
                 ${UI.explain ? `<div class="c2-explain">${rulesHtml(plan)}</div>` : ""}
 
-                ${factsHtml(plan)}
+                <button class="t-btn c2-wide" onclick="__coach2_brief()">${UI.briefOpen ? "СВЕРНУТЬ ДЕТАЛИ" : "ДЕТАЛИ ПЛАНА"}</button>
+                ${UI.briefOpen ? `
+                    <div class="c2-brief">
+                        <div class="c2-greet">${esc(plan.greeting)}</div>
+                        <div class="c2-win">
+                            <span class="c2-win-k">ОКНО ДНЯ</span>
+                            <span class="c2-win-v">${esc(plan.window.from)} → ${esc(plan.window.to)}</span>
+                            <span class="c2-win-k">СЕГОДНЯШНЯЯ ПОБЕДА</span>
+                            <span class="c2-win-v">${esc(plan.win)}</span>
+                        </div>
+                        ${factsHtml(plan)}
+                        <div class="c2-tomorrow"><span class="c2-win-k">ЗАВТРА</span> ${esc(plan.tomorrow)}</div>
+                    </div>` : ""}
 
-                <div class="c2-win c2-win2">
-                    <span class="c2-win-k">СЕГОДНЯШНЯЯ ПОБЕДА</span>
-                    <span class="c2-win-v">${esc(plan.win)}</span>
+                <div class="c2-done-toggle">
+                    <button class="t-btn c2-wide" onclick="__coach2_donelog()">${UI.doneOpen ? "СКРЫТЬ" : "КАК ДЕЛА"}</button>
+                    ${UI.doneOpen ? `
+                        <div class="c2-brief">
+                            <div class="c2-tomorrow"><span class="c2-win-k">ПРОГНОЗ</span> +${plan.forecast.xpNow} XP из +${plan.forecast.xpAll} XP за день</div>
+                            ${feedHtml()}
+                        </div>` : ""}
                 </div>
-                <div class="c2-tomorrow"><span class="c2-win-k">ЗАВТРА</span> ${esc(plan.tomorrow)}</div>
 
-                ${feedHtml()}
-
-                <div class="c2-prediction">Детерминированный расчёт по вашим данным. Без сети и без случайности: одинаковые данные — одинаковый план.</div>
+                <div class="c2-prediction">Расчёт по вашим данным, без сети: одинаковые данные — одинаковый план.</div>
             </div>`;
 
         if (typeof window.__coach2_startAnim === "function") {
@@ -1742,8 +1888,10 @@
     function injectCss() {
         if (!document.head || document.getElementById("coach2-css")) return;
         const css = `
-        #coach2-panel { margin-bottom: 12px; }
+        #coach2-panel { margin-bottom: 12px; max-width: 100%; overflow-x: hidden; }
+        #coach2-panel, #coach2-panel * { box-sizing: border-box; }
         .c2-panel {
+            max-width: 100%; overflow-wrap: anywhere;
             border: 1px solid var(--line-bright);
             background: linear-gradient(180deg, rgba(226,190,125,0.045), rgba(11,11,13,0.2));
             padding: 12px 11px 14px;
@@ -1803,32 +1951,77 @@
         .c2-note { font-size: 8px; color: var(--ash); letter-spacing: 0.03em; text-align: right; }
         .c2-blocks { display: flex; flex-direction: column; gap: 7px; }
         .c2-block {
-            display: grid; grid-template-columns: 50px 1fr; gap: 9px;
+            display: grid; grid-template-columns: 22px 1fr; gap: 9px; align-items: start;
             border: 1px solid var(--line); background: var(--bg-panel-2);
             border-left: 2px solid var(--c2c, var(--amber));
             padding: 9px 10px;
             animation: c2BlockIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
         }
-        .c2-block.passed { opacity: 0.55; }
+        .c2-block.passed, .c2-block.done { opacity: 0.6; }
+        .c2-block.done .c2-title { text-decoration: line-through; text-decoration-color: var(--line-bright); }
         .c2-block.passed .c2-detail { text-decoration: none; }
+        /* чекбокс: единственное действие на строке, крупная зона нажатия */
+        .c2-check {
+            width: 20px; height: 20px; padding: 0; margin: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-family: inherit; font-size: 12px; line-height: 1;
+            color: #0b0b0d; background: transparent;
+            border: 1px solid var(--line-bright); border-radius: 2px;
+            cursor: pointer; -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .c2-check.on { background: #5ed685; border-color: #5ed685; color: #0b0b0d; font-weight: 700; }
         .c2-time {
-            font-size: 12px; font-weight: 700; color: var(--amber-bright);
+            font-size: 11px; font-weight: 700; color: var(--amber-bright);
             font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
-            border-right: 1px dashed var(--line-bright); padding-right: 6px;
+            flex: none;
         }
         .c2-main { min-width: 0; }
-        .c2-row1 { display: flex; gap: 6px; align-items: flex-start; }
-        .c2-icon { font-size: 13px; line-height: 1.15; flex: none; }
-        .c2-title { font-size: 11px; font-weight: 700; color: var(--amber-bright); line-height: 1.35; word-break: break-word; }
-        .c2-meta { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin: 4px 0 5px; font-size: 8px; letter-spacing: 0.06em; }
+        .c2-row1 { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; min-width: 0; }
+        .c2-icon { font-size: 11px; line-height: 1.2; flex: none; color: var(--ash); }
+        .c2-title { font-size: 12.5px; font-weight: 700; color: var(--amber-bright); line-height: 1.35; word-break: break-word; min-width: 0; }
+        .c2-meta { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin: 4px 0 4px; font-size: 8px; letter-spacing: 0.06em; }
         .c2-st { color: var(--ash); }
         .c2-st.dur { color: var(--amber); }
         .c2-st.now { color: #e8c66a; font-weight: 700; }
         .c2-st.missed { color: var(--danger); }
+        .c2-st.done { color: #5ed685; font-weight: 700; }
         .c2-xp { color: #8fd6b4; font-weight: 700; }
         .c2-kind { font-weight: 700; letter-spacing: 0.1em; }
         .c2-next { color: var(--ash); }
         .c2-detail { font-size: 10px; color: var(--text); line-height: 1.55; }
+        .c2-mini {
+            font-size: 8px !important; padding: 5px 8px !important; margin-top: 5px;
+            letter-spacing: 0.08em !important; color: var(--ash) !important;
+            min-height: 24px;
+        }
+        .c2-mini:hover { color: var(--amber) !important; }
+        .c2-wide {
+            width: 100% !important; margin-top: 8px;
+            font-size: 9px !important; padding: 10px 8px !important;
+            letter-spacing: 0.1em !important; min-height: 36px;
+            border-style: dashed !important;
+        }
+        /* карточка прогресса: один вопрос — «сколько сделано» */
+        .c2-card {
+            border: 1px solid var(--line); background: var(--bg-panel-2);
+            padding: 10px 11px; margin-bottom: 10px;
+            position: relative; animation: c2In 0.35s ease backwards;
+        }
+        .c2-k { font-size: 9px; letter-spacing: 0.12em; color: var(--ash); }
+        .c2-big {
+            font-size: 26px; font-weight: 700; color: var(--amber-bright);
+            font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.1; margin: 3px 0 2px;
+        }
+        .c2-sub { font-size: 9px; color: var(--ash); line-height: 1.45; }
+        .c2-sub b { color: var(--text); }
+        .c2-progress { height: 6px; background: rgba(255,255,255,0.05); margin-top: 8px; overflow: hidden; }
+        .c2-progress i { display: block; height: 100%; width: 0; background: #5ed685; transition: width 0.35s ease; }
+        .c2-brief {
+            border: 1px dashed var(--line-bright); padding: 10px; margin-top: 8px;
+            animation: c2In 0.3s ease backwards;
+        }
+        .c2-brief .c2-greet { margin-top: 0; }
         .c2-why {
             margin-top: 6px; font-size: 9px; color: var(--ash); line-height: 1.5;
             border-left: 1px solid var(--line-bright); padding-left: 7px;
@@ -1884,8 +2077,9 @@
             .c2-block, .c2-warn, .c2-focus, .c2-explain { animation-duration: 0.12s !important; }
         }
         @media (max-width: 360px) {
-            .c2-block { grid-template-columns: 44px 1fr; }
             .c2-actions { grid-template-columns: 1fr; }
+            .c2-big { font-size: 22px; }
+            .c2-title { font-size: 12px; }
         }
         `;
         const el = document.createElement("style");
@@ -1968,6 +2162,44 @@
         click(540);
         const plan = ensurePlan(false);
         UI.feedback = { picked: kind, answer: composeAnswer(kind, plan) };
+        renderPanel(false);
+    };
+    /* Отметка пункта плана: чекбокс — единственное действие на строке. */
+    window.__coach2_done = function (key) {
+        click(500);
+        const k = String(key || "");
+        if (!k) return;
+        if (UI.done[k]) delete UI.done[k]; else UI.done[k] = true;
+        saveDone();
+        renderPanel(false);
+    };
+    window.__coach2_whyone = function (key) {
+        click(380);
+        const k = String(key || "");
+        if (!k) return;
+        UI.whys[k] = !UI.whys[k];
+        renderPanel(false);
+    };
+    window.__coach2_more = function (key) {
+        click(380);
+        const k = String(key || "");
+        if (!k) return;
+        UI.more[k] = !UI.more[k];
+        renderPanel(false);
+    };
+    window.__coach2_all = function () {
+        click(420);
+        UI.showAll = !UI.showAll;
+        renderPanel(false);
+    };
+    window.__coach2_brief = function () {
+        click(420);
+        UI.briefOpen = !UI.briefOpen;
+        renderPanel(false);
+    };
+    window.__coach2_donelog = function () {
+        click(420);
+        UI.doneOpen = !UI.doneOpen;
         renderPanel(false);
     };
 

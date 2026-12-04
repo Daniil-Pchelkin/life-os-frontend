@@ -1,1960 +1,3007 @@
-/* =====================================================================
-   МОДУЛЬ «ЗДОРОВЬЕ 2» (js/health2.js) — расширенный журнал симптомов
-   и «АНАЛИЗ ОРГАНИЗМА».
-   ---------------------------------------------------------------------
-   Зачем:
-     во вкладке «ЗДОРОВЬЕ» уже есть сон, биометрия, пульс и давление,
-     но нет ответа на вопрос «мне плохо — что это может быть?».
-     Этот модуль добавляет:
-       * кнопку «У МЕНЯ ПРОБЛЕМА» и каталог из 100+ симптомов
-         (телесных и психологических) с поиском, который работает
-         без интернета;
-       * журнал записей по дням: дата, интенсивность 1..5, длительность,
-         температура, заметка;
-       * сводку за 30 дней и SVG-графики (частота по неделям,
-         средняя интенсивность);
-       * «АНАЛИЗ ОРГАНИЗМА» — вывод по правилам с ВЕСАМИ: какие симптомы
-         повторяются, сколько дней подряд и сколько раз за 14/30 дней;
-       * два раздела вывода — ФИЗИЧЕСКИЕ ВОЗМОЖНЫЕ и ПСИХОЛОГИЧЕСКИЕ
-         ВОЗМОЖНЫЕ — с уверенностью 0..100 и объяснением «почему»;
-       * уровень действия: домашние меры / записаться к врачу (какому)
-         / срочно к врачу;
-       * красные флаги поверх всех выводов;
-       * связку с коучем: «ДОБАВИТЬ В ПЛАН КОУЧА».
-
-   БЕЗОПАСНОСТЬ:
-     * весь текст от пользователя (заметка) идёт ТОЛЬКО через escHtml();
-     * в data-атрибуты попадают лишь числа и id, прошедшие белый список;
-     * никакого eval / new Function / document.write (CSP запрещает);
-     * никаких внешних URL: графика — инлайновый SVG.
-
-   ЧЕСТНОСТЬ:
-     это НЕ диагностика. Формулировки всегда вероятностные: «возможно»,
-     «похоже на», «признаки, характерные для». Каждый анализ заканчивается
-     дисклеймером «Это не диагноз. Решение принимает врач.».
-
-   УСТОЙЧИВОСТЬ:
-     состояние оборонительное: модуль работает и без window.state,
-     и при мусоре в state.modules.health2 (normalizeState чинит всё).
-     Чужой код может перезаписать window.state — поэтому каждое
-     обращение читает состояние заново, а не держит ссылку.
-
-   ЧТО МОДУЛЬ КЛАДЁТ В state.modules.health2:
-     {
-       v: 1,
-       symptoms: [ { id, date, items:[{sid, level, duration}], memo, temp, at } ],
-       coachTasks: [ { id, title, date, sid, done } ],
-       firstSeen: "ГГГГ-ММ-ДД" | null
-     }
-     Записей не больше 400 — 256 КБ лимит сохранения состояния на сервере.
-   ===================================================================== */
+/* =================================================================
+   ZDOROVE MODULE (health2.js)
+   ================================================================= */
 (function () {
     "use strict";
 
-    /* =================================================================
-       0. КОНСТАНТЫ
-       ================================================================= */
+    window.__H2_SYMPTOM_ROWS = window.__H2_SYMPTOM_ROWS || [];
+    (function (R) {
+        R.push(
 
-    var STATE_VERSION = 1;
-    var MAX_RECORDS = 400;          // больше не держим: лимит state 256 КБ
-    var MAX_MEMO = 500;             // заметка к записи
-    var MAX_ITEMS = 24;             // симптомов в одной записи
-    var MAX_COACH_TASKS = 60;
-    var MAX_COACH_TITLE = 160;
-    var MAX_SESSIONS_SHOWN = 40;    // сколько групп-дней в истории рисуем
-    var CHART_WEEKS = 6;            // недель на графике частоты
-    var CHART_INT = 12;             // сколько симптомов в графике интенсивности
-    var WINDOW_DAYS = 30;           // окно сводки
-    var RULE_WINDOW_DAYS = 30;      // окно для правил
-    var MIN_RECORDS = 3;            // меньше — «данных мало»
-    var DAY_MS = 86400000;
-    var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-    var ID_RE = /^[A-Za-z0-9_\-]{1,40}$/;
-    var SID_RE = /^[a-z][a-z0-9_]{1,40}$/;
+        ["fever", "Температура", "body", "temp"],
+        ["subfebrile", "Температура 37–38", "body", "temp"],
+        ["fever_high", "Температура выше 39", "body", "temp", 1],
+        ["chills", "Озноб", "body", "temp"],
+        ["sweating", "Потливость", "body", "temp"],
+        ["feverish_3_days", "Температура держится 3 дня", "body", "temp"],
+        ["fever_long", "Температура больше недели", "body", "temp"],
+        ["headache", "Болит голова", "body", "head"],
+        ["head_throbbing", "Пульсирующая боль в голове", "body", "head"],
+        ["head_one_side", "Боль с одной стороны головы", "body", "head"],
+        ["head_pressure", "Голова как в тисках", "body", "head"],
+        ["morning_headache", "Болит голова утром", "body", "head"],
+        ["thunder_head", "Внезапная очень сильная боль", "body", "head", 1],
+        ["neck_stiff", "Не согнуть шею", "body", "head", 1],
+        ["vision_blur", "Мутнеет в глазах", "body", "head"],
+        ["light_hurts", "Свет бьёт по глазам", "body", "head"],
+        ["sound_hurts", "Звуки раздражают", "body", "head"],
+        ["halo_around", "Радужные круги перед глазами", "body", "head"],
+        ["head_after_stress", "Голова болит после нагрузки", "body", "head"],
+        ["head_half_day", "Боль держится полдня", "body", "head"],
+        ["dizziness", "Головокружение", "body", "neuro"],
+        ["vertigo_episode", "Всё вращается", "body", "neuro"],
+        ["faint", "Была потеря сознания", "body", "neuro", 1],
+        ["unconscious", "Сознание спутано", "body", "neuro", 1],
+        ["seizure", "Был приступ с судорогами", "body", "neuro", 1],
+        ["face_droop", "Перекос лица", "body", "neuro", 1],
+        ["speech_loss", "Не получается говорить", "body", "neuro", 1],
+        ["weak_side", "Слабость в руке или ноге", "body", "neuro", 1],
+        ["tingling", "Покалывание в руках и ногах", "body", "neuro"],
+        ["memory_loss", "Провалы в памяти", "body", "neuro"],
+        ["movement_hard", "Трудно двигаться", "body", "neuro"],
+        ["word_search", "Не могу подобрать слова", "body", "neuro"],
+        ["balance_bad", "Плохо держу равновесие", "body", "neuro"],
+        ["tremor", "Трясутся руки", "body", "neuro"],
+        ["legs_restless", "Ноги не лежат на месте", "body", "neuro"],
+        ["night_sweat", "Проливной пот ночью", "body", "neuro"],
+        ["dyspnea", "Задыхаюсь", "body", "resp"],
+        ["dyspnea_rest", "Задыхаюсь в покое", "body", "resp", 1],
+        ["dyspnea_night", "Ночью не хватает воздуха", "body", "resp"],
+        ["cough", "Кашель", "body", "resp"],
+        ["cough_dry", "Кашель сухой", "body", "resp"],
+        ["cough_wet", "Кашель с мокротой", "body", "resp"],
+        ["cough_long", "Кашель больше двух недель", "body", "resp"],
+        ["cough_blood", "Кровь при кашле", "body", "resp", 1],
+        ["runny_nose", "Насморк", "body", "resp"],
+        ["stuffed_nose", "Заложен нос", "body", "resp"],
+        ["sneeze", "Чихаю", "body", "resp"],
+        ["sore_throat", "Болит горло", "body", "resp"],
+        ["swallow_hard", "Больно глотать", "body", "resp"],
+        ["hoarse", "Осип голос", "body", "resp"],
+        ["wheeze", "Свистит в груди", "body", "resp"],
+        ["chest_tight", "Сдавливает в груди", "body", "resp"],
+        ["sinus_pain", "Пазухи носа болят", "body", "resp"],
+        ["ear_pain", "Болит ухо", "body", "resp"],
+        ["ear_noise", "Шум в ушах", "body", "resp"],
+        ["taste_smell", "Пропали вкус и запах", "body", "resp"],
+        ["breath_noise", "Слышно дыхание" , "body", "resp"],
+        ["oxygen_low", "Пульсоксиметр низкий" , "body", "resp"],
+        ["chest_pain", "Боль в груди", "body", "cardio", 1],
+        ["chest_pain_left", "Боль в груди отдаёт в руку", "body", "cardio", 1],
+        ["palpitations", "Сильное сердцебиение", "body", "cardio"],
+        ["pulse_fast", "Пульс выше 100", "body", "cardio"],
+        ["pressure_high", "Давление выше 140", "body", "cardio"],
+        ["pressure_low", "Давление ниже 100", "body", "cardio"],
+        ["cold_sweat", "Холодный пот", "body", "cardio"],
+        ["swollen_legs", "Отекают ноги", "body", "cardio"],
+        ["heart_ache_calm", "Сердце ноет в покое", "body", "cardio"],
+        ["heart_after_load", "Сердце сжимает после нагрузки", "body", "cardio"],
+        ["belly_ache", "Болит живот", "body", "gi"],
+        ["belly_upper", "Болит под ложечкой", "body", "gi"],
+        ["belly_right", "Болит справа внизу живота", "body", "gi"],
+        ["belly_left", "Болит слева в животе", "body", "gi"],
+        ["belly_stab", "Боль острая как нож", "body", "gi"],
+        ["heartburn", "Изжога", "body", "gi"],
+        ["sour_taste", "Кислый привкус во рту", "body", "gi"],
+        ["nausea", "Тошнит", "body", "gi"],
+        ["vomit", "Рвота", "body", "gi"],
+        ["vomit_blood", "Кровь в рвоте", "body", "gi", 1],
+        ["spoiled_food", "Ел подозрительную еду", "body", "gi"],
+        ["diarrhea", "Диарея", "body", "gi"],
+        ["constipation", "Запор", "body", "gi"],
+        ["bloating", "Вздутие", "body", "gi"],
+        ["blood_stool", "Кровь в стуле", "body", "gi", 1],
+        ["black_stool", "Чёрный стул", "body", "gi", 1],
+        ["pain_defecation", "Больно ходить в туалет", "body", "gi"],
+        ["belly_after_food", "Болит после еды", "body", "gi"],
+        ["pain_urine", "Больно мочиться", "body", "uro"],
+        ["freq_urine", "Часто хожу в туалет", "body", "uro"],
+        ["no_urine", "Моча не идёт", "body", "uro", 1],
+        ["blood_urine", "Кровь в моче", "body", "uro", 1],
+        ["dark_urine", "Тёмная моча", "body", "uro"],
+        ["flank_pain", "Боль в пояснице сбоку", "body", "uro"],
+        ["urine_smell", "Моча с запахом", "body", "uro"],
+        ["discharge", "Выделения", "body", "uro"],
+        ["pelvic_pain", "Тянет внизу живота", "body", "uro"],
+        ["back_pain", "Болит спина", "body", "skel"],
+        ["neck_pain", "Болит шея", "body", "skel"],
+        ["back_pain_left", "Ломит с одной стороны спины", "body", "skel"],
+        ["back_after_sleep", "Спина болит после сна", "body", "skel"],
+        ["sciatica", "Болит в ногу по задней стороне", "body", "skel"],
+        ["joint_pain", "Болят суставы", "body", "skel"],
+        ["joint_swell", "Сустав опух", "body", "skel"],
+        ["joint_hot", "Сустав горячий", "body", "skel"],
+        ["joint_morning", "Суставы скованы утром", "body", "skel"],
+        ["toe_pain", "Болит сустав большого пальца", "body", "skel"],
+        ["muscle_ache", "Ломота в мышцах", "body", "skel"],
+        ["fingers_numb", "Немеют пальцы", "body", "skel"],
+        ["long_sitting", "Долго сижу за столом", "body", "skel"],
+        ["bruise", "Был удар или падение", "body", "skel"],
+        ["swell_injury", "Опухоль после удара", "body", "skel"],
+        ["cant_put_weight", "Не наступить на ногу", "body", "skel"],
+        ["rash", "Сыпь", "body", "skin"],
+        ["itching", "Зуд", "body", "skin"],
+        ["hives", "Волдыри как от крапивы", "body", "skin"],
+        ["dry_skin", "Сухая кожа", "body", "skin"],
+        ["acne_hint", "Высыпания на лице", "body", "skin"],
+        ["herpes_lip", "Пузырьки на губе", "body", "skin"],
+        ["fungus_hint", "Шелушится между пальцами", "body", "skin"],
+        ["hair_loss", "Выпадают волосы", "body", "skin"],
+        ["white_plaque", "Налёт в горле", "body", "skin"],
+        ["eye_red", "Красный глаз", "body", "skin"],
+        ["eye_discharge", "Гной из глаза", "body", "skin"],
+        ["eye_bump", "Ячмень на веке", "body", "skin"],
+        ["eye_dry", "Сухость в глазах", "body", "skin"],
+        ["tooth_pain", "Болит зуб", "body", "skin"],
+        ["bleed_gums", "Кровоточат дёсны", "body", "skin"],
+        ["mucosa_sores", "Язвочки во рту", "body", "skin"],
+        ["allergy_hint", "Аллергия на что-то", "body", "skin"],
+        ["fatigue", "Слабость", "body", "energy"],
+        ["tired_always", "Постоянно устаю", "body", "energy"],
+        ["weak_after_night", "Утром разбитость", "body", "energy"],
+        ["weight_up", "Вес вырос", "body", "energy"],
+        ["weight_down", "Весу стало меньше", "body", "energy"],
+        ["thirst", "Постоянная жажда", "body", "energy"],
+        ["appetite_gone", "Пропал аппетит", "body", "energy"],
+        ["appetite_up", "Ем больше обычного", "body", "energy"],
+        ["urinate_kidney", "Мочусь ночью по несколько раз", "body", "energy"],
+        ["sugar_hint", "Сладкое тянет", "body", "energy"],
+        ["sun_long", "Долго был на солнце", "body", "energy"],
+        ["cold_long", "Долго был на холоде", "body", "energy"],
+        ["hot_water_drink", "Пью мало воды", "body", "energy"],
+        ["pale", "Бледный вид", "body", "energy"],
+        ["cold_hands", "Мёрзнут руки и ноги", "body", "energy"],
+        ["hair_dry", "Сухие волосы и ногти", "body", "energy"],
+        ["heart_slow", "Пульс ниже 60", "body", "energy"],
+        ["swollen_face", "Отекло лицо", "body", "energy"],
+        ["hot_flashes", "Приливы жара", "body", "energy"],
+        ["cold_intolerant", "Мёрзну в тепле", "body", "energy"],
+        ["sudden_hunger", "Внезапно голоден", "body", "energy"],
+        ["eat_one_time", "Ем один раз в день", "body", "energy"],
+        ["stridor_note", "Дышу с трудом по ночам", "body", "energy"],
+        ["snore", "Громко храплю", "body", "energy"],
+        ["drowsy_day", "Клонит в сон днём", "body", "energy"],
+        ["sleep_insomnia", "Плохо засыпаю", "body", "energy"],
+        ["wake_early", "Просыпаюсь ночью", "body", "energy"],
+        ["period_pain_sym", "Болит перед месячными", "body", "uro"],
+        ["period_irregular", "Месячные нерегулярные", "body", "uro"],
+        ["pregnancy_possible", "Возможна беременность", "body", "uro"],
+        ["burn_skin", "Кожа обожжена", "body", "skin"],
+        ["heat_room", "Был в душном помещении", "body", "energy"],
+        ["low_mood", "Плохое настроение", "mind", "mood"],
+        ["apathy", "Апатия, ничего не хочется", "mind", "mood"],
+        ["anhedonia", "Ничего не радует", "mind", "mood"],
+        ["emptiness", "Чувство пустоты", "mind", "mood"],
+        ["tearful", "Хочется плакать", "mind", "mood"],
+        ["hopeless", "Всё кажется безнадёжным", "mind", "mood"],
+        ["mood_swings", "Резкие перепады настроения", "mind", "mood"],
+        ["irritable", "Раздражительность", "mind", "mood"],
+        ["anger_burst", "Вспышки гнева", "mind", "mood"],
+        ["alarm_morning", "Плохо утром", "mind", "mood"],
+        ["alarm_evening", "Вечером хуже", "mind", "mood"],
+        ["energy_wave", "То подъём, то провал", "mind", "mood"],
+        ["months_low_mood", "Плохо больше двух недель", "mind", "mood"],
+        ["mood_after_loss", "Плохо после потери", "mind", "mood"],
+        ["change_adapt", "Плохо после перемен в жизни", "mind", "mood"],
+        ["anxiety", "Тревога", "mind", "anx"],
+        ["panic_attack", "Панические эпизоды", "mind", "anx"],
+        ["fear_const", "Постоянный страх", "mind", "anx"],
+        ["fear_social", "Страшно среди людей", "mind", "anx"],
+        ["health_fear", "Страх за здоровье", "mind", "anx"],
+        ["obsessive", "Навязчивые мысли", "mind", "anx"],
+        ["rituals", "Навязчивые действия", "mind", "anx"],
+        ["affects_work", "Мешает работать или учиться", "mind", "anx"],
+        ["somatic_lot", "Часто болит тело без причины", "mind", "anx"],
+        ["fear_alone", "Страшно остаться одному", "mind", "anx"],
+        ["attention_down", "Трудно сосредоточиться", "mind", "anx"],
+        ["decide_hard", "Трудно решать", "mind", "anx"],
+        ["tension_body", "Напряжение в теле", "mind", "anx"],
+        ["bad_forecast", "Жду плохого", "mind", "anx"],
+        ["burnout", "Выгорание", "mind", "emo"],
+        ["putting_off", "Откладываю дела", "mind", "emo"],
+        ["lonely", "Одиночество", "mind", "emo"],
+        ["withdrawn", "Скрываюсь от людей", "mind", "emo"],
+        ["flashbacks", "Вспышки воспоминаний", "mind", "emo"],
+        ["nightmares", "Кошмары", "mind", "emo"],
+        ["guilt", "Чувство вины", "mind", "emo"],
+        ["self_criticism", "Ругаю себя", "mind", "emo"],
+        ["help_new", "Нужно начать заново", "mind", "emo"],
+        ["overeating", "Заедаю переживания", "mind", "emo"],
+        ["stress_crying", "Слёзы без повода", "mind", "emo"],
+        ["restrict_eating", "Строго ограничиваю еду", "mind", "emo"],
+        ["binge", "Приступы переедания", "mind", "emo"],
+        ["body_bad", "Неприязнь к своему телу", "mind", "emo"],
+        ["dependence", "Зависимость от чужого мнения", "mind", "emo"],
+        ["hobby_lost", "Бросил любимые занятия", "mind", "emo"],
+        ["self_harm", "Мысли о самоповреждении", "mind", "emo", 1],
+        ["suicidal", "Мысли о суициде", "mind", "emo", 1],
+        ["death_wish", "Хочу исчезнуть", "mind", "emo", 1],
+        ["alcohol_hint", "Пью алкоголь", "mind", "emo"],
+        ["smoking_hint", "Курю или вейп", "mind", "emo"],
+        ["gaming_hint", "Игры занимают всё время", "mind", "emo"],
+        ["stress_hint", "В жизни много стресса", "mind", "emo"],
+        ["load_high", "Постоянные перегрузки", "mind", "emo"],
+        ["sleep_bad", "Плохо сплю", "mind", "emo"],
+        ["stomach_psy", "Живот болит от волнения", "mind", "emo"],
+        ["heart_psy", "Сердце колотится от волнения", "mind", "emo"],
+        ["body_stress", "Тело реагирует на стресс", "mind", "emo"],
+        ["cravings_missing", "Тянет к спиртному", "mind", "emo"],
+        ["nicotine_missing", "Трудно без сигареты", "mind", "emo"],
+        ["control_bad", "Не могу бросить привычку", "mind", "emo"],
+        ["substance_morning", "Утром надо выпить", "mind", "emo"],
+        ["gaming_control", "Не могу остановить игру", "mind", "emo"],
+        ["work_everything", "Работа заполнила всё", "mind", "emo"],
+        ["achievement_none", "Ничего не радует от работы", "mind", "emo"],
+        ["exhausted", "Опустошённость", "mind", "emo"],
+        ["fear_court", "Страх чужих ошибок", "mind", "emo"],
+        ["people_use", "Использую других", "mind", "emo"],
+        ["control_people", "Хочу контролировать близких", "mind", "emo"],
+        ["forget_things", "Забываю мелочи", "mind", "emo"],
+        ["start_trouble", "Трудно начать дело", "mind", "emo"],
+        ["prone_chaos", "Жизнь в хаосе", "mind", "emo"],
+        ["appetite_psy_gone", "Аппетит пропал после стресса", "mind", "emo"],
+        ["elevated_energy", "Нет потребности в сне", "mind", "emo"],
+        ["spend_money", "Трачу больше обычного", "mind", "emo"],
+        ["sleep_short", "Сплю 3–4 часа", "mind", "emo"],
+        ["interest_new", "Много новых идей", "mind", "emo"],
+        ["suicide_plan", "Есть план суицида", "mind", "emo", 1]
 
-    var SYSTEM = { BODY: "body", MIND: "mind" };
-    var SYSTEM_RU = { body: "ТЕЛО", mind: "ПСИХИКА" };
+        );
+    })(window.__H2_SYMPTOM_ROWS);
+    var SYM_BY_ID = {};
+    var DANGER_IDS = {};
+/**
+ * ЧАСТЬ 1: каталог симптомов для новой вкладки «Здоровье».
+ * Собирается в момент использования (уже внутри IIFE, где есть esc/arrOf/normSearch).
+ * Симптом: { id, name, sys: "body"|"mind", group, danger? }
+ */
+    var SYMPTOMS = [];
 
-    /* Уровни действия. Порядок важен: чем ниже индекс, тем серьёзнее. */
-    var ACTION = {
-        EMERGENCY: { id: "emergency", label: "СРОЧНО К ВРАЧУ", short: "СРОЧНО", rank: 3,
-                     css: "h2-act-emergency" },
-        DOCTOR:    { id: "doctor",    label: "ЗАПИШИТЕСЬ К ВРАЧУ", short: "К ВРАЧУ", rank: 2,
-                     css: "h2-act-doctor" },
-        HOME:      { id: "home",      label: "ДОМАШНИЕ МЕРЫ", short: "ДОМА", rank: 1,
-                     css: "h2-act-home" }
-    };
-
-    /* Формулировка уверенности. НИКОГДА не «у вас точно», никогда не диагноз. */
-    function confidenceWord(score) {
-        if (score >= 70) return "есть основания провериться";
-        if (score >= 45) return "требует внимания";
-        return "возможно";
+    function addSym(id, name, sys, group, danger) {
+        if (!SID_RE.test(id)) return;
+        if (SYM_BY_ID[id]) return;
+        var s = { id: id, name: name, sys: sys, group: group };
+        if (danger) s.danger = true;
+        SYMPTOMS.push(s);
+        SYM_BY_ID[id] = s;
+        if (danger) DANGER_IDS[id] = true;
     }
 
-    /* =================================================================
-       1. КАТАЛОГ СИМПТОМОВ
-       =================================================================
-       У каждого: id, name, sys ('body' | 'mind'), group (для быстрых групп),
-       danger (true — см. раздел красных флагов).
-       id — только [a-z0-9_], он попадает в data-атрибуты.              */
+    /* Тело: температура, голова, нервы, дыхание, сердце, живот, туалет, опора, кожа, силы. */
+    
+    function buildSymptoms() {
+        var __rows = window.__H2_SYMPTOM_ROWS || [];
+        var i, r;
+        for (i = 0; i < __rows.length; i++) {
+            r = __rows[i];
+            if (!r || !r.length) continue;
+            addSym(r[0], r[1], r[2], r[3], r[4]);
+        }
+addSym("fever", "Температура", "body", "temp");
+    addSym("subfebrile", "Температура 37–38", "body", "temp");
+    addSym("fever_high", "Температура выше 39", "body", "temp", true);
+    addSym("chills", "Озноб", "body", "temp");
+    addSym("sweating", "Потливость", "body", "temp");
 
-    var SYMPTOMS = [
-        /* --- температура и инфекция --- */
-        { id: "fever",        name: "Температура",                            sys: "body", group: "temp" },
-        { id: "chills",       name: "Озноб",                                  sys: "body", group: "temp" },
-        { id: "sweating",     name: "Потливость, ночная испарина",             sys: "body", group: "temp" },
-        { id: "sore_lymph",   name: "Увеличенные лимфоузлы",                  sys: "body", group: "temp" },
-        { id: "lomota",       name: "Ломота в теле",                          sys: "body", group: "temp" },
+    addSym("headache", "Болит голова", "body", "head");
+    addSym("head_throbbing", "Пульсирующая боль в голове", "body", "head");
+    addSym("head_one_side", "Боль с одной стороны головы", "body", "head");
+    addSym("head_pressure", "Голова как в тисках", "body", "head");
+    addSym("thunder_head", "Внезапная очень сильная боль", "body", "head", true);
+    addSym("neck_stiff", "Не согнуть шею", "body", "head", true);
+    addSym("vision_blur", "Мутнеет в глазах", "body", "head");
+    addSym("light_hurts", "Свет бьёт по глазам", "body", "head");
+    addSym("sound_hurts", "Звуки раздражают", "body", "head");
 
-        /* --- голова --- */
-        { id: "headache",     name: "Головная боль",                          sys: "body", group: "head" },
-        { id: "dizziness",    name: "Головокружение",                         sys: "body", group: "head" },
-        { id: "thunder_head", name: "Резкая головная боль «как удар»",         sys: "body", group: "head", danger: true },
-        { id: "stiff_neck",   name: "Не согнуть шею (жёсткая шея)",            sys: "body", group: "head", danger: true },
-        { id: "vision_drop",  name: "Резкое снижение зрения",                 sys: "body", group: "head" },
-        { id: "eye_pain",     name: "Боль в глазах",                          sys: "body", group: "head" },
-        { id: "eye_red",      name: "Покраснение глаз",                       sys: "body", group: "head" },
-        { id: "tinnitus",     name: "Шум в ушах",                             sys: "body", group: "head" },
-        { id: "ear_pain",     name: "Боль в ухе",                             sys: "body", group: "head" },
-        { id: "ear_discharge", name: "Выделения из уха",                      sys: "body", group: "head" },
+    addSym("dizziness", "Головокружение", "body", "neuro");
+    addSym("vertigo_episode", "Всё вращается", "body", "neuro");
+    addSym("faint", "Была потеря сознания", "body", "neuro", true);
+    addSym("unconscious", "Сознание спутано", "body", "neuro", true);
+    addSym("seizure", "Был приступ с судорогами", "body", "neuro", true);
+    addSym("face_droop", "Перекос лица", "body", "neuro", true);
+    addSym("speech_loss", "Плохо говорит", "body", "neuro", true);
+    addSym("weak_side", "Слабость в руке или ноге", "body", "neuro", true);
+    addSym("numb_limb", "Онемение рук или ног", "body", "neuro");
+    addSym("tingling", "Покалывание в пальцах", "body", "neuro");
+    addSym("tremor", "Дрожат руки", "body", "neuro");
+    addSym("memory", "Провалы в памяти", "body", "neuro");
+    addSym("restless_legs", "Ноги не сидят на месте", "body", "neuro");
 
-        /* --- дыхание --- */
-        { id: "cough",        name: "Кашель",                                 sys: "body", group: "resp" },
-        { id: "sore_throat",  name: "Боль в горле",                           sys: "body", group: "resp" },
-        { id: "runny_nose",   name: "Насморк",                                sys: "body", group: "resp" },
-        { id: "stuffed_nose", name: "Заложенность носа",                      sys: "body", group: "resp" },
-        { id: "dyspnea",      name: "Одышка",                                 sys: "body", group: "resp" },
-        { id: "chest_pain",   name: "Боль в груди",                           sys: "body", group: "resp", danger: true },
-        { id: "wheeze",       name: "Свистящее дыхание",                      sys: "body", group: "resp" },
-        { id: "blood_spit",   name: "Кровь в мокроте",                        sys: "body", group: "resp", danger: true },
+    addSym("cough", "Кашель", "body", "resp");
+    addSym("cough_dry", "Кашель сухой", "body", "resp");
+    addSym("cough_wet", "Кашель с мокротой", "body", "resp");
+    addSym("runny_nose", "Насморк", "body", "resp");
+    addSym("stuffed_nose", "Не дышу носом", "body", "resp");
+    addSym("sneeze", "Чихание", "body", "resp");
+    addSym("sore_throat", "Болит горло", "body", "resp");
+    addSym("swallow_hard", "Больно глотать", "body", "resp");
+    addSym("hoarse", "Голос осип", "body", "resp");
+    addSym("dyspnea", "Одышка при нагрузке", "body", "resp");
+    addSym("dyspnea_rest", "Одышка в покое", "body", "resp", true);
+    addSym("wheezing", "Свист в груди", "body", "resp");
+    addSym("chest_tight", "Грудь сжимает", "body", "resp");
+    addSym("sinus_pain", "Давит в пазухах", "body", "resp");
+    addSym("ear_pain", "Болит ухо", "body", "resp");
+    addSym("ear_discharge", "Течёт из уха", "body", "resp");
+    addSym("tinnitus", "Шумит в ушах", "body", "resp");
+    addSym("face_swelling", "Опухает лицо", "body", "resp");
+    addSym("blood_spit", "Кровь в мокроте", "body", "resp", true);
+    addSym("loss_taste_smell", "Пропали вкус и запах", "body", "resp");
 
-        /* --- живот --- */
-        { id: "nausea",       name: "Тошнота",                                sys: "body", group: "gi" },
-        { id: "vomiting",     name: "Рвота",                                  sys: "body", group: "gi" },
-        { id: "blood_vomit",  name: "Рвота с кровью",                         sys: "body", group: "gi", danger: true },
-        { id: "diarrhea",     name: "Понос",                                  sys: "body", group: "gi" },
-        { id: "constipation", name: "Запор",                                  sys: "body", group: "gi" },
-        { id: "heartburn",    name: "Изжога",                                 sys: "body", group: "gi" },
-        { id: "belly_right",  name: "Боль в животе справа",                   sys: "body", group: "gi" },
-        { id: "belly_left",   name: "Боль в животе слева",                    sys: "body", group: "gi" },
-        { id: "belly_center", name: "Боль в животе по центру",                sys: "body", group: "gi" },
-        { id: "bloating",     name: "Вздутие живота",                         sys: "body", group: "gi" },
-        { id: "blood_stool",  name: "Кровь в кале",                           sys: "body", group: "gi", danger: true },
-        { id: "black_stool",  name: "Чёрный стул",                            sys: "body", group: "gi", danger: true },
-        { id: "swallow_hard", name: "Трудно глотать",                         sys: "body", group: "gi" },
-        { id: "mouth_sores",  name: "Язвочки во рту",                         sys: "body", group: "gi" },
+    addSym("chest_pain", "Боль в груди", "body", "cardio", true);
+    addSym("chest_pressure", "Давит за грудиной", "body", "cardio", true);
+    addSym("chest_pain_left", "Боль отдаёт в левую руку", "body", "cardio", true);
+    addSym("cold_sweat", "Холодный липкий пот", "body", "cardio", true);
+    addSym("palpitations", "Сердце колотится", "body", "cardio");
+    addSym("fast_pulse", "Пульс частый", "body", "cardio");
+    addSym("bp_high", "Давление выше 140/90", "body", "cardio");
+    addSym("bp_low", "Давление ниже 100/60", "body", "cardio");
+    addSym("swollen_legs", "Отекают ноги", "body", "cardio");
+    addSym("face_flush", "Приливы жара", "body", "cardio");
 
-        /* --- мышцы, кости, кожа --- */
-        { id: "muscle_pain",  name: "Боль в мышцах",                          sys: "body", group: "skel" },
-        { id: "joint_pain",   name: "Боль в суставах",                        sys: "body", group: "skel" },
-        { id: "joint_swell",  name: "Опухание суставов",                      sys: "body", group: "skel" },
-        { id: "back_pain",    name: "Боль в спине",                           sys: "body", group: "skel" },
-        { id: "neck_pain",    name: "Боль в шее",                             sys: "body", group: "skel" },
-        { id: "edema",        name: "Отёки",                                  sys: "body", group: "skel" },
-        { id: "rash",         name: "Сыпь",                                   sys: "body", group: "skel" },
-        { id: "itching",      name: "Зуд кожи",                               sys: "body", group: "skel" },
-        { id: "dry_skin",     name: "Сухость кожи",                           sys: "body", group: "skel" },
-        { id: "hair_loss",    name: "Выпадение волос",                        sys: "body", group: "skel" },
-        { id: "nail_changes", name: "Изменения ногтей",                       sys: "body", group: "skel" },
-        { id: "cold_hands",   name: "Холодные руки и ноги",                   sys: "body", group: "skel" },
+    addSym("nausea", "Тошнота", "body", "gi");
+    addSym("vomit", "Рвота", "body", "gi");
+    addSym("belly_ache", "Болит живот", "body", "gi");
+    addSym("belly_upper", "Боль в верхней части живота", "body", "gi");
+    addSym("belly_right", "Боль справа в животе", "body", "gi");
+    addSym("belly_right_low", "Боль справа внизу живота", "body", "gi");
+    addSym("heartburn", "Изжога", "body", "gi");
+    addSym("sour_taste", "Кислый привкус", "body", "gi");
+    addSym("belching", "Отрыжка", "body", "gi");
+    addSym("diarrhea", "Понос", "body", "gi");
+    addSym("constipation", "Запор", "body", "gi");
+    addSym("bloating", "Вздутие", "body", "gi");
+    addSym("blood_stool", "Кровь в стуле", "body", "gi", true);
+    addSym("black_stool", "Чёрный стул", "body", "gi", true);
+    addSym("hemorrhoid", "Боль в заднем проходе", "body", "gi");
 
-        /* --- нервная система --- */
-        { id: "numbness",     name: "Онемение",                               sys: "body", group: "neuro" },
-        { id: "tingling",     name: "Покалывание в руках и ногах",            sys: "body", group: "neuro" },
-        { id: "tremor",       name: "Дрожь",                                  sys: "body", group: "neuro" },
-        { id: "seizure",      name: "Судороги",                               sys: "body", group: "neuro", danger: true },
-        { id: "confusion",    name: "Спутанность сознания",                   sys: "body", group: "neuro", danger: true },
-        { id: "faint",        name: "Обморок",                                sys: "body", group: "neuro", danger: true },
-        { id: "unconscious",  name: "Потеря сознания",                        sys: "body", group: "neuro", danger: true },
-        { id: "speech_loss",  name: "Нарушение речи",                         sys: "body", group: "neuro", danger: true },
-        { id: "face_droop",   name: "Перекос лица",                           sys: "body", group: "neuro", danger: true },
-        { id: "weak_limb",    name: "Слабость в руке или ноге с одной стороны", sys: "body", group: "neuro", danger: true },
-        { id: "memory_loss",  name: "Ухудшение памяти",                       sys: "body", group: "neuro" },
-        { id: "restless_legs", name: "Беспокойные ноги",                      sys: "body", group: "neuro" },
+    addSym("pain_urine", "Боль при мочеиспускании", "body", "uro");
+    addSym("freq_urine", "Часто в туалет по-маленькому", "body", "uro");
+    addSym("no_urine", "Давно не было мочи", "body", "uro", true);
+    addSym("blood_urine", "Кровь в моче", "body", "uro", true);
+    addSym("dark_urine", "Тёмная моча", "body", "uro");
+    addSym("flank_pain", "Болит бок или поясница", "body", "uro");
+    addSym("discharge", "Выделения", "body", "uro");
+    addSym("period_pain", "Сильно болит живот при месячных", "body", "uro");
+    addSym("period_missed", "Месячные не пришли", "body", "uro");
+    addSym("hot_flashes", "Приливы", "body", "uro");
 
-        /* --- сердце и давление --- */
-        { id: "palpitations", name: "Сердцебиение",                           sys: "body", group: "cardio" },
-        { id: "bp_spikes",    name: "Скачки давления",                        sys: "body", group: "cardio" },
-        { id: "dizzy_on_rise", name: "Темнеет в глазах при вставании",        sys: "body", group: "cardio" },
-        { id: "swollen_legs", name: "Отёки на ногах",                         sys: "body", group: "cardio" },
-        { id: "fast_pulse",   name: "Пульс выше 100 в покое",                 sys: "body", group: "cardio" },
+    addSym("back_pain", "Болит спина", "body", "skel");
+    addSym("lumbar_pain", "Простреливает поясницу", "body", "skel");
+    addSym("neck_pain", "Болит шея", "body", "skel");
+    addSym("joint_pain", "Ноют суставы", "body", "skel");
+    addSym("joint_swell", "Сустав опух", "body", "skel");
+    addSym("joint_hot", "Сустав горячий и красный", "body", "skel");
+    addSym("big_toe", "Болит большой палец ноги", "body", "skel");
+    addSym("muscle_pain", "Ломота в мышцах", "body", "skel");
+    addSym("stiff_bones", "Не разогнуться", "body", "skel");
+    addSym("injury", "Была травма", "body", "skel");
 
-        /* --- мочеполовая --- */
-        { id: "freq_urine",   name: "Частое мочеиспускание",                  sys: "body", group: "uro" },
-        { id: "pain_urine",   name: "Боль при мочеиспускании",                sys: "body", group: "uro" },
-        { id: "blood_urine",  name: "Кровь в моче",                           sys: "body", group: "uro", danger: true },
-        { id: "no_urine",     name: "Не могу сходить в туалет «по-маленькому»", sys: "body", group: "uro", danger: true },
-        { id: "flank_pain",   name: "Боль в боку со стороны поясницы",        sys: "body", group: "uro" },
+    addSym("rash", "Сыпь", "body", "skin");
+    addSym("itching", "Чешется", "body", "skin");
+    addSym("dry_skin", "Кожа сухая", "body", "skin");
+    addSym("hair_loss", "Выпадают волосы", "body", "skin");
+    addSym("eye_red", "Красный глаз", "body", "skin");
+    addSym("eye_discharge", "Гноится глаз", "body", "skin");
+    addSym("eye_lid_bump", "Ячмень на веке", "body", "skin");
+    addSym("tooth_pain", "Болит зуб", "body", "skin");
+    addSym("gums_blood", "Кровят дёсны", "body", "skin");
 
-        /* --- обмен и энергия --- */
-        { id: "thirst",       name: "Жажда",                                  sys: "body", group: "energy" },
-        { id: "fatigue",      name: "Постоянная усталость",                   sys: "body", group: "energy" },
-        { id: "weakness",     name: "Слабость",                               sys: "body", group: "energy" },
-        { id: "appetite_lost", name: "Потеря аппетита",                       sys: "body", group: "energy" },
-        { id: "overeating",   name: "Переедание",                             sys: "body", group: "energy" },
-        { id: "weight_gain",  name: "Набор веса",                             sys: "body", group: "energy" },
-        { id: "weight_loss",  name: "Потеря веса без причины",                sys: "body", group: "energy" },
-        { id: "day_sleepy",   name: "Сонливость днём",                        sys: "body", group: "energy" },
-        { id: "insomnia",     name: "Бессонница",                             sys: "body", group: "energy" },
-        { id: "early_wake",   name: "Ранние пробуждения",                     sys: "body", group: "energy" },
-        { id: "sugar_craving", name: "Тяга к сладкому",                       sys: "body", group: "energy" },
-        { id: "sweat_night",  name: "Промокает бельё ночью",                  sys: "body", group: "energy" },
+    addSym("fatigue", "Быстро устаю", "body", "energy");
+    addSym("weakness", "Слабость", "body", "energy");
+    addSym("chronic_fatigue", "Усталость не проходит", "body", "energy");
+    addSym("thirst", "Сильная жажда", "body", "energy");
+    addSym("appetite_lost", "Нет аппетита", "body", "energy");
+    addSym("weight_loss", "Похудел без причины", "body", "energy");
+    addSym("weight_gain", "Набрал вес без причины", "body", "energy");
+    addSym("pale_skin", "Бледная кожа", "body", "energy");
+    addSym("cold_hands", "Мёрзнут руки и ноги", "body", "energy");
+    addSym("cold_intolerance", "Всё время холодно", "body", "energy");
+    addSym("slow_heal", "Долго заживают раны", "body", "energy");
+    addSym("sudden_hunger", "Внезапный голод и дрожь", "body", "energy");
+    addSym("sweat_night", "Ночью пробивает пот", "body", "energy");
 
-        /* --- психика: настроение --- */
-        { id: "apathy",       name: "Апатия",                                 sys: "mind", group: "mood" },
-        { id: "low_mood",     name: "Подавленность",                          sys: "mind", group: "mood" },
-        { id: "anhedonia",    name: "Ангедония (ничего не радует)",           sys: "mind", group: "mood" },
-        { id: "no_interest",  name: "Потеря интереса к делам",                sys: "mind", group: "mood" },
-        { id: "emptiness",    name: "Чувство пустоты",                        sys: "mind", group: "mood" },
-        { id: "meaningless",  name: "Мысли «всё бессмысленно»",               sys: "mind", group: "mood" },
-        { id: "tearful",      name: "Плаксивость",                            sys: "mind", group: "mood" },
-        { id: "mood_swings",  name: "Скачки настроения",                      sys: "mind", group: "mood" },
-        { id: "irritability", name: "Раздражительность",                      sys: "mind", group: "mood" },
+    /* Психика: настроение, тревога, эмоции, сон, еда. */
+    addSym("low_mood", "Тоскливо, плохое настроение", "mind", "mood");
+    addSym("apathy", "Апатия, ничего не хочется", "mind", "mood");
+    addSym("anhedonia", "Ничего не радует", "mind", "mood");
+    addSym("no_interest", "Пропал интерес к делам", "mind", "mood");
+    addSym("emptiness", "Внутри пусто", "mind", "mood");
+    addSym("meaningless", "Всё кажется бессмысленным", "mind", "mood");
+    addSym("hopelessness", "Нет надежды, что станет лучше", "mind", "mood");
+    addSym("tearful", "Плаксивость", "mind", "mood");
+    addSym("mood_swings", "Эмоциональные качели", "mind", "mood");
+    addSym("irritability", "Всё раздражает", "mind", "mood");
+    addSym("anger", "Вспышки гнева", "mind", "mood");
+    addSym("guilt", "Чувство вины", "mind", "mood");
+    addSym("shame", "Стыд", "mind", "mood");
+    addSym("mood_high", "Небывалое воодушевление", "mind", "mood");
 
-        /* --- психика: тревога --- */
-        { id: "anxiety",      name: "Тревога",                                sys: "mind", group: "anx" },
-        { id: "panic",        name: "Панические приступы",                    sys: "mind", group: "anx" },
-        { id: "fear",         name: "Постоянный страх",                       sys: "mind", group: "anx" },
-        { id: "health_anxiety", name: "Тревога о здоровье",                   sys: "mind", group: "anx" },
-        { id: "obsessive_thoughts", name: "Навязчивые мысли",                 sys: "mind", group: "anx" },
-        { id: "rituals",      name: "Навязчивые ритуалы",                     sys: "mind", group: "anx" },
-        { id: "tension",      name: "Внутреннее напряжение",                  sys: "mind", group: "anx" },
+    addSym("anxiety", "Тревога, напряжение", "mind", "anx");
+    addSym("panic", "Были приступы паники", "mind", "anx");
+    addSym("fear", "Постоянный страх", "mind", "anx");
+    addSym("social_fear", "Страшно в компании людей", "mind", "anx");
+    addSym("health_anxiety", "Постоянно проверяю здоровье", "mind", "anx");
+    addSym("obsessive_thoughts", "Навязчивые мысли", "mind", "anx");
+    addSym("rumination", "Кручу мысли по кругу", "mind", "anx");
+    addSym("rituals", "Обязательные ритуалы", "mind", "anx");
+    addSym("tension", "Тело как натянутая струна", "mind", "anx");
 
-        /* --- психика: эмоции и соцсвязь --- */
-        { id: "anger",        name: "Злость",                                 sys: "mind", group: "emo" },
-        { id: "rage",         name: "Вспышки гнева",                          sys: "mind", group: "emo" },
-        { id: "guilt",        name: "Чувство вины",                           sys: "mind", group: "emo" },
-        { id: "shame",        name: "Стыд",                                   sys: "mind", group: "emo" },
-        { id: "loneliness",   name: "Одиночество",                            sys: "mind", group: "emo" },
-        { id: "isolation",    name: "Социальная изоляция",                    sys: "mind", group: "emo" },
-        { id: "concentration", name: "Потеря концентрации",                   sys: "mind", group: "emo" },
-        { id: "indecision",   name: "Не могу принять решение",                sys: "mind", group: "emo" },
-        { id: "burnout",      name: "Выгорание (работа, учёба)",              sys: "mind", group: "emo" },
-        { id: "self_harm",    name: "Мысли о вреде себе",                     sys: "mind", group: "emo", danger: true },
-        { id: "suicidal",     name: "«Жить не хочется»",                      sys: "mind", group: "emo", danger: true }
-    ];
+    addSym("concentration", "Не могу сосредоточиться", "mind", "emo");
+    addSym("indecision", "Не могу решить простое", "mind", "emo");
+    addSym("slow_mind", "Мысли тормозят", "mind", "emo");
+    addSym("burnout", "Выгорание", "mind", "emo");
+    addSym("procrastination", "Откладываю всё до последнего", "mind", "emo");
+    addSym("loneliness", "Одиночество", "mind", "emo");
+    addSym("isolation", "Не хочу ни с кем общаться", "mind", "emo");
+    addSym("flashbacks", "Возвращаются тяжёлые воспоминания", "mind", "emo");
+    addSym("nightmares", "Кошмары", "mind", "emo");
+    addSym("cravings", "Тянет к алкоголю, сигаретам или играм", "mind", "emo");
 
-    var SYM_BY_ID = {};
-    (function () {
-        for (var i = 0; i < SYMPTOMS.length; i++) SYM_BY_ID[SYMPTOMS[i].id] = SYMPTOMS[i];
-    })();
+    addSym("insomnia", "Не могу уснуть", "mind", "sleep");
+    addSym("early_wake", "Просыпаюсь в 4–5 утра", "mind", "sleep");
+    addSym("day_sleepy", "Днём вырубает", "mind", "sleep");
+    addSym("snore", "Храплю", "mind", "sleep");
+    addSym("night_breath_stop", "Останавливается дыхание во сне", "mind", "sleep");
+    addSym("not_rested", "Сплю, но не отдыхаю", "mind", "sleep");
 
-    /* Быстрые группы для экрана выбора симптомов. */
-    var GROUPS = [
-        { id: "temp",   label: "ТЕМПЕРАТУРА" },
-        { id: "head",   label: "ГОЛОВА" },
-        { id: "resp",   label: "ДЫХАНИЕ" },
-        { id: "gi",     label: "ЖИВОТ" },
-        { id: "skel",   label: "МЫШЦЫ И КОЖА" },
-        { id: "neuro",  label: "НЕРВЫ" },
+    addSym("binge", "Приступы переедания", "mind", "eat");
+    addSym("strict_eating", "Ем очень мало и боюсь набрать", "mind", "eat");
+    addSym("body_hate", "Ненавижу своё тело", "mind", "eat");
+
+    /* Особые: само- и суицидальные мысли. Показываются отдельно, с телефонами. */
+    addSym("self_harm", "Мысли о самоповреждении", "mind", "emo", true);
+    addSym("suicidal", "Не хочу жить", "mind", "emo", true);
+
+    /* Уточняющие признаки, используемые базой состояний. */
+    addSym("urticaria", "Волдыри как от крапивы", "body", "skin");
+    addSym("herpes_lips", "Пузырьки на губах", "body", "skin");
+    addSym("fungus_skin", "Шелушение между пальцами", "body", "skin");
+    addSym("eczema_skin", "Зудящие сухие пятна", "body", "skin");
+    addSym("confusion", "Спутанное сознание", "body", "neuro", true);
+
+    /* Группы для сетки выбора: порядок как на экране. */
+    
+    }
+
+var GROUPS = [
+        { id: "temp", label: "ТЕМПЕРАТУРА" },
+        { id: "head", label: "ГОЛОВА" },
+        { id: "neuro", label: "НЕРВЫ" },
+        { id: "resp", label: "ДЫХАНИЕ" },
         { id: "cardio", label: "СЕРДЦЕ" },
-        { id: "uro",    label: "МОЧА" },
-        { id: "energy", label: "ЭНЕРГИЯ И СОН" },
-        { id: "mood",   label: "ПСИХИКА: НАСТРОЕНИЕ" },
-        { id: "anx",    label: "ПСИХИКА: ТРЕВОГА" },
-        { id: "emo",    label: "ПСИХИКА: ЭМОЦИИ" }
+        { id: "gi", label: "ЖИВОТ" },
+        { id: "uro", label: "ТУАЛЕТ" },
+        { id: "skel", label: "СПИНА И СУСТАВЫ" },
+        { id: "skin", label: "КОЖА И ГЛАЗА" },
+        { id: "energy", label: "СИЛЫ" },
+        { id: "sleep", label: "СОН" },
+        { id: "mood", label: "НАСТРОЕНИЕ" },
+        { id: "anx", label: "ТРЕВОГА" },
+        { id: "emo", label: "ЭМОЦИИ" },
+        { id: "eat", label: "ЕДА" }
     ];
+    var GROUP_LABEL = {};
+    for (var gi = 0; gi < GROUPS.length; gi++) GROUP_LABEL[GROUPS[gi].id] = GROUPS[gi].label;
 
-    /* Исходы симптома при записи: «есть», «прошло», «стало хуже».
-       Нужны, чтобы правила «появилось после…» (абстиненция) работали. */
     var FLAGS = [
-        { id: "start",    label: "появилось после…" },
-        { id: "stop",     label: "бросил(а) приём" },
-        { id: "worse",    label: "стало хуже" },
-        { id: "resolved", label: "уже прошло" }
+        { id: "start", label: "Сначала почувствовал" },
+        { id: "worse", label: "Ухудшилось" },
+        { id: "stop", label: "Проходит" }
     ];
-
-    /* Длительность: множитель к уверенности, потому что «два дня» и
-       «три недели» — это разный вес. */
     var DURATIONS = [
-        { id: "d1",   label: "1 день",        mult: 0.7 },
-        { id: "d3",   label: "2–3 дня",       mult: 0.85 },
-        { id: "w1",   label: "до недели",     mult: 1.0 },
-        { id: "w4",   label: "1–4 недели",    mult: 1.25 },
-        { id: "m3",   label: "больше месяца", mult: 1.4 }
+        { id: "d1", label: "сегодня", mult: 0.7 },
+        { id: "d3", label: "2–3 дня", mult: 0.85 },
+        { id: "w1", label: "неделя", mult: 1.0 },
+        { id: "w4", label: "2–4 недели", mult: 1.25 },
+        { id: "m3", label: "больше месяца", mult: 1.4 }
     ];
     var DUR_MULT = {};
-    (function () {
-        for (var i = 0; i < DURATIONS.length; i++) DUR_MULT[DURATIONS[i].id] = DURATIONS[i].mult;
-    })();
+    for (var di = 0; di < DURATIONS.length; di++) DUR_MULT[DURATIONS[di].id] = DURATIONS[di].mult;
 
-    /* =================================================================
-       2. ПРАВИЛА АНАЛИЗА
-       =================================================================
-       Каждое правило:
-         id, sys ('body' | 'mind'), title — «похоже на…» (НЕ диагноз),
-         core — ключевые симптомы (основа уверенности),
-         extra — симптомы, поддерживающие вывод,
-         doctor — к какому врачу,
-         minDays — сколько дней с записью нужно, чтобы правило проявилось,
-         minScore — порог уверенности, при котором выводим,
-         steps — «ЧТО ДЕЛАТЬ» (3..5 шагов),
-         note — честная оговорка.
+/**
+ * ЧАСТЬ 2: утилиты, состояние, сводка журнала.
+ */
+    var STATE_VERSION = 1;
+    var MAX_RECORDS = 400;
+    var MAX_MEMO = 500;
+    var MAX_ITEMS = 24;
+    var MAX_COACH_TASKS = 60;
+    var MAX_COACH_TITLE = 160;
+    var MAX_SESSIONS_SHOWN = 40;
+    var CHART_WEEKS = 6;
+    var CHART_INT = 12;
+    var WINDOW_DAYS = 30;
+    var RULE_WINDOW_DAYS = 30;
+    var MIN_RECORDS = 3;
+    var DAY_MS = 86400000;
 
-       Вес считается так:
-         core   — 22 балла каждый (интенсивность 4-5: ×1.15)
-         extra  — 9 баллов каждый
-         давность — 10 баллов, если симптом встречался минимум 2 раза
-         сет — до 18 баллов за долю совпавших extra
-       Потом на число дней и длительность умножается множитель
-       «насколько устойчиво» — и получается уверенность 0..100.       */
+    var ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+    var SID_RE = /^[a-z][a-z0-9_]{1,40}$/;
+    var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-    var RULES = [
-        /* ================= ФИЗИЧЕСКИЕ ================= */
-        {
-            id: "orrvi", sys: "body", title: "вирусная инфекция (простуда, ОРВИ, грипп)",
-            core: ["fever", "sore_throat", "cough"],
-            extra: ["runny_nose", "stuffed_nose", "lomota", "headache", "chills", "weakness", "fatigue"],
-            doctor: "терапевт", minDays: 2, minScore: 36,
-            steps: [
-                "Пить жидкость понемногу и часто — вода, чай, морс, бульон.",
-                "Температуру до 38,5 без жалоб не сбивать; измерять 2 раза в день и записывать сюда.",
-                "Отдых и сон — это лечение, а не «простой»: отменить планы на 2–3 дня.",
-                "Запись в журнал каждый день: что меняется — это увидит врач."
-            ],
-            note: "Если температура выше 39,5 держится 3 дня, появилась одышка или боль в груди — к врачу в тот же день."
-        },
-        {
-            id: "orvi_long", sys: "body", title: "затяжное течение или осложнение после инфекции",
-            core: ["fever", "cough"], extra: ["fatigue", "weakness", "chest_pain", "dyspnea", "sweating"],
-            doctor: "терапевт", minDays: 10, minScore: 42,
-            steps: [
-                "Не выжидать: температура или кашель дольше 10 дней — к терапевту без очереди «на потом».",
-                "Записать, когда кашель сильнее: ночью, при нагрузке, после еды.",
-                "Исключить нагрузку до осмотра врача.",
-                "Если при вдохе боль в груди — к врачу сегодня."
-            ],
-            note: "«Простуда», которая не проходит 2 недели, — не простуда."
-        },
-        {
-            id: "gastritis", sys: "body", title: "признаки, характерные для гастрита или рефлюкса (ГЭРБ)",
-            core: ["heartburn", "belly_center"], extra: ["belly_right", "nausea", "bloating", "mouth_sores"],
-            doctor: "гастроэнтеролог", minDays: 3, minScore: 38,
-            steps: [
-                "Не есть за 3 часа до сна и не ложиться сразу после еды — приподнять изголовье.",
-                "Есть меньше и чаще: 4–5 раз в день вместо двух больших порций.",
-                "Записывать, после какой еды жжёт — это половина диагноза.",
-                "К гастроэнтерологу, если жжёт чаще 2 раз в неделю."
-            ],
-            note: "Изжога почти каждый день — повод для обследования, а не «само пройдёт»."
-        },
-        {
-            id: "ibs", sys: "body", title: "признаки, похожие на раздражённый кишечник",
-            core: ["bloating", "diarrhea", "constipation"], extra: ["nausea", "belly_left", "belly_center", "overeating"],
-            doctor: "гастроэнтеролог", minDays: 7, minScore: 42,
-            steps: [
-                "Записывать еду и через сколько часов вздуло — закономерность видна за 2 недели.",
-                "Попробовать убрать на 2 недели молоко и сладкие напитки, сравнить записи.",
-                "Пить воду и двигаться хотя бы 20 минут в день — это работает на кишечник.",
-                "К гастроэнтерологу, если стабильно чередуются понос и запор."
-            ],
-            note: "Кровь в кале или чёрный стул — не про это правило, это срочно."
-        },
-        {
-            id: "migraine", sys: "body", title: "похоже на мигрень или головную боль напряжения",
-            core: ["headache", "dizziness"], extra: ["nausea", "vision_drop", "tinnitus", "insomnia", "eye_pain"],
-            doctor: "невролог", minDays: 3, minScore: 36,
-            steps: [
-                "Вести «дневник головы»: когда, после чего, что не успел до начала.",
-                "Спать 7–8 часов — самый доказанный способ без таблеток.",
-                "При приступе — тихая тёмная комната и покой на 30–40 минут.",
-                "К неврологу, если головная боль мешает работе чаще 2 раз в неделю."
-            ],
-            note: "«Первая в жизни самая сильная» головная боль — не мигрень, а срочный вызов 112."
-        },
-        {
-            id: "vertigo", sys: "body", title: "возможное нарушение равновесия (вестибулярное)",
-            core: ["dizziness", "nausea"], extra: ["tinnitus", "vision_drop", "ear_pain", "headache"],
-            doctor: "невролог", minDays: 3, minScore: 40,
-            steps: [
-                "Оберегать себя: не за руль и не на лестницу, пока кружится.",
-                "Вставать медленно: сесть, посидеть 10 секунд, потом встать.",
-                "Записать, при каком положении головы кружится сильнее.",
-                "К неврологу с этими записями."
-            ],
-            note: "Головокружение + нарушение речи или перекос лица — это инсульт, звони 112."
-        },
-        {
-            id: "anemia", sys: "body", title: "признаки, характерные для низкого железа (анемии)",
-            core: ["fatigue", "weakness"], extra: ["dry_skin", "hair_loss", "cold_hands", "nail_changes", "dizzy_on_rise", "fast_pulse", "pale_skin"],
-            doctor: "терапевт", minDays: 10, minScore: 40,
-            steps: [
-                "Попросить у терапевта направление: ОАК + ферритин (гемоглобин один ничего не решает).",
-                "Спросить себя: были ли обильные менструации или кровотечение — это важный факт для врача.",
-                "Не пить «железо» без результата анализа — лишнее железо токсично.",
-                "Записывать усталость по 1–5 каждый день."
-            ],
-            note: "Анемия — следствие, а не причина; искать её причину должен врач."
-        },
-        {
-            id: "hypothyroid", sys: "body", title: "признаки, похожие на снижение функции щитовидки",
-            core: ["fatigue", "weight_gain"], extra: ["dry_skin", "constipation", "cold_hands", "hair_loss", "day_sleepy", "memory_loss"],
-            doctor: "эндокринолог", minDays: 14, minScore: 44,
-            steps: [
-                "Попросить направление у терапевта: ТТГ и свободный Т4.",
-                "Взвешиваться раз в неделю, в одно время —данные только шумят.",
-                "Спать 7–8 часов: при щитовидке сон плохо восстанавливает, но его отсутствие всё хуже.",
-                "К эндокринологу с результатами."
-            ],
-            note: "Щитовидка часто «маскируется» под усталость и набор веса."
-        },
-        {
-            id: "hyperthyroid", sys: "body", title: "признаки, похожие на повышенную функцию щитовидки",
-            core: ["weight_loss", "palpitations"], extra: ["sweating", "tremor", "insomnia", "irritability", "hot_flashes"],
-            doctor: "эндокринолог", minDays: 10, minScore: 42,
-            steps: [
-                "Сдать ТТГ, свободный Т4 и общий анализ крови.",
-                "Записывать пульс утром в покое — это покажет динамику.",
-                "Не пить «успокаивающие» вместо обследования.",
-                "К эндокринологу: при похудении без усилий — в первую очередь."
-            ],
-            note: "Потеря веса без изменения питания — не «удачный обмен веществ»."
-        },
-        {
-            id: "diabetes", sys: "body", title: "признаки, характерные для повышенного сахара",
-            core: ["thirst", "freq_urine"], extra: ["weight_loss", "weakness", "dry_skin", "itching", "fatigue", "mouth_dry"],
-            doctor: "эндокринолог", minDays: 7, minScore: 44,
-            steps: [
-                "Сдать анализ: глюкоза натощак + гликированный гемоглобин.",
-                "Записывать, сколько воды пьёшь и как часто в туалет — это цифры для врача.",
-                "Не увеличивать сахар и сладкие напитки, пока не известен результат.",
-                "К врачу, даже если «всё нормально» на вид."
-            ],
-            note: "Жажда и частые походы в туалет вместе — классический повод для анализа."
-        },
-        {
-            id: "uti", sys: "body", title: "похоже на воспаление мочевых путей",
-            core: ["pain_urine", "freq_urine"], extra: ["fever", "flank_pain", "blood_urine", "smell_urine", "dark_urine"],
-            doctor: "уролог", minDays: 1, minScore: 38,
-            steps: [
-                "Пить воду и не терпеть позывы, даже если «неудобно».",
-                "Сдать общий анализ мочи — самостоятельно, без рецепта не лечить антибиотиками.",
-                "Не «сидеть на травах» больше 2 дней: это может уйти выше, в почки.",
-                "К врачу, если боль в боку или температура."
-            ],
-            note: "Боль в боку с температурой — уже не «домашние меры», а врач в течение суток."
-        },
-        {
-            id: "hypertension", sys: "body", title: "возможны колебания артериального давления",
-            core: ["bp_spikes", "headache"], extra: ["dizziness", "palpitations", "vision_drop", "tinnitus", "fast_pulse"],
-            doctor: "кардиолог", minDays: 3, minScore: 42,
-            steps: [
-                "Измерять давление утром и вечером, записывать цифры (и пульс).",
-                "Убрать кофеин после обеда и добавить соли меньше, чем вы кладёте сейчас.",
-                "5 сеансов измерения с записями — уже повод для кардиолога.",
-                "Давление 180/110 и выше — к врачу сегодня или 112."
-            ],
-            note: "«Пониженное» давление тоже требует ответа, если сопровождается обмороками."
-        },
-        {
-            id: "arrhythmia", sys: "body", title: "признаки, характерные для нарушений ритма",
-            core: ["palpitations", "fast_pulse"], extra: ["dizziness", "dyspnea", "sweating", "tension", "panic"],
-            doctor: "кардиолог", minDays: 2, minScore: 40,
-            steps: [
-                "Записывать, когда «сердце выпрыгивает»: в покое, при нагрузке, в какой час.",
-                "Мерить пульс при приступе и в спокойствии — разница важна для врача.",
-                "Пока приступ: сесть, дышать 4 счета вдох / 6 выдох.",
-                "К кардиологу с записями; «это от нервов» проверяет врач, а не наоборот."
-            ],
-            note: "Сердцебиение при тревоге реально, но проверить сердце всё равно нужно."
-        },
-        {
-            id: "allergy", sys: "body", title: "похоже на аллергическую реакцию",
-            core: ["rash", "itching"], extra: ["runny_nose", "stuffed_nose", "dyspnea", "bloating", "eye_red"],
-            doctor: "дерматолог", minDays: 1, minScore: 34,
-            steps: [
-                "Записать, что нового появилось: еда, порошок для стирки, лекарства, животные.",
-                "Исключить подозреваемое на 3–5 дней и сравнить записи.",
-                "Не расчёсывать кожу — это усиливает зуд и заносит инфекцию.",
-                "Сыпь с отёком лица, горла или затруднением дыхания — 112 немедленно."
-            ],
-            note: "Аллергия может быть причиной и «кожи», и «дыхания» одновременно."
-        },
-        {
-            id: "dermatitis", sys: "body", title: "признаки, характерные для кожного воспаления",
-            core: ["dry_skin", "itching"], extra: ["rash", "hair_loss", "nail_changes"],
-            doctor: "дерматолог", minDays: 7, minScore: 36,
-            steps: [
-                "Исключить ароматизированные гели и порошки на 2 недели.",
-                "Тёплый (не горячий) душ и увлажняющий крем без отдушек сразу после него.",
-                "Не чесать: прохладный компресс на зудящий участок на 10 минут.",
-                "К дерматологу, если не проходит 2 недели или появились раны."
-            ],
-            note: "Обычно помогает не «мазь от всего», а исключение раздражителя."
-        },
-        {
-            id: "back_strain", sys: "body", title: "возможна мышечно-скелетная боль (спина или шея)",
-            core: ["back_pain", "neck_pain"], extra: ["muscle_pain", "joint_pain", "tingling", "numbness"],
-            doctor: "невролог", minDays: 3, minScore: 36,
-            steps: [
-                "Не лежать неподвижно дольше 2 дней — короткая ходьба по 5 минут.",
-                "Не поднимать тяжёлое с наклоном: приседайте с прямой спиной.",
-                "Подушка невысокая, рабочее место — экран на уровне глаз.",
-                "Онемение в ноге, слабость или недержание — к врачу срочно."
-            ],
-            note: "Боль в спине почти всегда проходит без «вправлений»."
-        },
-        {
-            id: "arthritis", sys: "body", title: "признаки, похожие на воспаление суставов",
-            core: ["joint_pain", "joint_swell"], extra: ["lomota", "fatigue", "muscle_pain", "rash", "joint_swell"],
-            doctor: "ревматолог", minDays: 10, minScore: 44,
-            steps: [
-                "Записывать, какие именно суставы и когда сильнее: утром или к вечеру.",
-                "Отметить, есть ли утренняя скованность — сколько минут.",
-                "Оставить умеренную нагрузку: без движения хуже.",
-                "К ревматологу с записями, если больше 2 недель."
-            ],
-            note: "Боль в суставах больше 2 недель — повод к ревматологу."
-        },
-        {
-            id: "sinusitis", sys: "body", title: "похоже на синусит",
-            core: ["stuffed_nose", "headache"], extra: ["fever", "runny_nose", "sore_throat", "ear_pain"],
-            doctor: "лор", minDays: 5, minScore: 38,
-            steps: [
-                "Промывать нос солевым раствором 2 раза в день.",
-                "Пить больше и спать с приподнятым изголовьем.",
-                "Не начинать антибиотики самостоятельно «как в прошлый раз».",
-                "К ЛОРу, если боль в лице и температура больше 5 дней."
-            ],
-            note: "Самолечение антибиотиками без врача — плохая идея, даже если «как в прошлый раз»."
-        },
-        {
-            id: "depression_somatic", sys: "body", title: "телесные признаки, часто сопровождающие снижение настроения",
-            core: ["fatigue", "appetite_lost"], extra: ["insomnia", "weight_loss", "apathy", "low_mood", "weakness"],
-            doctor: "терапевт", minDays: 14, minScore: 38,
-            steps: [
-                "Сдать базовый набор: ОАК, ферритин, ТТГ — это исключает частые причины.",
-                "Параллельно работа с психологом — не «после анализов».",
-                "Записывать сон и аппетит каждый день — это то, что видит врач.",
-                "См. психологический раздел: иногда ответ там."
-            ],
-            note: "Настраивать тело и психику одновременно — нормальная тактика."
-        },
-        {
-            id: "sleep_breathing", sys: "body", title: "возможно нарушение дыхания во сне",
-            core: ["day_sleepy", "insomnia"], extra: ["fatigue", "memory_loss", "bp_spikes", "headache", "sweating"],
-            doctor: "сомнолог", minDays: 14, minScore: 42,
-            steps: [
-                "Спать на боку и поднять изголовье кровати.",
-                "Записать, храпит ли рядом человек и были ли остановки дыхания.",
-                "Не пить алкоголь вечером — он ухудшает дыхание во сне.",
-                "К сомнологу: исследование сна покажет, есть ли там что лечить."
-            ],
-            note: "Дневная сонливость при 8 часах сна — не «ленность»."
-        },
-        {
-            id: "dehydration", sys: "body", title: "возможны признаки обезвоживания",
-            core: ["thirst", "headache"], extra: ["dizziness", "constipation", "dry_skin", "dark_urine", "mouth_dry"],
-            doctor: "терапевт", minDays: 2, minScore: 32,
-            steps: [
-                "Стакан воды у кровати и бутылка рядом с рабочим местом.",
-                "Проверять цвет мочи: тёмная — пить больше.",
-                "При рвоте или поносе — раствор для регидратации, а не только вода.",
-                "Если жажда не утоляется — это отдельный повод к врачу."
-            ],
-            note: "Жажда бывает и от сахара — см. правило про повышенный сахар."
-        },
-        {
-            id: "abstinence", sys: "body", title: "симптомы, похожие на отмену (абстиненцию)",
-            core: ["tremor", "sweating"], extra: ["anxiety", "insomnia", "irritability", "headache", "tension", "nausea", "palpitations"],
-            doctor: "нарколог", minDays: 2, minScore: 34,
-            steps: [
-                "Записать, от чего именно отмена и когда было последнее употребление.",
-                "Пить воду и есть хотя бы что-то лёгкое — гипогликемия усиливает тряску.",
-                "Резкая отмена алкоголя опаснее, чем кажется: обсудить с врачом заранее.",
-                "Если появилась спутанность или судороги — 112, не «переждать»."
-            ],
-            note: "Абстиненция приходит волной: пик на 2–3-й день. Тряска и потливость — её визитка."
-        },
-
-        /* ================= ПСИХОЛОГИЧЕСКИЕ ================= */
-        {
-            id: "depression", sys: "mind", title: "признаки, похожие на депрессивное состояние",
-            core: ["apathy", "anhedonia", "low_mood"], extra: ["insomnia", "no_interest", "fatigue", "concentration", "guilt", "emptiness", "weight_loss", "appetite_lost", "meaningless"],
-            doctor: "психотерапевт", minDays: 14, minScore: 42,
-            steps: [
-                "Разрешить себе не быть продуктивным: «минимальный режим» — это тоже режим.",
-                "Одно маленькое дело в день, записанное с вечера и посильное.",
-                "Двигаться 10–20 минут в день — на улице, если возможно.",
-                "Записаться к психотерапевту: депрессия лечится, это не «слабость характера».",
-                "Спросить, не нужно ли добавить медикаменты — это решает врач, не вы."
-            ],
-            note: "2+ недели подавленности и потери интереса — повод говорить со специалистом, а не «собраться»."
-        },
-        {
-            id: "panic_disorder", sys: "mind", title: "похоже на паническое расстройство",
-            core: ["panic", "anxiety"], extra: ["palpitations", "sweating", "dizziness", "dyspnea", "fear", "tension"],
-            doctor: "психотерапевт", minDays: 3, minScore: 42,
-            steps: [
-                "Во время приступа: 4 счёта вдох — 6 выдох, 5 циклов подряд.",
-                "Записать триггер: где, когда, что было до приступа.",
-                "После — пройтись по фактам: через 20 минут это проходит всегда.",
-                "Не избегать мест, где случалось: избегание усиливает страх."
-            ],
-            note: "Паническая атака пугает, но приступ сам не опасен. Похожие симптомы бывают и у сердца — проверьтесь."
-        },
-        {
-            id: "gad", sys: "mind", title: "похоже на генерализованное тревожное состояние",
-            core: ["anxiety", "tension"], extra: ["insomnia", "irritability", "concentration", "muscle_pain", "fear"],
-            doctor: "психотерапевт", minDays: 14, minScore: 40,
-            steps: [
-                "15 минут в день — «письмо тревоге»: что беспокоит и что реально в вашей власти.",
-                "Утренний свет 10 минут и нагрузка 3 раза в неделю по 20 минут.",
-                "Ограничить новости и скроллинг — до определённого часа.",
-                "Если тревога мешает работе больше 2 недель — к специалисту."
-            ],
-            note: "Тревога с мышцами и сном — классический набор, который хорошо поддаётся КПТ."
-        },
-        {
-            id: "ocd", sys: "mind", title: "похоже на обсессивно-компульсивное расстройство",
-            core: ["rituals", "obsessive_thoughts"], extra: ["anxiety", "shame", "tension"],
-            doctor: "психотерапевт", minDays: 7, minScore: 44,
-            steps: [
-                "Записывать ритуал, а не «объяснять» себе его — 1 запись за раз.",
-                "Задержка 30 секунд перед ритуалом, постепенно увеличивать.",
-                "Не искать подтверждений в интернете — это кормит тревогу.",
-                "К психотерапевту: это один из самых изученных и лечимых диагнозов."
-            ],
-            note: "Ритуалы приносят облегчение на 5 минут и требуют следующего — это цикл, а не характер."
-        },
-        {
-            id: "burnout", sys: "mind", title: "похоже на эмоциональное выгорание",
-            core: ["burnout", "rage"], extra: ["irritability", "apathy", "fatigue", "insomnia", "isolation", "concentration"],
-            doctor: "психотерапевт", minDays: 10, minScore: 40,
-            steps: [
-                "Один полный час в день без телефона и работы.",
-                "Выписать, что именно съедает силы, и убрать один пункт.",
-                "Поставить в календарь «ничего не делаю», как встречу.",
-                "Поговорить с психотерапевтом, если «отдых» уже не помогает."
-            ],
-            note: "Выгорание — не слабовольность, это перегрузка без восстановления."
-        },
-        {
-            id: "mood_swings_psy", sys: "mind", title: "возможны колебания настроения, стоит обсудить с психиатром",
-            core: ["mood_swings"], extra: ["irritability", "insomnia", "overeating", "tearful", "burnout", "emptiness"],
-            doctor: "психиатр", minDays: 14, minScore: 34,
-            steps: [
-                "Вести таблицу настроения 1–5 утром и вечером (или графики «НАСТРОЕНИЕ»).",
-                "Не начинать крупных дел в «подъёме» — решения проверять на следующий день.",
-                "Следить за сном: короткий сон часто перед подъёмом.",
-                "К психиатру, если скачки повторяются месяцами."
-            ],
-            note: "Отличие нормы от проблемы — частота и последствия, а не яркость чувств."
-        },
-        {
-            id: "social_anxiety", sys: "mind", title: "похоже на социальную тревожность",
-            core: ["fear", "isolation"], extra: ["anxiety", "shame", "loneliness", "sweating", "palpitations"],
-            doctor: "психотерапевт", minDays: 14, minScore: 38,
-            steps: [
-                "Одно маленькое социальное действие в день: спросить дорогу, написать знакомому.",
-                "После — записать, что реально произошло, а не что нарисовал мозг.",
-                "Не «упражняться в смелости» через силу — шаги должны быть маленькими.",
-                "К психотерапевту: социальная тревожность хорошо лечится."
-            ],
-            note: "Реальность почти всегда мягче прогноза — журнал это покажет."
-        },
-        {
-            id: "sleep_psy", sys: "mind", title: "признаки, характерные для расстройства сна",
-            core: ["insomnia", "early_wake"], extra: ["tension", "anxiety", "day_sleepy", "mood_swings", "emptiness"],
-            doctor: "психотерапевт", minDays: 14, minScore: 36,
-            steps: [
-                "Вставать в одно и то же время — даже после плохой ночи.",
-                "Кровать — только для сна; экран — не в постели.",
-                "Если не спится 20 минут — встать, при свете, вернуться через 15 минут.",
-                "Кофеин — не позже 6 часов до сна."
-            ],
-            note: "Сон — фундамент: если он сбит больше 2 недель, начинают с него."
-        },
-        {
-            id: "health_anxiety_psy", sys: "mind", title: "похоже на тревогу о здоровье",
-            core: ["health_anxiety"], extra: ["anxiety", "obsessive_thoughts", "palpitations", "sweating", "tension"],
-            doctor: "психотерапевт", minDays: 7, minScore: 34,
-            steps: [
-                "Ограничить проверку тела до 2 раз в день (пульс, температура) — записывать.",
-                "Один раз в день — сдать журнал обоим: телу и тревоге.",
-                "Проверить организм на всякий случай: ОАК, ТТГ, ЭКГ — это снимает половину тревоги.",
-                "Если проверки занимают больше часа в день — к специалисту."
-            ],
-            note: "Забота о здоровье — хорошо; забота, которая мешает жить, лечится как тревога."
-        },
-        {
-            id: "grief", sys: "mind", title: "похоже на острую реакцию на потерю",
-            core: ["tearful", "loneliness"], extra: ["guilt", "apathy", "fatigue", "isolation", "emptiness", "meaningless"],
-            doctor: "психотерапевт", minDays: 7, minScore: 36,
-            steps: [
-                "Не требовать от себя «уже прийти в норму» — у горя свои сроки.",
-                "Позвонить одному человеку в день — можно просто послушать.",
-                "Дать себе разрешение на слёзы, без стыда.",
-                "Если через месяц не становится легче — к специалисту."
-            ],
-            note: "Горе — не болезнь; но горе, которое не отпускает, имеет смысл обсудить."
-        },
-        {
-            id: "adaptation", sys: "mind", title: "возможно нарушение адаптации из-за перегрузки",
-            core: ["tension", "low_mood"], extra: ["irritability", "insomnia", "concentration", "tearful", "overeating", "fatigue"],
-            doctor: "психотерапевт", minDays: 7, minScore: 34,
-            steps: [
-                "Список: что можно уменьшить на этой неделе — хотя бы одну вещь.",
-                "Убрать одну обязанность, а не «продолжать всё из последних сил».",
-                "Режим: сон, еда, прогулка — по ним стабильность возвращается быстрее всего.",
-                "К специалисту, если через месяц нет улучшений."
-            ],
-            note: "Адаптация обычно восстанавливается сама, если убрать лишнее."
-        },
-        {
-            id: "addiction_psy", sys: "mind", title: "признаки, характерные для зависимости",
-            core: ["overeating", "sugar_craving"], extra: ["guilt", "shame", "isolation", "irritability", "insomnia"],
-            doctor: "нарколог", minDays: 7, minScore: 34,
-            steps: [
-                "Записать, какое удовольствие даёт вещество или занятие и что оно забирает.",
-                "Отметить, сколько раз в неделю оно происходит — без самоосуждения.",
-                "Обсудить это со специалистом — анонимно тоже можно.",
-                "Не «бросать всё в понедельник»: сначала один честный шаг."
-            ],
-            note: "Зависимость — медицинское состояние, а не моральный провал."
-        },
-        {
-            id: "psychosomatic", sys: "mind", title: "возможно, тело отвечает на стресс (психосоматика)",
-            core: ["tension", "neck_pain"], extra: ["headache", "muscle_pain", "belly_center", "fatigue", "heartburn"],
-            doctor: "психотерапевт", minDays: 14, minScore: 34,
-            steps: [
-                "Сначала исключить тело: ОАК, ТТГ, осмотр у терапевта.",
-                "Дыхание 4–6 и растяжка шеи по 5 минут после рабочего дня.",
-                "Записать, в какие дни тело «болит сильнее» — совпадает ли со стрессом.",
-                "К психотерапевту, если проверки чистые."
-            ],
-            note: "Психосоматика — не «придумывание»: симптом реальный, причины — комплексные."
-        },
-        {
-            id: "self_harm_rule", sys: "mind", title: "если появляются мысли о вреде себе — это всегда срочно",
-            core: ["self_harm"], extra: ["emptiness", "meaningless"],
-            danger: true, forceEmergency: true,
-            doctor: "психиатр", minDays: 1, minScore: 101,
-            steps: [
-                "Набери 112 или 8-800-2000-122 прямо сейчас — это не стыдно, это помощь.",
-                "Скажи близкому прямо: «мне плохо, останься со мной».",
-                "Не оставайся один до утра — пойди к людям, даже если просто сидеть рядом."
-            ],
-            note: "Это правило не оценивает уверенность — это всегда срочно."
-        },
-        {
-            id: "irritability_rule", sys: "mind", title: "признаки, характерные для раздражительности на фоне усталости",
-            core: ["irritability", "anger"], extra: ["insomnia", "headache", "concentration", "fatigue", "tension"],
-            doctor: "терапевт", minDays: 10, minScore: 32,
-            steps: [
-                "Проверить сон и кофеин — это первое по силе влияния.",
-                "Записать, раздражает ли конкретное или «всё вокруг».",
-                "Перед разговором на эмоциях — пауза в 3 глубоких вдоха.",
-                "Если раздражение постоянное — проверить щитовидку и сон."
-            ],
-            note: "Раздражительность — часто симптом, а не характер."
-        },
-        {
-            id: "lonely_rule", sys: "mind", title: "возможно затяжное одиночество с реакцией на настроение",
-            core: ["loneliness", "isolation"], extra: ["emptiness", "apathy", "low_mood", "meaningless", "insomnia"],
-            doctor: "психотерапевт", minDays: 14, minScore: 34,
-            steps: [
-                "Одно действие в день, где есть другие люди — даже «выйти в магазин» считается.",
-                "Писать близкому первым, не ждать, что он угадает.",
-                "Записать, что в одиночестве правда тревожит, а что нарисовал страх.",
-                "Если пустота не проходит месяц — к специалисту."
-            ],
-            note: "Одиночество — не слабость; это фактор здоровья, но с ним есть что делать."
-        },
-        {
-            id: "adhd_like", sys: "mind", title: "признаки, похожие на проблемы с концентрацией",
-            core: ["concentration", "indecision"], extra: ["fatigue", "insomnia", "tension", "anxiety", "no_interest"],
-            doctor: "невролог", minDays: 14, minScore: 36,
-            steps: [
-                "Записать, в какое время суток голова работает лучше — работать там.",
-                "Убрать уведомления на 1 час и проверить результат.",
-                "Сон и еда раньше «методик»: без них не работает ничего.",
-                "Если это было всю жизнь — обсуждать с врачом, а не винить себя."
-            ],
-            note: "Концентрация сбивается от сна, стресса и анемии — сначала исключаем это."
-        }
-    ];
-
-    /* Ссылки на симптом «abstinence» в правилах выше — это правило,
-       а не симптом. Заменяем на симптом, если он есть, иначе удаляем. */
-    (function () {
-        for (var i = 0; i < RULES.length; i++) {
-            var r = RULES[i];
-            if (r.doctor === "нарколог") r.doctorRu = "нарколог";
-            var clean = function (list) {
-                var out = [];
-                for (var j = 0; j < list.length; j++) if (SYM_BY_ID[list[j]]) out.push(list[j]);
-                return out;
-            };
-            r.core = clean(r.core);
-            r.extra = clean(r.extra);
-        }
-    })();
-
-    var DOCTOR_REC = {
-        "терапевт": { who: "терапевт", hint: "с него удобно начать: он направит к узкому специалисту" },
-        "невролог": { who: "невролог", hint: "головная боль, головокружение, онемение, судороги" },
-        "гастроэнтеролог": { who: "гастроэнтеролог", hint: "живот, изжога, кишечник" },
-        "эндокринолог": { who: "эндокринолог", hint: "щитовидка, сахар, вес, жажда" },
-        "кардиолог": { who: "кардиолог", hint: "сердце, давление, пульс" },
-        "дерматолог": { who: "дерматолог", hint: "кожа, сыпь, зуд" },
-        "уролог": { who: "уролог", hint: "мочеиспускание, боль в боку" },
-        "лор": { who: "ЛОР", hint: "нос, уши, горло" },
-        "ревматолог": { who: "ревматолог", hint: "суставы и утренняя скованность" },
-        "сомнолог": { who: "сомнолог", hint: "сон и дневная сонливость" },
-        "психотерапевт": { who: "психотерапевт", hint: "тревога, настроение, паника" },
-        "психиатр": { who: "психиатр", hint: "тяжёлое состояние, скачки настроения, OCD" },
-        "нарколог": { who: "нарколог", hint: "зависимость и абстиненция" }
+    var SYSTEM = { BODY: "body", MIND: "mind" };
+    var ACTION = {
+        EMERGENCY: { id: "emergency", label: "СРОЧНО К ВРАЧУ", rank: 3, css: "h2-act-emergency" },
+        DOCTOR: { id: "doctor", label: "ЗАПИСАТЬСЯ К ВРАЧУ", rank: 2, css: "h2-act-doctor" },
+        HOME: { id: "home", label: "НАБЛЮДАТЬ ДОМА", rank: 1, css: "h2-act-home" }
     };
 
-    /* =================================================================
-       3. КРАСНЫЕ ФЛАГИ
-       =================================================================
-       Это не «предположение», а повод не ждать и набрать 112.
-       Правила выведены отдельно, поверх обоих разделов.            */
+    function confidenceWord(score) {
+        var n = num(score, 0);
+        if (n >= 80) return "очень похоже";
+        if (n >= 60) return "вероятно";
+        if (n >= 40) return "возможно";
+        return "есть основания провериться";
+    }
 
-    var RED_FLAGS = [
-        {
-            id: "temp_high", title: "Температура 39,5 и выше 3 дня подряд",
-            why: "Долгая высокая температура — повод не лечиться дома, а искать причину.",
-            check: function (ctx) { return ctx.consecutiveFever >= 3 || ctx.daysWithFever39 >= 3; }
-        },
-        {
-            id: "chest_dyspnea", title: "Боль в груди вместе с одышкой",
-            why: "Это сочетание требует исключения сердца и лёгких в первую очередь.",
-            check: function (ctx) { return ctx.hasBoth(["chest_pain", "dyspnea"]); }
-        },
-        {
-            id: "confusion", title: "Спутанность сознания",
-            why: "Спутанность — тревожный признак и для мозга, и для обмена веществ.",
-            check: function (ctx) { return ctx.hasAny(["confusion"]); }
-        },
-        {
-            id: "seizure", title: "Судороги",
-            why: "Первый приступ — всегда к врачу, никуда не ехать самому.",
-            check: function (ctx) { return ctx.hasAny(["seizure"]); }
-        },
-        {
-            id: "thunderclap", title: "Головная боль «как удар», самая сильная в жизни",
-            why: "Так начинается не «просто мигрень» — нужно исключить кровоизлияние.",
-            check: function (ctx) { return ctx.hasAny(["thunder_head"]); }
-        },
-        {
-            id: "unconscious", title: "Потеря сознания",
-            why: "Обморок с потерей сознания нужно разобрать врачу, особенно если повторяется.",
-            check: function (ctx) { return ctx.hasAny(["unconscious", "faint"]); }
-        },
-        {
-            id: "blood", title: "Кровь в моче или кале",
-            why: "Кровь не воду не списывать на «съел что-то»: это обязательный визит к врачу.",
-            check: function (ctx) { return ctx.hasAny(["blood_urine", "blood_stool", "black_stool", "blood_vomit", "blood_spit"]); }
-        },
-        {
-            id: "stroke", title: "Перекос лица, нарушение речи или слабость с одной стороны",
-            why: "Это признаки инсульта: время решает всё. Не ждать «может, пройдёт».",
-            check: function (ctx) { return ctx.hasAny(["face_droop", "speech_loss", "weak_limb"]); }
-        },
-        {
-            id: "meningitis", title: "Жёсткая шея при температуре",
-            why: "Сочетание похоже на менингит — это неотложное состояние.",
-            check: function (ctx) { return ctx.hasBoth(["stiff_neck", "fever"]); }
-        },
-        {
-            id: "self_harm", title: "Мысли о вреде себе",
-            why: "Это ВСЕГДА повод не оставаться одному и позвонить прямо сейчас.",
-            check: function (ctx) { return ctx.hasAny(["self_harm", "suicidal"]); }
-        },
-        {
-            id: "psy_sharp", title: "Резкое ухудшение по психике",
-            why: "Быстрое ухудшение за 2 недели по силе или количеству симптомов — не «плохой день».",
-            check: function (ctx) { return ctx.psySharpDecline; }
-        },
-        {
-            id: "no_urine", title: "Не получается сходить в туалет «по-маленькому»",
-            why: "Задержка мочи — состояние, которое решается только в клинике.",
-            check: function (ctx) { return ctx.hasAny(["no_urine"]); }
-        }
-    ];
-
-    /* =================================================================
-       4. УТИЛИТЫ: экранирование, числа, даты
-       ================================================================= */
-
-    /* escHtml — из index.html; локальная копия на случай тестов
-       и старых сборок. Экранируем ИМЕННО те символы, пока у escHtml
-       не будет fallback. Всё пользовательское идёт сюда. */
     function localEsc(s) {
         return String(s == null ? "" : s)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-            .replace(/'/g, "&#39;").replace(/`/g, "&#96;");
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
     }
 
     function esc(s) {
         try {
-            if (typeof window.escHtml === "function") return String(window.escHtml(s == null ? "" : s));
-        } catch (e) { /* падаем в копию ниже */ }
+            if (typeof window.escHtml === "function") return window.escHtml(s);
+        } catch (e) { /* падать из-за чужого хелпера нельзя */ }
         return localEsc(s);
     }
 
-    function num(v, fallback) {
-        var n;
-        if (typeof v === "number") n = v;
-        else if (typeof v === "string" && v.trim() !== "") n = Number(v);
-        else n = NaN;
-        if (!isFinite(n)) return fallback;
+    function num(v, dflt) {
+        var n = typeof v === "number" ? v : parseFloat(String(v == null ? "" : v).replace(",", "."));
+        return isFinite(n) ? n : (dflt == null ? 0 : dflt);
+    }
+
+    function clamp(n, min, max) {
+        n = num(n, min);
+        if (n < min) n = min;
+        if (n > max) n = max;
         return n;
     }
 
-    function clamp(v, lo, hi) {
-        var n = num(v, null);
-        if (n === null) return null;
-        if (n < lo) n = lo;
-        if (n > hi) n = hi;
+    function intClamp(v, min, max, dflt) {
+        var n = Math.round(num(v, dflt == null ? min : dflt));
+        if (!isFinite(n)) n = min;
+        if (n < min) n = min;
+        if (n > max) n = max;
         return n;
     }
 
-    function intClamp(v, lo, hi, fallback) {
-        var n = num(v, null);
-        if (n === null) return fallback;
-        n = Math.round(n);
-        if (n < lo) n = lo;
-        if (n > hi) n = hi;
-        return n;
+    function txt(s, max) {
+        var v = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+        if (max && v.length > max) v = v.slice(0, max);
+        return v;
     }
 
-    function txt(v, max) {
-        if (typeof v !== "string") return "";
-        var s = v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
-        var lim = max || 2000;
-        if (s.length > lim) s = s.slice(0, lim);
-        return s;
+    function arrOf(v) {
+        return Array.isArray(v) ? v : [];
     }
 
-    function arrOf(v) { return Array.isArray(v) ? v : []; }
-    function objOf(v) { return (v && typeof v === "object" && !Array.isArray(v)) ? v : null; }
-
-    function now() { return Date.now(); }
-
-    function todayStr() { return dateKey(new Date()); }
-
-    function pad2(n) { var s = String(Math.abs(Math.floor(n))); return s.length < 2 ? "0" + s : s; }
-
-    function dateKey(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
-
-    function parseDay(s) {
-        if (typeof s !== "string" || !DATE_RE.test(s)) return null;
-        var parts = s.split("-");
-        var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10), d = parseInt(parts[2], 10);
-        if (!(y >= 1900 && y <= 2200 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
-        var dt = new Date(y, m - 1, d);
-        if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
-        return dt;
+    function objOf(v) {
+        return v && typeof v === "object" && !Array.isArray(v) ? v : {};
     }
 
-    function dayNum(s) {
-        var dt = parseDay(s);
-        if (!dt) return null;
-        return Math.floor(dt.getTime() / DAY_MS);
+    function normSearch(s) {
+        var v = String(s == null ? "" : s).toLowerCase().replace(/ё/g, "е");
+        return v.replace(/\s+/g, " ").trim();
     }
 
-    function addDays(s, n) {
-        var dt = parseDay(s);
-        if (!dt) return null;
-        return dateKey(new Date(dt.getTime() + n * DAY_MS));
+    function now() {
+        try { return new Date().toISOString(); } catch (e) { return ""; }
+    }
+
+    function pad2(n) {
+        n = intClamp(n, 0, 99, 0);
+        return n < 10 ? "0" + n : String(n);
+    }
+
+    function dateKey(d) {
+        return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+    }
+
+    function dayNum(dateStr) {
+        if (!DATE_RE.test(String(dateStr || ""))) return null;
+        var p = String(dateStr).split("-");
+        var t = Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+        return isFinite(t) ? Math.floor(t / DAY_MS) : null;
+    }
+
+    function addDays(dateStr, n) {
+        var dn = dayNum(dateStr);
+        if (dn === null) return dateStr;
+        var d = new Date((dn + num(n, 0)) * DAY_MS);
+        return dateKey(d);
     }
 
     function daysBetween(a, b) {
         var x = dayNum(a), y = dayNum(b);
-        if (x === null || y === null) return null;
-        return y - x;
+        if (x === null || y === null) return 0;
+        return x - y;
     }
 
-    var MONTHS_RU = ["ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК"];
+    function todayStr() {
+        try { return dateKey(new Date()); } catch (e) { return "1970-01-01"; }
+    }
 
-    function fmtDay(s) {
-        var dt = parseDay(s);
-        if (!dt) return "—";
-        var t = new Date();
-        var diff = daysBetween(s, dateKey(t));
-        if (diff === 0) return "СЕГОДНЯ";
-        if (diff === -1) return "ВЧЕРА";
-        return pad2(dt.getDate()) + " " + MONTHS_RU[dt.getMonth()] + " " + dt.getFullYear();
+    var MONTHS_RU = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+
+    function fmtDay(dateStr) {
+        var p = String(dateStr || "").split("-");
+        if (p.length !== 3) return String(dateStr || "");
+        var m = intClamp(parseInt(p[1], 10), 1, 12, 1);
+        return parseInt(p[2], 10) + " " + MONTHS_RU[m - 1];
     }
 
     function pluralRu(n, one, few, many) {
-        var a = Math.abs(n) % 100, b = a % 10;
-        if (a > 10 && a < 20) return many;
-        if (b === 1) return one;
-        if (b >= 2 && b <= 4) return few;
+        var v = Math.abs(Math.round(num(n, 0)));
+        var m10 = v % 10, m100 = v % 100;
+        if (m100 >= 11 && m100 <= 14) return many;
+        if (m10 === 1) return one;
+        if (m10 >= 2 && m10 <= 4) return few;
         return many;
     }
 
-    function symOf(id) { return SYM_BY_ID[id] || null; }
-    function symName(id) { var s = symOf(id); return s ? s.name : ""; }
-    function symSys(id) { var s = symOf(id); return s ? s.sys : "body"; }
-    function isDangerSym(id) { var s = symOf(id); return !!(s && s.danger); }
-
-    /* Поиск без учёта регистра и ё/е — как требует задание. */
-    function normSearch(s) {
-        return String(s == null ? "" : s).toLowerCase()
-            .replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+    function symName(sid) {
+        var ids = String(sid || "");
+        if (SYM_BY_ID[ids]) return SYM_BY_ID[ids].name;
+        if (KB_SYMPTOM_BY_ID[ids]) return KB_SYMPTOM_BY_ID[ids].name;
+        return ids;
     }
 
-    /* =================================================================
-       5. СОСТОЯНИЕ: нормализация
-       ================================================================= */
+    function isDangerSym(sid) {
+        return !!DANGER_IDS[String(sid || "")];
+    }
 
     function readRoot() {
-        try {
-            var s = window.state;
-            return (s && typeof s === "object" && !Array.isArray(s)) ? s : null;
-        } catch (e) { return null; }
+        try { return window.state; } catch (e) { return null; }
     }
 
     function makeId(prefix) {
-        return (prefix || "r") + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+        var p = String(prefix || "x").replace(/[^A-Za-z0-9_-]/g, "");
+        if (!p) p = "x";
+        var t = Date.now() % 100000000;
+        var r = Math.floor(Math.random() * 1679616).toString(36);
+        return (p + t.toString(36) + r).slice(0, 40);
     }
 
     function normItem(raw) {
         var o = objOf(raw);
-        if (!o) return null;
-        var sid = typeof o.sid === "string" ? o.sid : "";
+        var sid = String(o.sid || "");
         if (!SID_RE.test(sid) || !SYM_BY_ID[sid]) return null;
-        var level = intClamp(o.level, 1, 5, 3);
-        var dur = typeof o.duration === "string" && DUR_MULT[o.duration] ? o.duration : "d1";
-        var flag = typeof o.flag === "string" && startsWithFlag(o.flag) ? o.flag : "";
-        return { sid: sid, level: level, duration: dur, flag: flag };
-    }
-
-    function startsWithFlag(f) {
-        for (var i = 0; i < FLAGS.length; i++) if (FLAGS[i].id === f) return true;
-        return false;
+        var it = {
+            sid: sid,
+            level: intClamp(o.level, 1, 5, 3),
+            duration: DUR_MULT[o.duration] ? o.duration : "d1",
+            flag: ""
+        };
+        if (o.flag === "start" || o.flag === "worse" || o.flag === "stop") it.flag = o.flag;
+        return it;
     }
 
     function normRecord(raw) {
         var o = objOf(raw);
-        if (!o) return null;
-        var date = typeof o.date === "string" && DATE_RE.test(o.date) && parseDay(o.date) ? o.date : null;
-        if (!date) return null;
-        var id = typeof o.id === "string" && ID_RE.test(o.id) ? o.id : makeId("s");
-        var items = [], seen = {};
-        var src = arrOf(o.items);
-        for (var i = 0; i < src.length && items.length < MAX_ITEMS; i++) {
+        var date = String(o.date || "");
+        if (!DATE_RE.test(date)) return null;
+        var items = [], src = arrOf(o.items), i;
+        for (i = 0; i < src.length && items.length < MAX_ITEMS; i++) {
             var it = normItem(src[i]);
-            if (!it) continue;
-            if (seen[it.sid]) continue;
-            seen[it.sid] = 1;
-            items.push(it);
+            if (it) items.push(it);
         }
         if (!items.length) return null;
-        var temp = clamp(o.temp, 30, 45);
-        var at = num(o.at, null);
-        if (at === null || at < 0) at = Date.now();
+        var id = String(o.id || "");
+        if (!ID_RE.test(id)) id = makeId("s");
+        var tmp = null;
+        if (o.temp != null && o.temp !== "") {
+            var t = num(o.temp, null);
+            if (t !== null && t >= 30 && t <= 45) tmp = Math.round(t * 10) / 10;
+        }
         return {
             id: id,
             date: date,
             items: items,
-            memo: txt(typeof o.memo === "string" ? o.memo : "", MAX_MEMO),
-            temp: temp === null ? null : Math.round(temp * 10) / 10,
-            at: Math.floor(at)
+            memo: txt(o.memo, MAX_MEMO),
+            temp: tmp,
+            at: String(o.at || now())
         };
     }
 
     function normCoachTask(raw) {
         var o = objOf(raw);
-        if (!o) return null;
-        var title = txt(typeof o.title === "string" ? o.title : "", MAX_COACH_TITLE).trim();
+        var title = txt(o.title, MAX_COACH_TITLE);
         if (!title) return null;
-        var date = typeof o.date === "string" && DATE_RE.test(o.date) && parseDay(o.date) ? o.date : todayStr();
-        var id = typeof o.id === "string" && ID_RE.test(o.id) ? o.id : makeId("c");
-        var rule = typeof o.rule === "string" && /^[a-z0-9_]{1,40}$/.test(o.rule) ? o.rule : "";
-        return { id: id, title: title, date: date, rule: rule, done: o.done === true, at: Math.floor(num(o.at, Date.now())) };
+        var id = String(o.id || "");
+        if (!ID_RE.test(id)) id = makeId("c");
+        var rule = String(o.rule || "");
+        if (!ID_RE.test(rule)) rule = "";
+        var date = String(o.date || "");
+        if (!DATE_RE.test(date)) date = todayStr();
+        return { id: id, title: title, date: date, rule: rule, done: o.done === true, at: String(o.at || now()) };
     }
 
-    /* Чистит любую дрянь и возвращает валидное состояние. Никогда не бросает. */
     function normalizeState(v) {
-        var raw = objOf(v);
-        var out = { v: STATE_VERSION, symptoms: [], coachTasks: [], firstSeen: null };
-        if (!raw) return out;
-        var list = arrOf(raw.symptoms);
-        var recs = [], seenIds = {};
-        for (var i = 0; i < list.length; i++) {
-            var r = normRecord(list[i]);
-            if (!r) continue;
-            if (seenIds[r.id]) r.id = makeId("s") + i;
-            seenIds[r.id] = 1;
-            recs.push(r);
+        var out = { v: STATE_VERSION, symptoms: [], coachTasks: [], firstSeen: "" };
+        if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+        var recs = arrOf(v.symptoms), i;
+        for (i = 0; i < recs.length && out.symptoms.length < MAX_RECORDS; i++) {
+            var r = normRecord(recs[i]);
+            if (r) out.symptoms.push(r);
         }
-        recs.sort(function (a, b) {
-            if (a.date !== b.date) return a.date < b.date ? 1 : -1;
-            return (b.at || 0) - (a.at || 0);
+        out.symptoms.sort(function (a, b) {
+            if (a.date === b.date) return String(b.at).localeCompare(String(a.at));
+            return String(b.date).localeCompare(String(a.date));
         });
-        out.symptoms = recs.slice(0, MAX_RECORDS);
-        var tasks = arrOf(raw.coachTasks), tk = [], tkSeen = {};
-        for (var j = 0; j < tasks.length && tk.length < MAX_COACH_TASKS; j++) {
-            var t = normCoachTask(tasks[j]);
-            if (!t || tkSeen[t.id]) continue;
-            tkSeen[t.id] = 1;
-            tk.push(t);
+        var tasks = arrOf(v.coachTasks);
+        for (i = 0; i < tasks.length && out.coachTasks.length < MAX_COACH_TASKS; i++) {
+            var t = normCoachTask(tasks[i]);
+            if (t) out.coachTasks.push(t);
         }
-        out.coachTasks = tk;
-        var fs = raw.firstSeen;
-        out.firstSeen = (typeof fs === "string" && DATE_RE.test(fs) && parseDay(fs)) ? fs : null;
+        var fs = String(v.firstSeen || "");
+        if (DATE_RE.test(fs)) out.firstSeen = fs;
+        else if (out.symptoms.length) out.firstSeen = out.symptoms[out.symptoms.length - 1].date;
         return out;
     }
 
-    /* Достаёт (и при необходимости создаёт) state.modules.health2. */
     function getState() {
         var root = readRoot();
-        if (!root) return normalizeState(null);
+        if (!root || typeof root !== "object") return normalizeState(null);
         var mods = objOf(root.modules);
-        if (!mods) {
-            mods = {};
-            try { root.modules = mods; } catch (e) { return normalizeState(null); }
-        }
-        var st = normalizeState(mods.health2);
-        try {
-            if (objOf(mods.health2) !== st) mods.health2 = st;
-        } catch (e) { /* если записать нельзя — работаем с копией */ }
-        return st;
+        return normalizeState(mods.health2);
     }
 
-    function saveState() {
+    function saveState(st) {
         try {
-            if (typeof window.saveState === "function") { window.saveState(); return; }
-            if (typeof window.saveStateLocal === "function") { window.saveStateLocal(); return; }
-        } catch (e) { /* сохранение не должно ломать экран */ }
+            var root = readRoot();
+            if (root && typeof root === "object") {
+                root.modules = objOf(root.modules);
+                root.modules.health2 = st;
+            }
+            if (typeof window.saveState === "function") { window.saveState(); return true; }
+        } catch (e) { /* ниже пробуем локально */ }
+        return saveStateLocal(st);
     }
 
-    /* Записывает нормализованное состояние обратно в window.state. */
+    function saveStateLocal(st) {
+        try {
+            var root = readRoot();
+            var data = root && typeof root === "object" ? root : { modules: {} };
+            data.modules = objOf(data.modules);
+            data.modules.health2 = st;
+            if (typeof window.localStorage === "object" && window.localStorage && typeof window.localStorage.setItem === "function") {
+                window.localStorage.setItem("axiom_state", JSON.stringify(data));
+                window.localStorage.setItem("AXIOM_STATE", JSON.stringify(data));
+                return true;
+            }
+        } catch (e) { /* сохранять некуда — не ломаем экран */ }
+        return false;
+    }
+
     function commit(st) {
-        var root = readRoot();
-        if (!root) return false;
-        try {
-            if (!objOf(root.modules)) root.modules = {};
-            root.modules.health2 = st;
-        } catch (e) { return false; }
-        saveState();
-        return true;
+        var saved = normalizeState({ symptoms: st.symptoms, coachTasks: st.coachTasks, firstSeen: st.firstSeen });
+        saveState(saved);
+        return saved;
     }
-
-    /* =================================================================
-       6. СВОДКА ПО ЖУРНАЛУ
-       ================================================================= */
 
     function windowFrom(records, days) {
-        var today = todayStr();
-        var out = [];
-        for (var i = 0; i < records.length; i++) {
-            var d = daysBetween(records[i].date, today);
-            if (d === null) continue;
-            if (d >= 0 && d < days) out.push(records[i]);
+        var d = intClamp(days, 1, 3650, WINDOW_DAYS);
+        var edge = parseInt(String(todayStr()).replace(/-/g, ""), 10);
+        var from = addDays(todayStr(), -(d - 1));
+        var out = [], i;
+        for (i = 0; i < records.length; i++) {
+            if (daysBetween(todayStr(), records[i].date) >= 0 && daysBetween(todayStr(), records[i].date) < d) out.push(records[i]);
         }
         return out;
     }
 
-    /* Сводка: какие симптомы повторяются, как часто, средняя интенсивность. */
     function buildSummary(records) {
-        var win = windowFrom(records, WINDOW_DAYS);
-        var by = {}, order = [];
-        for (var i = 0; i < win.length; i++) {
-            var rec = win[i];
-            for (var j = 0; j < rec.items.length; j++) {
-                var it = rec.items[j];
-                var e = by[it.sid];
-                if (!e) {
-                    e = by[it.sid] = { sid: it.sid, days: 0, maxLevel: 0, sumLevel: 0, lastDate: "", firstDate: "", dates: [] };
+        var scope = windowFrom(records, WINDOW_DAYS);
+        var map = {}, order = [], i, j;
+        for (i = 0; i < scope.length; i++) {
+            var r = scope[i];
+            for (j = 0; j < r.items.length; j++) {
+                var it = r.items[j];
+                if (!map[it.sid]) {
+                    map[it.sid] = { sid: it.sid, days: 0, maxLevel: 0, sumLevel: 0, avgLevel: 0, firstDate: r.date, lastDate: r.date, dates: {} };
                     order.push(it.sid);
                 }
-                // один симптом раз в день считаем один раз
-                var already = false;
-                for (var k = 0; k < rec.items.length; k++) {
-                    if (k < j && rec.items[k].sid === it.sid) { already = true; break; }
-                }
-                if (already) continue;
-                e.days++;
-                e.sumLevel += it.level;
+                var e = map[it.sid];
+                if (!e.dates[r.date]) { e.dates[r.date] = 1; e.days++; }
                 if (it.level > e.maxLevel) e.maxLevel = it.level;
-                if (!e.firstDate || rec.date < e.firstDate) e.firstDate = rec.date;
-                if (!e.lastDate || rec.date > e.lastDate) e.lastDate = rec.date;
-                if (e.dates.length < 60) e.dates.push(rec.date);
+                if (it.level > (e.levelOn && e.levelOn[r.date] ? e.levelOn[r.date] : 0)) {
+                    e.levelOn = e.levelOn || {};
+                    e.levelOn[r.date] = it.level;
+                }
+                if (r.date < e.firstDate) e.firstDate = r.date;
+                if (r.date > e.lastDate) e.lastDate = r.date;
             }
         }
         var list = [];
-        for (var p = 0; p < order.length; p++) {
-            var o = by[order[p]];
-            o.avgLevel = o.days ? Math.round((o.sumLevel / o.days) * 10) / 10 : 0;
-            list.push(o);
+        for (i = 0; i < order.length; i++) {
+            var it2 = map[order[i]], sum = 0, key;
+            for (key in it2.levelOn) if (Object.prototype.hasOwnProperty.call(it2.levelOn, key)) sum += it2.levelOn[key];
+            it2.sumLevel = sum;
+            it2.avgLevel = it2.days ? Math.round((sum / it2.days) * 10) / 10 : 0;
+            delete it2.levelOn;
+            list.push(it2);
         }
-        list.sort(function (a, b) { return b.days - a.days || b.avgLevel - a.avgLevel; });
+        list.sort(function (a, b) {
+            if (b.days !== a.days) return b.days - a.days;
+            return b.sumLevel - a.sumLevel;
+        });
+        var repeated = [];
+        for (i = 0; i < list.length; i++) if (list[i].days >= 3) repeated.push(list[i]);
         return {
             days: WINDOW_DAYS,
-            records: win.length,
+            records: scope.length,
             totalRecords: records.length,
             symptoms: list,
-            repeated: list.filter(function (x) { return x.days >= 3; })
+            repeated: repeated
         };
     }
 
-    /* Дни подряд: сколько дней в журнале подряд (с последним днём),
-       в которые был хотя бы один из симптомов набора. */
     function maxConsecutiveDays(records, matchFn) {
-        var dates = {}, i;
+        var days = {}, i, j;
         for (i = 0; i < records.length; i++) {
-            var rec = records[i];
-            if (dates[rec.date]) continue;
-            for (var j = 0; j < rec.items.length; j++) {
-                if (matchFn(rec.items[j].sid)) { dates[rec.date] = 1; break; }
-            }
+            var r = records[i], hit = false;
+            for (j = 0; j < r.items.length; j++) if (matchFn(r.items[j].sid, r)) { hit = true; break; }
+            if (hit) days[r.date] = 1;
         }
-        var keys = [];
-        for (var k in dates) if (Object.prototype.hasOwnProperty.call(dates, k)) keys.push(k);
-        keys.sort();
-        var best = 0, run = 1;
-        for (i = 0; i < keys.length; i++) {
-            if (i > 0 && daysBetween(keys[i - 1], keys[i]) === 1) run++;
-            else if (i > 0) run = 1;
-            if (run > best) best = run;
+        var best = 0, cur = 0, k;
+        for (k = 0; k < 400; k++) {
+            var d = addDays(todayStr(), -k);
+            if (days[d]) { cur++; if (cur > best) best = cur; }
+            else { if (cur > 0 && k > 0) break; cur = 0; }
         }
-        return keys.length ? best : 0;
+        return best;
     }
 
     function lastNDates(n) {
         var out = [];
-        var today = todayStr();
-        for (var i = n - 1; i >= 0; i--) out.push(addDays(today, -i));
+        for (var k = 0; k < intClamp(n, 1, 60, 7); k++) out.push(addDays(todayStr(), -k));
         return out;
     }
 
-    /* Недельная частота записей — для графика: массив по неделям. */
     function weeklyCounts(records) {
-        var out = [];
-        var today = todayStr();
-        for (var w = CHART_WEEKS - 1; w >= 0; w--) {
-            var start = addDays(today, -(w * 7 + 6));
-            var end = addDays(today, -(w * 7));
+        var out = [], w;
+        for (w = CHART_WEEKS - 1; w >= 0; w--) {
+            var from = -(w * 7 + 6), to = -(w * 7);
             var cnt = 0;
             for (var i = 0; i < records.length; i++) {
-                var d = records[i].date;
-                if (d >= start && d <= end) cnt++;
+                var diff = daysBetween(todayStr(), records[i].date);
+                if (diff >= from && diff <= to) cnt++;
             }
-            out.push({ start: start, end: end, count: cnt, label: w === 0 ? "ЭТА" : "-" + w });
+            out.push({ label: w === 0 ? "тек" : "-" + w + "н", count: cnt });
         }
         return out;
     }
 
-    /* =================================================================
-       7. АНАЛИЗ
-       ================================================================= */
+/**
+ * ЧАСТЬ 3: правила анализа журнала (RULES) и справочник врачей.
+ * Правило: { id, sys, title, core, extra, doctor, minDays, minScore, steps, note, danger?, forceEmergency? }
+ */
+    var RULES = [];
 
-    function hasBoth(ctx, pair) {
-        return !!(ctx.has[pair[0]] && ctx.has[pair[1]]);
+    function addRule(core, extra, doctor, minDays, minScore, steps, note) {
+        RULES.push({ id: core[0], sys: "body", title: core[1], core: core.slice(2), extra: extra, doctor: doctor, minDays: minDays, minScore: minScore, steps: steps, note: note || "" });
     }
 
-    function buildContext(st) {
-        var records = st.symptoms;
-        var today = todayStr();
-        var has = {}, maxLevel = {}, count = {}, maxDur = {}, firstDate = {}, lastDate = {}, flags = {};
-        var i, j;
-        for (i = 0; i < records.length; i++) {
-            var rec = records[i];
-            var age = daysBetween(rec.date, today);
-            if (age === null || age < 0 || age >= RULE_WINDOW_DAYS) continue;
-            for (j = 0; j < rec.items.length; j++) {
-                var it = rec.items[j];
-                has[it.sid] = true;
-                count[it.sid] = (count[it.sid] || 0) + 1;
-                if (!maxLevel[it.sid] || it.level > maxLevel[it.sid]) maxLevel[it.sid] = it.level;
-                var mult = DUR_MULT[it.duration] || 1;
-                if (!maxDur[it.sid] || mult > maxDur[it.sid]) maxDur[it.sid] = mult;
-                if (!firstDate[it.sid] || rec.date < firstDate[it.sid]) firstDate[it.sid] = rec.date;
-                if (!lastDate[it.sid] || rec.date > lastDate[it.sid]) lastDate[it.sid] = rec.date;
-                if (it.flag) flags[it.sid] = it.flag;
-            }
-        }
-        // Температура 39.5+: дни подряд и всего за окно
-        var feverDays = {}, fever39 = 0, consec = 0, consecMax = 0, seq = 0, prevKey = null;
-        var temps = {};
-        for (i = 0; i < records.length; i++) {
-            var r = records[i];
-            if (typeof r.temp === "number" && r.temp >= 39.5) { feverDays[r.date] = r.temp; }
-            for (j = 0; j < r.items.length; j++) {
-                if (r.items[j].sid === "fever" && r.items[j].level >= 4 && !feverDays[r.date]) feverDays[r.date] = 39.5;
-            }
-        }
-        var keys = Object.keys(feverDays).sort();
-        for (i = 0; i < keys.length; i++) {
-            if (prevKey !== null && daysBetween(prevKey, keys[i]) === 1) seq++;
-            else seq = 1;
-            if (seq > consecMax) consecMax = seq;
-            prevKey = keys[i];
-            fever39++;
-        }
-        // резкое ухудшение по психике: психологических симптомов 2+ недели
-        // назад не было или было мало, а сейчас много и сильных
-        var psyRecent = 0, psyPrev = 0, psyLevelRecent = 0;
-        for (i = 0; i < records.length; i++) {
-            var rr = records[i];
-            var ps = 0, lv = 0;
-            for (j = 0; j < rr.items.length; j++) {
-                if (rr.items[j].sid && symSys(rr.items[j].sid) === "mind") { ps++; lv += rr.items[j].level; }
-            }
-            var age2 = daysBetween(rr.date, today);
-            if (age2 === null || age2 < 0) continue;
-            if (age2 < 7) { psyRecent += ps; psyLevelRecent += lv; }
-            else if (age2 >= 14 && age2 < 21) psyPrev += ps;
-        }
-        var psySharp = (psyRecent >= 5 && psyRecent >= psyPrev + 3) || (psyLevelRecent >= 15 && psyPrev <= 1);
+    addRule(["orrvi", "Похоже на ОРВИ", "fever", "cough", "runny_nose", "sore_throat"], ["headache", "fatigue", "chills"], "терапевт", 1, 30,
+        ["Пейте тёплое — воду, морс, чай", "Сбивайте температуру только выше 38,5 и если она плохо переносится", "Отдых и сон важнее таблеток", "Если через 3–5 дней не лучше — к врачу"],
+        "Простуда — это вирус: антибиотики без врача не нужны.");
+    addRule(["gastritis", "Похоже на гастрит", "heartburn", "belly_upper", "nausea"], ["sour_taste", "belching", "appetite_lost"], "гастроэнтеролог", 7, 28,
+        ["Ешьте чаще, но меньшими порциями", "Уберите острое, жирное, кислое и алкоголь", "Не ложитесь сразу после еды", "Если боль держится больше двух недель — к гастроэнтерологу"],
+        "Антациды без назначения врача — только коротким курсом.");
+    addRule(["ibs", "Похоже на раздражённый кишечник", "belly_ache", "bloating", "diarrhea"], ["constipation", "anxiety", "tension"], "гастроэнтеролог", 14, 26,
+        ["Пищевой дневник: что и когда ели", "Регулярный приём пищи в одно время", "Спокойные прогулки после еды", "К врачу, если в стуле кровь или вес падает"],
+        "СРК часто связан со стрессом, а не с язвой.");
+    addRule(["migraine", "Похоже на мигрень", "headache", "head_one_side", "head_throbbing"], ["light_hurts", "nausea", "sound_hurts"], "невролог", 5, 30,
+        ["Тёмная тихая комната", "Вода и холод на лоб", "Записывайте, что было перед приступом", "К неврологу, если приступы чаще 4 раз в месяц"],
+        "Обезболивающее принимают в первые 30 минут приступа.");
+    addRule(["tension_headache", "Похоже на головную боль напряжения", "headache", "head_pressure", "tension"], ["neck_pain", "work_pc", "stress"], "терапевт", 5, 22,
+        ["Перерыв у экрана каждые 40 минут", "Разминка шеи и плеч", "Вода и сон по расписанию", "Если боль усиливается от врача-невролога"],
+        "При такой боли важно двигаться, а не лежать весь день.");
+    addRule(["vertigo", "Похоже на головокружение от вестибулярного расстройства", "dizziness", "vertigo_episode"], ["nausea", "tinnitus", "ear_pain"], "невролог", 2, 20,
+        ["Не вставайте резко, держитесь за опору", "Вода и еда понемногу", "Не ездите за рулём во время эпизода", "К неврологу или ЛОРу, если повторяется"],
+        "При головокружении с речью или слабостью — сразу 112.");
+    addRule(["anemia", "Похоже на малокровие", "fatigue", "pale_skin", "dizziness"], ["cold_hands", "hair_loss", "chronic_fatigue", "bp_low"], "терапевт", 14, 24,
+        ["Сдать кровь на гемоглобин и ферритин", "В рацион: мясо, печень, гречка, зелень", "Не пейте чай сразу после еды", "К терапевту за анализом"],
+        "Малокровие нельзя лечить одним железом без анализа.");
+    addRule(["hypothyroid", "Похоже на снижение щитовидки", "fatigue", "cold_intolerance", "weight_gain"], ["hair_loss", "dry_skin", "slow_mind", "not_rested"], "эндокринолог", 21, 22,
+        ["Сдать ТТГ и Т4 свободный", "Не начинать гормоны без врача", "Записывайте сон и вес", "К эндокринологу"],
+        "Анализ крови делают утром натощак.");
+    addRule(["hyperthyroid", "Похоже на повышенную щитовидку", "palpitations", "weight_loss", "irritability"], ["sweating", "fast_pulse", "anxiety", "heat_intolerance"], "эндокринолог", 14, 22,
+        ["Сдать ТТГ и Т4", "Убрать кофеин", "Записывать пульс", "К эндокринологу, если пульс выше 100 в покое"],
+        "Не откладывайте: высокая щитовидка истощает сердце.");
+    addRule(["diabetes", "Похоже на повышенный сахар", "thirst", "fatigue", "freq_urine"], ["weight_loss", "slow_heal", "vision_blur"], "эндокринолог", 7, 24,
+        ["Сдать глюкозу натощак и HbA1c", "Убрать сладкие напитки", "Больше воды", "Если тошнит и дышите часто — 112"],
+        "Жажда и частое мочеиспускание — повод для анализа уже через неделю.");
+    addRule(["uti", "Похоже на инфекцию мочевых путей", "pain_urine", "freq_urine"], ["belly_ache", "dark_urine", "chills", "blood_urine"], "уролог", 1, 24,
+        ["Сдать общий анализ мочи и посев", "Пить больше воды", "Не терпеть, ходить сразу", "Если температура выше 38 — срочно к врачу"],
+        "Боль в боку с температурой — это уже про почки.");
+    addRule(["hypertension", "Похоже на повышенное давление", "bp_high", "headache"], ["tinnitus", "vision_blur", "face_flush", "palpitations"], "кардиолог", 3, 20,
+        ["Мерить давление утром и вечером, записывать", "Убрать солёное и кофеин", "Прогулки 30 минут в день", "К терапевту с дневником давления"],
+        "Плохо переносите давление — сбивайте только по назначению врача.");
+    addRule(["arrhythmia", "Похоже на перебои в сердце", "palpitations", "fast_pulse"], ["chest_tight", "anxiety", "weakness"], "кардиолог", 1, 18,
+        ["Сядьте, дышите спокойно", "Запишите пульс и время эпизода", "Убрать энергетики и кофе", "Если пульс неровный и с болью — 112"],
+        "Ощущение перебоев само по себе не опасно, но проверить надо.");
+    addRule(["allergy", "Похоже на аллергию", "rash", "itching", "sneeze"], ["runny_nose", "eye_red", "face_swelling"], "аллерголог", 0, 22,
+        ["Убрать возможный аллерген: еда, пыль, лекарства", "Прохладный душ и антигистаминное без рецепта по инструкции", "Запишите, когда началось", "Отек лица или губ — 112"],
+        "Аллергия может повторяться сезонно.");
+    addRule(["dermatitis", "Похоже на воспаление кожи", "rash", "itching", "dry_skin"], ["itching_night", "pain_after_rash"], "дерматолог", 2, 20,
+        ["Не чесать, не тереть мочалкой", "Увлажняющий крем без отдушек", "Мягкое мыло, тёплый (не горячий) душ", "К дерматологу, если пятна растут"],
+        "Не заклеивайте сыпь пластырем.");
+    addRule(["back_strain", "Похоже на мышечную боль в спине", "back_pain", "lumbar_pain"], ["stiff_bones", "muscle_pain", "injury"], "невролог", 0, 18,
+        ["Двигайтесь, но без нагрузки и резких поворотов", "Тёплый душ", "Обезболивающая мазь — без рецепта", "Слабость в ноге или мокрый «седло» — 112"],
+        "Кровать не лечит: привычный режим помогает быстрее.");
 
-        return {
-            today: today,
-            records: records,
-            scope: windowFrom(records, RULE_WINDOW_DAYS),
-            has: has,
-            count: count,
-            maxLevel: maxLevel,
-            maxDur: maxDur,
-            firstDate: firstDate,
-            lastDate: lastDate,
-            flags: flags,
-            consecutiveFever: consecMax,
-            daysWithFever39: fever39,
-            feverDates: keys,
-            psySharpDecline: psySharp,
-            totalRecords: records.length,
-            daysWithRecords: (function () { var seen = {}, n = 0; for (i = 0; i < records.length; i++) if (!seen[records[i].date]) { seen[records[i].date] = 1; n++; } return n; })(),
-            hasAny: function (list) {
-                for (var k = 0; k < list.length; k++) if (has[list[k]]) return true;
-                return false;
-            },
-            hasBoth: function (pair) { return hasBoth({ has: has }, pair); }
-        };
+    function addMindRule(core, extra, doctor, minDays, minScore, steps, note) {
+        RULES.push({ id: core[0], sys: "mind", title: core[1], core: core.slice(2), extra: extra, doctor: doctor, minDays: minDays, minScore: minScore, steps: steps, note: note || "" });
     }
 
-    /* Скоринг одного правила. Возвращает {score, hitCore, hitExtra, why}. */
+    addMindRule(["depression", "Похоже на депрессивное состояние", "low_mood", "anhedonia", "empty"], ["apathy", "no_interest", "guilt", "insomnia", "forget"], "психотерапевт", 14, 30,
+        ["Напишите, что было интересно раньше, и верните одно маленькое дело", "Сон и еда по расписанию", "Одна прогулка в день", "К психотерапевту — это лечится"],
+        "Это не лень и не характер: при депрессии нужна помощь, а не наказание себя.");
+    addMindRule(["panic_disorder", "Похоже на панические эпизоды", "panic", "fear"], ["anxiety", "tension", "palpitations", "dizziness"], "психотерапевт", 3, 26,
+        ["Медленный вдох 4 секунды — выдох 6 секунд", "Скажите вслух, что это пройдёт", "Записывайте, где и когда случилось", "К психотерапевту или психиатру"],
+        "Паническая атака не опасна, но лечится лучше при поддержке.");
+    addMindRule(["gad", "Похоже на постоянную тревогу", "anxiety", "tension"], ["rumination", "concentration", "not_rested", "irritability"], "психотерапевт", 14, 26,
+        ["Техника 5-4-3-2-1: назовите 5 вещей вокруг", "Дыхание 4-6 перед сном", "Ограничьте чтение плохих новостей", "К психотерапевту"],
+        "Тревога — реальное состояние, её лечат.");
+    addMindRule(["ocd", "Похоже на навязчивые мысли и ритуалы", "obsessive_thoughts", "rituals"], ["rumination", "anxiety", "concentration"], "психиатр", 7, 24,
+        ["Записывайте ритуал и что было перед ним", "Не отменять ритуалы резко", "Одна прогулка без телефона", "К психиатру за план лечения"],
+        "Навязчивости не говорят о вас плохо.");
+    addMindRule(["burnout", "Похоже на выгорание", "burnout", "chronic_fatigue", "concentration"], ["irritability", "no_interest", "not_rested"], "психолог", 21, 24,
+        ["Один выходной без работы и экрана", "Меньше задач на неделю, чем обычно", "Сон 8 часов", "К психологу при затяжном выгорании"],
+        "Отдых не лечит перегруз, если вы не уменьшите нагрузку.");
+    addMindRule(["ocd", "Похоже на сон с тревогой", "insomnia", "anxiety"], ["rumination", "not_rested", "irritability"], "сомнолог", 7, 24,
+        ["Подъём в одно и то же время", "Экран за час до сна", "Не лежать в кровати если не спится — встаньте", "К сомнологу, если месяц без сна"],
+        "Мелатонин — только по совету врача.");
+    addMindRule(["social_anxiety", "Похоже на социальную тревогу", "social_fear", "anxiety"], ["isolation", "fear", "tension"], "психотерапевт", 21, 22,
+        ["Начните с короткого общения — 5 минут, без цели быть удобным", "Подготовьте одну простую тему", "Запишите, что случилось реально, а не в голове", "К психотерапевту"],
+        "Страх оценки — тренируемый навык.");
+    addMindRule(["self_harm_rule", "Внимание: есть мысли о самоповреждении", "self_harm", "suicidal"], ["hopelessness", "emptiness", "guilt"], "психиатр", 0, 10,
+        ["Позвоните на 8-800-2000-122 или 112", "Не оставайтесь один на один", "Уберите то, чем можно навредить себе", "К психологу или психиатру как можно скорее"],
+        "Это не слабость — рядом есть люди, которые помогут.");
+    RULES[RULES.length - 1].danger = true;
+
+    var DOCTOR_REC = {
+        "терапевт": { who: "ТЕРАПЕВТ", hint: "первый шаг почти всегда он" },
+        "невролог": { who: "НЕВРОЛОГ", hint: "голова, нервы, спина" },
+        "гастроэнтеролог": { who: "ГАСТРОЭНТЕРОЛОГ", hint: "желудок и кишечник" },
+        "эндокринолог": { who: "ЭНДОКРИНОЛОГ", hint: "щитовидка и сахар" },
+        "кардиолог": { who: "КАРДИОЛОГ", hint: "сердце и давление" },
+        "дерматолог": { who: "ДЕРМАТОЛОГ", hint: "кожа и сыпь" },
+        "уролог": { who: "УРОЛОГ", hint: "почки и мочевой пузырь" },
+        "лор": { who: "ЛОР", hint: "нос, горло, ухо" },
+        "психотерапевт": { who: "ПСИХОТЕРАПЕВТ", hint: "беседа и психотерапия" },
+        "психиатр": { who: "ПСИХИАТР", hint: "если нужна медикаментозная помощь" },
+        "психолог": { who: "ПСИХОЛОГ", hint: "разбор выгорания и нагрузки" },
+        "сомнолог": { who: "СОМНОЛОГ", hint: "сон" },
+        "аллерголог": { who: "АЛЛЕРГОЛОГ", hint: "аллергия" },
+        "ревматолог": { who: "РЕВМАТОЛОГ", hint: "суставы" },
+        "нарколог": { who: "НАРКОЛОГ", hint: "зависимости" }
+    };
+
     function scoreRule(rule, ctx) {
-        var core = [], extra = [], reasons = [];
-        var base = 0;
-        var i;
+        var core = [], extra = [], i;
         for (i = 0; i < rule.core.length; i++) {
-            var cid = rule.core[i];
-            if (!ctx.has[cid]) continue;
-            var lvl = ctx.maxLevel[cid] || 3;
-            var w = 22 * (lvl >= 4 ? 1.15 : 1);
-            base += w;
-            core.push({ sid: cid, level: lvl, days: ctx.count[cid] || 1 });
-            reasons.push(symName(cid));
+            var sid = rule.core[i];
+            if (ctx.map[sid]) core.push({ sid: sid, days: ctx.map[sid].days, level: ctx.map[sid].maxLevel });
         }
-        for (i = 0; i < rule.extra.length; i++) {
-            var eid = rule.extra[i];
-            if (!ctx.has[eid]) continue;
-            base += 9;
-            extra.push({ sid: eid, level: ctx.maxLevel[eid] || 3, days: ctx.count[eid] || 1 });
-            reasons.push(symName(eid));
-        }
-        if (!core.length) return { score: 0, core: core, extra: extra, reasons: reasons };
-        // давность: сколько симптомов из набора повторялись 2+ раза
-        var repeated = 0;
-        for (i = 0; i < core.length; i++) if (core[i].days >= 2) repeated++;
-        for (i = 0; i < extra.length; i++) if (extra[i].days >= 2) repeated++;
-        if (repeated >= 2) base += 10;
-        // набор: насколько полно совпал экстра-набор (до 18 баллов)
-        if (rule.extra.length) {
-            base += Math.round(18 * (extra.length / rule.extra.length));
-        }
-        // сколько дней подряд
-        var matchFn = function (sid) {
-            for (var k = 0; k < rule.core.length; k++) if (rule.core[k] === sid) return true;
-            for (var m = 0; m < rule.extra.length; m++) if (rule.extra[m] === sid) return true;
-            return false;
-        };
-        var streak = maxConsecutiveDays(ctx.scope, matchFn);
-        var spanDays = 0;
-        var firsts = [];
-        for (i = 0; i < core.length; i++) if (ctx.firstDate[core[i].sid]) firsts.push(ctx.firstDate[core[i].sid]);
-        for (i = 0; i < extra.length; i++) if (ctx.firstDate[extra[i].sid]) firsts.push(ctx.firstDate[extra[i].sid]);
-        firsts.sort();
-        if (firsts.length) spanDays = daysBetween(firsts[0], ctx.today) || 0;
-        if (spanDays >= 14) base += 12;
-        else if (spanDays >= 7) base += 6;
-        if (streak >= 3) base += Math.min(12, streak * 2);
-        // длительность на симптоме (пользователь сам отметил)
-        var durMult = 1;
+        if (!core.length) return { score: 0, core: [], extra: [], streak: 0, spanDays: 0 };
+        var sum = 0;
+        for (i = 0; i < core.length; i++) sum += core[i].level >= 4 ? 1.15 : 1;
+        for (i = 0; i < rule.extra.length; i++) if (ctx.map[rule.extra[i]]) extra.push({ sid: rule.extra[i] });
+        var cover = rule.core.length ? core.length / rule.core.length : 0;
+        var score = 22 * sum * cover;
+        score += extra.length * 9;
+        var span = 0;
         for (i = 0; i < core.length; i++) {
-            var m = ctx.maxDur[core[i].sid] || 1;
-            if (m > durMult) durMult = m;
+            var d = parseInt(String(ctx.map[core[i].sid].firstDate).replace(/-/g, "").slice(6), 10);
+            if (span === 0 || ctx.map[core[i].sid].days > span) span = ctx.map[core[i].sid].days;
         }
-        var coverage = (core.length + extra.length * 0.5);
-        var score = base * durMult;
-        // нормировка: голая тройка core без поддержки не может дать 90
-        score = score * (0.55 + 0.45 * Math.min(1, coverage / 4));
-        if (core.length === 1 && extra.length <= 1) score *= 0.6;
-        score = Math.round(clamp(score, 0, 100));
-        if (spanDays > 0) reasons.push("наблюдается " + spanDays + " " + pluralRu(spanDays, "день", "дня", "дней"));
-        return {
-            score: score,
-            core: core,
-            extra: extra,
-            reasons: reasons,
-            streak: streak,
-            spanDays: spanDays,
-            coverage: core.length + " из " + rule.core.length + " ключевых"
+        score += Math.min(12, span * 2);
+        if (score > 100) score = 100;
+        return { score: Math.round(score), core: core, extra: extra, streak: span, spanDays: span };
+    }
+
+/**
+ * ЧАСТЬ 4: база знаний о состоянии — HTML-экран «Здоровье».
+ */
+    var KB_GROUP_IDS = [
+        ["", "ВСЁ"],
+        ["all_body", "СИМПТОМЫ ТЕЛА"],
+        ["all_mind", "СИМПТОМЫ ПСИХИКИ"],
+        ["temp", "ТЕМПЕРАТУРА"],
+        ["head", "ГОЛОВА"],
+        ["neuro", "НЕРВЫ"],
+        ["resp", "ДЫХАНИЕ"],
+        ["cardio", "СЕРДЦЕ"],
+        ["gi", "ЖИВОТ"],
+        ["uro", "ТУАЛЕТ"],
+        ["skel", "СПИНА И СУСТАВЫ"],
+        ["skin", "КОЖА И ГЛАЗА"],
+        ["energy", "СИЛЫ"],
+        ["sleep", "СОН"],
+        ["mood", "НАСТРОЕНИЕ"],
+        ["anx", "ТРЕВОГА"],
+        ["emo", "ЭМОЦИИ"],
+        ["eat", "ЕДА"]
+    ];
+
+    var KB_TEMPS = [35.6, 36.6, 37.5, 38.5, 39.2, 39.8];
+
+    var KB_UI = {
+        group: "all_body",
+        sel: {},
+        temp: "",
+        duration: "",
+        memo: "",
+        kind: "all",
+        result: null,
+        lastRun: 0,
+        done: {},
+        open: {}
+    };
+
+    function kbResetSel() {
+        KB_UI.sel = {};
+        KB_UI.temp = "";
+        KB_UI.duration = "";
+        KB_UI.memo = "";
+        KB_UI.done = {};
+    }
+
+    function kbSelList() {
+        var out = [], k;
+        for (k in KB_UI.sel) if (Object.prototype.hasOwnProperty.call(KB_UI.sel, k)) out.push(k);
+        return out;
+    }
+
+    function kbSymList(group) {
+        var out = [], i, s;
+        for (i = 0; i < SYMPTOMS.length; i++) {
+            s = SYMPTOMS[i];
+            if (!group) { out.push(s); continue; }
+            if (group === "all_body") { if (s.sys === "body") out.push(s); continue; }
+            if (group === "all_mind") { if (s.sys === "mind") out.push(s); continue; }
+            if (s.group === group) out.push(s);
+        }
+        return out;
+    }
+
+    function kbToggleSym(sid) {
+        if (!SYM_BY_ID[sid]) return;
+        if (KB_UI.sel[sid]) delete KB_UI.sel[sid];
+        else KB_UI.sel[sid] = 1;
+        KB_UI.result = null;
+        click(520);
+        render();
+    }
+
+    function kbStepHead(n, title, sub) {
+        var h = [];
+        h.push('<div class="h2-step-head">');
+        h.push('<span class="h2-step-n">' + n + '</span>');
+        h.push('<span class="h2-step-t">' + esc(title) + '</span>');
+        if (sub) h.push('<span class="h2-step-s">' + esc(sub) + '</span>');
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbBlock1Html() {
+        var h = [], i, s, g, list;
+        var selN = kbSelList().length;
+        h.push('<div class="h2-card h2-kb1">');
+        h.push(kbStepHead("01", "КАК Я СЕБЯ ЧУВСТВУЮ", selN ? "выбрано: " + selN : "нажмите на симптомы"));
+        h.push('<div class="h2-groups">');
+        for (g = 0; g < KB_GROUP_IDS.length; g++) {
+            var gid = KB_GROUP_IDS[g][0];
+            h.push('<button type="button" class="h2-grp' + (KB_UI.group === gid ? " on" : "") +
+                '" data-act="kb-group" data-group="' + esc(gid) + '">' + esc(KB_GROUP_IDS[g][1]) + '</button>');
+        }
+        h.push('</div>');
+        list = kbSymList(KB_UI.group);
+        h.push('<div class="h2-sympick h2-kb-syms">');
+        if (!list.length) h.push('<div class="h2-empty">В этой группе пусто.</div>');
+        for (i = 0; i < list.length; i++) {
+            s = list[i];
+            h.push('<button type="button" class="h2-sym' + (KB_UI.sel[s.id] ? " on" : "") +
+                (s.danger ? " red" : "") + (s.sys === "mind" ? " mind" : "") +
+                '" data-act="kb-sym" data-sid="' + esc(s.id) + '">' + esc(s.name) + '</button>');
+        }
+        h.push('</div>');
+
+        var picked = kbSelList();
+        if (picked.length) {
+            h.push('<div class="h2-micro" style="margin:8px 0 4px; color:var(--amber-dim);">ВЫБРАНО — НАЖМИТЕ, ЧТОБЫ УБРАТЬ</div>');
+            h.push('<div class="h2-sympick">');
+            for (i = 0; i < picked.length; i++) {
+                h.push('<button type="button" class="h2-sym on" data-act="kb-unsym" data-sid="' + esc(picked[i]) + '">' +
+                    esc(symName(picked[i])) + ' ✕</button>');
+            }
+            h.push('</div>');
+        }
+
+        h.push('<div class="h2-micro" style="margin:10px 0 4px; color:var(--amber-dim);">ТЕМПЕРАТУРА</div>');
+        h.push('<div class="h2-sympick">');
+        for (i = 0; i < KB_TEMPS.length; i++) {
+            var tv = String(KB_TEMPS[i]).replace(".", ",");
+            h.push('<button type="button" class="h2-sym' + (KB_UI.temp === String(KB_TEMPS[i]) ? " on" : "") +
+                '" data-act="kb-temp" data-temp="' + esc(String(KB_TEMPS[i])) + '">' + esc(tv) + ' °C</button>');
+        }
+        h.push('<button type="button" class="h2-sym' + (!KB_UI.temp ? " on" : "") + '" data-act="kb-temp" data-temp="">нет</button>');
+        h.push('</div>');
+
+        h.push('<div class="h2-micro" style="margin:10px 0 4px; color:var(--amber-dim);">СКОЛЬКО ЭТО ДЛИТСЯ</div>');
+        h.push('<div class="h2-sympick">');
+        for (i = 0; i < DURATIONS.length; i++) {
+            h.push('<button type="button" class="h2-sym' + (KB_UI.duration === DURATIONS[i].id ? " on" : "") +
+                '" data-act="kb-dur" data-dur="' + esc(DURATIONS[i].id) + '">' + esc(DURATIONS[i].label) + '</button>');
+        }
+        h.push('</div>');
+
+        h.push('<label class="h2-fld" style="margin-top:10px; display:block;"><span>ОПИШИТЕ СВОИМИ СЛОВАМИ</span>' +
+            '<textarea class="h2-input" data-kbin="memo" maxlength="' + MAX_MEMO + '" placeholder="например: с вечера ломит тело, температура 38,5, болей в груди нет">' +
+            esc(KB_UI.memo) + '</textarea></label>');
+
+        h.push('<div class="h2-row" style="margin-top:10px;">');
+        h.push('<button type="button" class="h2-btn h2-btn-main g h2-kb-run" data-act="kb-run">ПРОАНАЛИЗИРОВАТЬ</button>');
+        h.push('</div>');
+        if (picked.length) {
+            h.push('<div class="h2-row" style="margin-top:6px;">');
+            h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="kb-reset">СБРОСИТЬ ВЫБОР</button>');
+            h.push('</div>');
+        }
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbWord(c) {
+        var n = num(c, 0);
+        if (n >= 85) return "очень похоже";
+        if (n >= 65) return "вероятно";
+        if (n >= 35) return "возможно";
+        return "маловероятно";
+    }
+
+    function kbCardHtml(g, sysLabel) {
+        if (!g) return "";
+        var h = [];
+        h.push('<div class="h2-kbcard' + (g.urgent ? " urgent" : "") + '">');
+        h.push('<div class="h2-kbcard-sys">' + esc(sysLabel) + (g.urgent ? " · СРОЧНО" : "") + '</div>');
+        h.push('<div class="h2-kbcard-name">' + esc(g.name) + '</div>');
+        h.push('<div class="h2-kbconf"><span class="w">' + esc(kbWord(g.confidence)) + '</span><span class="p">' +
+            esc(g.confidence) + '%</span></div>');
+        h.push(confBars(g.confidence));
+        if (g.about) h.push('<div class="h2-why" style="margin-top:6px;">' + esc(g.about) + '</div>');
+        var who = g.doctor ? (DOCTOR_REC[g.doctor] ? DOCTOR_REC[g.doctor].who : g.doctor) : "";
+        h.push('<div class="h2-kbmeta">' + (who ? "ВРАЧ: " + esc(who) : "") +
+            (g.icp ? '<span class="icp">МКБ-10 ' + esc(g.icp) + '</span>' : "") + '</div>');
+        if (g.matched && g.matched.length) {
+            var names = [];
+            for (var i = 0; i < g.matched.length && i < 8; i++) names.push(symName(g.matched[i]));
+            h.push('<div class="h2-micro" style="margin-top:4px;">СОВПАЛО: ' + esc(names.join(", ")) + '</div>');
+        }
+        if (g.repeatLines && g.repeatLines.length) {
+            for (var r = 0; r < g.repeatLines.length && r < 4; r++) {
+                h.push('<div class="h2-micro h2-kbrep">' + esc(g.repeatLines[r]) + '</div>');
+            }
+        }
+        if (g.missing && g.missing.length) {
+            var mn = [];
+            for (var m = 0; m < g.missing.length && m < 5; m++) mn.push(symName(g.missing[m]));
+            h.push('<div class="h2-micro" style="margin-top:4px; color:var(--ash);">НЕ ХВАТАЕТ ДЛЯ КАРТИНЫ: ' + esc(mn.join(", ")) + '</div>');
+        }
+        if (g.advice && g.advice.length) {
+            h.push('<div class="h2-do"><div class="h2-do-h">ЧТО МОЖНО СДЕЛАТЬ</div><ol>');
+            for (var k = 0; k < g.advice.length; k++) h.push('<li>' + esc(g.advice[k]) + '</li>');
+            h.push('</ol></div>');
+        }
+        if (g.danger && g.danger.length) {
+            h.push('<div class="h2-kbdanger"><b>СКОРАЯ 112, ЕСЛИ:</b> ' + esc(g.danger.join("; ")) + '</div>');
+        }
+        if (g.never) h.push('<div class="h2-note"><b>НЕ ДЕЛАЙТЕ:</b> ' + esc(g.never) + '</div>');
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbTopPair(phys, ment, kind) {
+        var h = [];
+        if (kind === "physical") {
+            h.push(kbCardHtml(phys, "ФИЗИЧЕСКОЕ"));
+            return h.join("");
+        }
+        if (kind === "mental") {
+            h.push(kbCardHtml(ment, "ПСИХОЛОГИЧЕСКОЕ"));
+            return h.join("");
+        }
+        if (!phys && !ment) return "";
+        h.push('<div class="h2-kb-pair">');
+        if (phys) h.push('<div class="h2-kb-half">' + kbCardHtml(phys, "ФИЗИЧЕСКОЕ") + '</div>');
+        if (ment) h.push('<div class="h2-kb-half">' + kbCardHtml(ment, "ПСИХОЛОГИЧЕСКОЕ") + '</div>');
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbSosHtml(sos) {
+        if (!sos) return "";
+        var h = [];
+        h.push('<div class="h2-sos">');
+        h.push('<div class="h2-sos-t">' + esc(sos.title) + '</div>');
+        h.push('<div class="h2-sos-w">' + esc(sos.why) + '</div>');
+        h.push('<div class="h2-sos-num">112</div>');
+        h.push('<div class="h2-sos-ph">');
+        for (var i = 0; i < KB_PHONES.length; i++) {
+            h.push('<div class="h2-sos-row"><span>' + esc(KB_PHONES[i].what) + '</span><a href="tel:' +
+                esc(KB_PHONES[i].tel.replace(/[^0-9+]/g, "")) + '">' + esc(KB_PHONES[i].tel) + '</a></div>');
+        }
+        h.push('</div>');
+        h.push('<div class="h2-sos-w" style="margin-top:6px;">Не оставайтесь один на один. Позвоните близкому человеку — сейчас, а не завтра.</div>');
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbUrgentHtml(urgent) {
+        if (!urgent || !urgent.length) return "";
+        var h = [];
+        h.push('<div class="h2-kburgent">');
+        h.push('<div class="h2-kburgent-t">⚠ ТРЕБУЕТ ВНИМАНИЯ СЕЙЧАС</div>');
+        for (var i = 0; i < urgent.length && i < 8; i++) {
+            h.push('<div class="w">' + esc(urgent[i].why || urgent[i].title || urgent[i].id) + '</div>');
+        }
+        h.push('<div class="h2-kburgent-t" style="margin-top:6px;">ПОЗВОНИТЕ 112, ЕСЛИ СТАНОВИТСЯ ХУЖЕ</div>');
+        h.push('<div class="h2-row"><button type="button" class="h2-btn h2-btn-dangerline g" data-act="show-emergency">ЭКСТРЕННЫЙ ЭКРАН</button></div>');
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbBlock2Html(res) {
+        var h = [], i, list = [];
+        h.push('<div class="h2-card" id="kb-result">');
+        h.push(kbStepHead("02", "ЧТО ЭТО МОЖЕТ БЫТЬ", res && res.lastRun ? "разбор готов" : "нажмите ПРОАНАЛИЗИРОВАТЬ выше"));
+        if (!res) {
+            h.push('<div class="h2-empty">Здесь появится разбор: сначала самое похожее физическое состояние, затем психологическое. Если ничего не наберётся — так и скажем честно.</div>');
+            h.push('</div>');
+            return h.join("");
+        }
+        h.push('<div class="h2-kb-chips">');
+        var kinds = [["all", "ВСЁ"], ["physical", "ФИЗИЧЕСКОЕ"], ["mental", "ПСИХОЛОГИЧЕСКОЕ"]];
+        for (i = 0; i < kinds.length; i++) {
+            h.push('<button type="button" class="h2-chip-k' + (KB_UI.kind === kinds[i][0] ? " on" : "") +
+                '" data-act="kb-kind" data-kind="' + kinds[i][0] + '">' + kinds[i][1] + '</button>');
+        }
+        h.push('</div>');
+        h.push(kbSosHtml(res.selfHarm));
+        if (!res.selfHarm) {
+            h.push(kbUrgentHtml(res.urgent));
+            if (res.enough === false) {
+                h.push('<div class="h2-find"><div class="h2-find-t">НУЖНО ЧУТЬ БОЛЬШЕ ДАННЫХ</div><div class="h2-why">' +
+                    esc(res.needMoreText || "Отметьте хотя бы два-три симптома.") + '</div></div>');
+            } else {
+                var phys = res.physical.length ? res.physical[0] : null;
+                var ment = res.mental.length ? res.mental[0] : null;
+                var pair = kbTopPair(phys, ment, KB_UI.kind);
+                if (pair) h.push(pair);
+                else h.push('<div class="h2-empty">Уверенно назвать одно состояние не получается. Это нормально — картина ещё не сложилась. Попробуйте добавить симптомы и пересчитать.</div>');
+                if (res.summary) h.push('<div class="h2-why h2-kbsum">' + esc(res.summary) + '</div>');
+                if (KB_UI.kind === "all") {
+                    if (res.physical.length > 1) {
+                        h.push('<div class="h2-micro" style="margin:10px 0 4px; color:var(--amber-dim);">ЕЩЁ ФИЗИЧЕСКИЕ ВАРИАНТЫ</div>');
+                        for (i = 1; i < res.physical.length; i++) h.push(kbMiniHtml(res.physical[i], "физ"));
+                    }
+                    if (res.mental.length > 1) {
+                        h.push('<div class="h2-micro" style="margin:10px 0 4px; color:var(--amber-dim);">ЕЩЁ ПСИХОЛОГИЧЕСКИЕ ВАРИАНТЫ</div>');
+                        for (i = 1; i < res.mental.length; i++) h.push(kbMiniHtml(res.mental[i], "псих"));
+                    }
+                } else if (KB_UI.kind === "physical") {
+                    for (i = 1; i < res.physical.length; i++) h.push(kbMiniHtml(res.physical[i], "физ"));
+                } else {
+                    for (i = 1; i < res.mental.length; i++) h.push(kbMiniHtml(res.mental[i], "псих"));
+                }
+                if (res.text && res.text.length) {
+                    h.push('<div class="h2-micro" style="margin-top:6px;">ИЗ ЗАМЕТКИ: ' + esc(res.text.join(", ")) + '</div>');
+                }
+            }
+        }
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbMiniHtml(g, tag) {
+        if (!g) return "";
+        return '<div class="h2-kbmini' + (g.urgent ? " urg" : "") + '">' +
+            '<span class="t">' + esc(g.name) + '</span>' +
+            '<span class="s">' + esc(tag) + '</span>' +
+            '<span class="c">' + esc(kbWord(g.confidence)) + ', ' + esc(g.confidence) + '%</span>' +
+            '<div class="h2-micro" style="margin-top:2px;">' + esc(g.about) + '</div>' +
+            '</div>';
+    }
+
+    function kbBlock3Html(res) {
+        var h = [], i;
+        h.push('<div class="h2-card">');
+        h.push(kbStepHead("03", "ЧТО ДЕЛАТЬ СЕЙЧАС", res ? "шаг за шагом" : "появится после разбора"));
+        if (!res) {
+            h.push('<div class="h2-empty">План на 3–5 пунктов появится после анализа.</div>');
+        } else if (res.selfHarm) {
+            h.push('<div class="h2-why">Сейчас важнее всего связаться с живым человеком: позвоните на 112 или на телефон доверия из красного блока выше.</div>');
+        } else {
+            var steps = arrOf(res.selfCare);
+            if (!steps.length) h.push('<div class="h2-empty">Отдельных шагов нет — слушайте тело и записывайте симптомы.</div>');
+            for (i = 0; i < steps.length; i++) {
+                var key = "s" + i;
+                h.push('<label class="h2-kbcheck' + (KB_UI.done[key] ? " on" : "") + '">' +
+                    '<input type="checkbox" data-kbchk="' + key + '"' + (KB_UI.done[key] ? " checked" : "") + '>' +
+                    '<span class="n">' + (i + 1) + '</span><span class="t">' + esc(steps[i]) + '</span></label>');
+            }
+            if (res.seeDoctor) h.push('<div class="h2-kbdoctor"><b>К ВРАЧУ:</b> ' + esc(res.seeDoctor) + '</div>');
+        }
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbBlock4Html(res) {
+        var h = [], st = normalizeState(getState()), recs = st.symptoms, i;
+        h.push('<div class="h2-card">');
+        h.push(kbStepHead("04", "ИСТОРИЯ И ПОВТОРЫ", recs.length ? "записей: " + recs.length : "пока пусто"));
+        if (!recs.length) {
+            h.push('<div class="h2-empty">Как появится первая запись — здесь будет история и то, что повторяется.</div>');
+        } else {
+            var reps = null;
+            try { reps = kbRepeatIndex(recs); } catch (e) { reps = null; }
+            if (reps) {
+                var keys = [], k;
+                for (k in reps) if (Object.prototype.hasOwnProperty.call(reps, k)) keys.push(k);
+                keys.sort(function (a, b) { return reps[b].count - reps[a].count; });
+                if (keys.length) {
+                    h.push('<div class="h2-micro" style="color:var(--amber-dim);margin-bottom:4px;">ПОВТОРЯЕТСЯ ЧАЩЕ ВСЕГО</div>');
+                    for (i = 0; i < keys.length && i < 6; i++) {
+                        h.push('<div class="h2-kbrep-row"><span class="n">' + esc(symName(keys[i])) + '</span>' +
+                            '<span class="c">' + esc(reps[keys[i]].count) + ' ' + esc(pluralRu(reps[keys[i]].count, "раз", "раза", "раз")) + '</span></div>');
+                    }
+                }
+            }
+            h.push('<div class="h2-micro" style="color:var(--amber-dim);margin:8px 0 4px;">ПОСЛЕДНИЕ ЗАПИСИ</div>');
+            for (i = 0; i < recs.length && i < 8; i++) {
+                var r = recs[i], names = [];
+                for (var j = 0; j < r.items.length && j < 6; j++) names.push(symName(r.items[j].sid));
+                h.push('<div class="h2-kbrep-row"><span class="n">' + esc(fmtDay(r.date)) + '</span>' +
+                    '<span class="c">' + esc(names.join(", ")) + (r.temp != null ? " · t " + esc(formatTemp(r.temp)) : "") + '</span></div>');
+            }
+        }
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbDisclaimHtml() {
+        var h = [];
+        h.push('<div class="h2-disc">');
+        h.push('<div class="h2-disc-t">ЭТО НЕ ДИАГНОЗ</div>');
+        h.push('<div class="h2-disc-w">Подсказка, к какому врачу идти и о чём спросить. Диагноз ставит врач. Справочная информация, а не медицинская консультация.</div>');
+        h.push('</div>');
+        return h.join("");
+    }
+
+    function kbHtml() {
+        var res = KB_UI.result;
+        var h = [];
+        h.push('<div class="h2-card h2-kbhead">');
+        h.push('<div class="h2-head"><span class="h2-title">ЗДОРОВЬЕ · РАЗБОР СИМПТОМОВ</span><span class="h2-sub">' +
+            SYMPTOMS.length + ' СИМПТОМОВ</span></div>');
+        h.push('<div class="h2-privacy">Данные хранятся на устройстве. Никуда не отправляются.</div>');
+        h.push('</div>');
+        h.push(kbDisclaimHtml());
+        h.push(kbBlock1Html());
+        h.push(kbBlock2Html(res));
+        h.push(kbBlock3Html(res));
+        if (res && !res.selfHarm && res.hasAnyAnswer === false) h.push("");
+        h.push(kbBlock4Html(res));
+        return h.join("");
+    }
+
+    function kbRunNow() {
+        var input = {
+            symptoms: kbSelList(),
+            temp: KB_UI.temp === "" ? null : num(KB_UI.temp, null),
+            memo: KB_UI.memo,
+            duration: KB_UI.duration
         };
-    }
-
-    /* Уровень действия. Пороги общие для тела и психики — пользователю должно
-       быть понятно, почему «45» однажды значит «к врачу», а не «по-разному».
-       55+ — записаться к врачу (с указанием, к какому), 34–54 — домашние меры.
-       Исключение — self_harm_rule: он всегда срочный. */
-    function actionFor(rule, score, ctx) {
-        if (rule.forceEmergency) return ACTION.EMERGENCY;
-        if (score >= 55) return ACTION.DOCTOR;
-        return ACTION.HOME;
-    }
-
-    function doctorText(rule) {
-        var rec = DOCTOR_REC[rule.doctor] || { who: rule.doctor, hint: "" };
-        return rec;
-    }
-
-    /* Главная функция анализа. Никогда не бросает. Возвращает объект:
-       { enough, records, message, physical:[], psychological:[], redFlags:[] } */
-    function analyze(input) {
-        var st;
+        var root = objOf(readRoot());
+        var profile = objOf(root.health);
+        var st = getState();
+        var res = null;
+        try { res = kbAnalyze(input, st.symptoms, profile); }
+        catch (e) {
+            try { if (window.console && window.console.warn) window.console.warn("[health2] kbAnalyze", e); } catch (e2) {}
+            res = { selfHarm: null, urgent: [], physical: [], mental: [], enough: false, needMore: true, needMoreText: "Не удалось построить разбор. Попробуйте ещё раз.", summary: "", selfCare: [], seeDoctor: "", disclaimer: KB_DISCLAIMER, lastRun: Date.now() };
+        }
+        res.lastRun = Date.now();
+        KB_UI.result = res;
+        KB_UI.done = {};
+        KB_UI.kind = "all";
+        UI.lastAnalysis = res;
+        click(640);
+        render();
         try {
-            if (input && typeof input === "object" && Array.isArray(input.symptoms)) st = normalizeState(input);
-            else st = normalizeState(getState());
-        } catch (e) {
-            st = normalizeState(null);
+            var panel = panelEl();
+            var box = panel && panel.querySelector ? panel.querySelector("#kb-result") : null;
+            if (box && typeof box.scrollIntoView === "function") box.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (e) {}
+    }
+
+/**
+ * ЧАСТЬ 5: движок детекции состояний и выбор карточек.
+ */
+    var KB_CONDITIONS = [];
+    var KB_SYMPTOM_BY_ID = {};
+    var KB_SYM_GROUPS = KB_GROUP_IDS;
+    var KB_DEFS = [];
+    var KB_DUR_DAYS = { d1: 1, d3: 3, w1: 7, w2: 14, m1: 45 };
+    var KB_REPEAT_DAYS = 14;
+    var KB_REPEAT_MIN = 3;
+    var KB_MAX_PHYS = 4;
+    var KB_MAX_MENT = 3;
+
+    function kbBuildSymptoms() {
+        var i, s;
+        for (i = 0; i < SYMPTOMS.length; i++) {
+            s = SYMPTOMS[i];
+            KB_SYMPTOM_BY_ID[s.id] = s;
         }
-        var ctx;
-        try { ctx = buildContext(st); } catch (e) { ctx = null; }
-        var res = {
-            enough: false,
-            records: 0,
-            days: 0,
-            message: "",
-            physical: [],
-            psychological: [],
-            redFlags: [],
-            flags: [],
-            disclaimer: "",
-            needMore: 0
+    }
+
+    var KB_PHONES = [
+        { tel: "112", what: "Экстренные службы, если есть опасность для жизни" },
+        { tel: "8-800-2000-122", what: "Детский телефон доверия, круглосуточно, бесплатно" },
+        { tel: "8-800-100-49-94", what: "Психологическая помощь (Москва), круглосуточно" },
+        { tel: "+7 495 989-50-50", what: "Психологическая помощь МЧС" }
+    ];
+
+    var KB_DISCLAIMER = "Это не диагноз. Это подсказка, к какому врачу идти и о чём спросить. Диагноз ставит врач.";
+
+    var KB_TEXT_SUICIDE = [
+        "не хочу жить", "не хочется жить", "нет смысла жить", "хочу умереть", "ложусь на рельсы",
+        "покончить с собой", "покончить с жизнью", "суицид", "самоубийств", "самоповрежд",
+        "причинить себе вред", "режу себя", "хочу исчезнуть", "не хочу больше жить", "устал жить",
+        "нет сил жить", "хочу чтобы меня не было"
+    ];
+
+    var KB_TEXT_URGENT = [
+        { sid: "txt_heart_pain", why: "В заметке описана боль в груди — это красный флаг для сердца." },
+        { sid: "txt_left_arm", why: "Боль отдаёт в руку или челюсть — признак проблемы с сердцем." },
+        { sid: "txt_stroke", why: "В заметке признаки инсульта: перекос лица, речь или слабость." },
+        { sid: "txt_thunder", why: "Внезапная очень сильная головная боль — повод для скорой." },
+        { sid: "txt_black_stool", why: "Чёрный стул — возможное желудочное кровотечение." },
+        { sid: "txt_blood_vomit", why: "Кровь в рвоте — немедленно скорая." },
+        { sid: "txt_no_urine", why: "Нет мочи — угроза для почек, нужна скорая." }
+    ];
+
+    var KB_TEXT_FEATURES = [
+        { id: "txt_heart_pain", name: "боль в груди", terms: ["боль в груди", "за грудиной", "давит в груди", "сжимает в груди", "болит сердце"] },
+        { id: "txt_left_arm", name: "боль в левой руке", terms: ["в левую руку", "в левую руку", "отдает в руку", "в челюсть"] },
+        { id: "txt_stroke", name: "признаки инсульта", terms: ["перекос", "онемение половины", "не разборчива речь", "не понимает слова"] },
+        { id: "txt_thunder", name: "удар в голову", terms: ["как удар", "внезапно очень сильная", "самая сильная в жизни"] },
+        { id: "txt_black_stool", name: "чёрный стул", terms: ["черный стул", "черный кал", "мелена"] },
+        { id: "txt_blood_vomit", name: "кровь в рвоте", terms: ["кровь в рвоте", "рвота кровью", "рвота с кровью"] },
+        { id: "txt_no_urine", name: "нет мочи", terms: ["нет мочи", "не могу пописать", "за сутки не"] },
+        { id: "txt_fever", name: "жар", terms: ["температур", "жар", "ломает"] },
+        { id: "txt_heartburn", name: "изжога", terms: ["изжог", "жжение за грудиной", "кисло во рту"] },
+        { id: "txt_headache", name: "головная боль", terms: ["болит голова", "голова болит", "мигрень"] },
+        { id: "txt_back", name: "боль в спине", terms: ["поясниц", "болит спина", "не разогнуться"] },
+        { id: "txt_belly", name: "боль в животе", terms: ["болит живот", "живот болит", "режет живот"] },
+        { id: "txt_cough", name: "кашель", terms: ["кашел", "кашляю"] },
+        { id: "txt_throat", name: "горло", terms: ["горло", "глотать бол"] },
+        { id: "txt_rash", name: "высыпания", terms: ["сыпь", "высыпан", "чешется кожа"] },
+        { id: "txt_dizzy", name: "головокружение", terms: ["кружит", "голова кругом", "теряю равновесие"] },
+        { id: "txt_weak", name: "слабость", terms: ["слабост", "нет сил", "упадок сил"] },
+        { id: "txt_tired", name: "усталость", terms: ["устал", "вымотан", "выгорел"] },
+        { id: "txt_anxiety", name: "тревога", terms: ["тревог", "переживаю", "накручиваю"] },
+        { id: "txt_sad", name: "тоска", terms: ["тоска", "грустно", "плохо на душе", "ничего не радует"] },
+        { id: "txt_insomnia", name: "плохой сон", terms: ["не могу уснуть", "плохо сплю", "не сплю"] },
+        { id: "txt_panic", name: "паника", terms: ["паник", "страшно", "паническая атака"] },
+        { id: "txt_alcohol", name: "алкоголь", terms: ["алкогол", "похмел", "пью", "выпиваю"] },
+        { id: "txt_nicotine", name: "курение", terms: ["курю", "сигарет", "вейп", "никотин"] },
+        { id: "txt_cravings", name: "тяга", terms: ["тянет", "зависим", "не могу остановиться"] },
+        { id: "txt_pregnancy", name: "беременность", terms: ["беременн", "задержка", "тест показал"] }
+    ];
+
+    function kbTextId(t) {
+        return "txt_" + String(t).replace(/\s+/g, "_");
+    }
+
+    function kbTextsIn(memo) {
+        var out = [], m = normSearch(memo), i, j, f;
+        if (!m) return out;
+        for (i = 0; i < KB_TEXT_FEATURES.length; i++) {
+            f = KB_TEXT_FEATURES[i];
+            for (j = 0; j < f.terms.length; j++) {
+                if (m.indexOf(normSearch(f.terms[j])) >= 0) { out.push(f); break; }
+            }
+        }
+        return out;
+    }
+
+    function kbParseSigns(signsStr) {
+        var out = {}, must = [], parts = String(signsStr || "").split(","), i, p;
+        for (i = 0; i < parts.length; i++) {
+            p = parts[i].trim();
+            if (!p) continue;
+            var w = 1, isMust = false;
+            if (p.indexOf("!") >= 0) { isMust = true; p = p.replace(/!/g, ""); }
+            var star = p.indexOf("*");
+            if (star > 0) { w = num(p.slice(star + 1), 1); p = p.slice(0, star); }
+            p = p.trim();
+            if (!/^[a-z][a-z0-9_]*$/.test(p)) continue;
+            if (!(w >= 0)) w = 1;
+            if (w > 1.8) w = 1.8;
+            out[p] = w;
+            if (isMust) must.push(p);
+        }
+        return { signs: out, must: must };
+    }
+
+    function kbParseCompat(compatStr) {
+        var out = { red: [], tempMin: null, tempMax: null, ageMax: null, ageMin: null, sex: "", dur: "" };
+        var parts = String(compatStr || "").split(","), i, p;
+        for (i = 0; i < parts.length; i++) {
+            p = parts[i].trim();
+            if (!p) continue;
+            if (/^age<[0-9]+$/.test(p)) { out.ageMax = parseInt(p.slice(4), 10); continue; }
+            if (/^age>[0-9]+$/.test(p)) { out.ageMin = parseInt(p.slice(4), 10); continue; }
+            if (/^temp>[0-9.]+$/.test(p)) { out.tempMin = num(p.slice(5), null); continue; }
+            if (/^temp<[0-9.]+$/.test(p)) { out.tempMax = num(p.slice(5), null); continue; }
+            if (p === "sex:f" || p === "sex:m") { out.sex = p.slice(4); continue; }
+            if (p.indexOf("dur:") === 0) { out.dur = p.slice(4); continue; }
+            if (/^[a-z][a-z0-9_]*$/.test(p)) out.red.push(p);
+        }
+        return out;
+    }
+
+    function kbCond(spec) {
+        if (!Array.isArray(spec) || spec.length < 12) return null;
+        var id = String(spec[0] || "");
+        if (!/^[a-z][a-z0-9_]*$/.test(id)) return null;
+        var name = String(spec[1] || "");
+        if (!name) return null;
+        var group = spec[2] === "mental" ? "mental" : "physical";
+        var parsed = kbParseSigns(spec[7]);
+        var compat = kbParseCompat(spec[8]);
+        var c = {
+            id: id,
+            name: name,
+            group: group,
+            urgent: spec[3] === true,
+            icp: String(spec[4] || ""),
+            doctor: String(spec[5] || "терапевт"),
+            about: String(spec[6] || ""),
+            must: parsed.must,
+            signs: parsed.signs,
+            red: compat.red,
+            tempMin: compat.tempMin,
+            tempMax: compat.tempMax,
+            ageMax: compat.ageMax,
+            ageMin: compat.ageMin,
+            sex: compat.sex,
+            dur: compat.dur,
+            advice: String(spec[9] || "").split("|").filter(function (x) { return x.trim() !== ""; }).slice(0, 5),
+            danger: String(spec[10] || "").split("|").filter(function (x) { return x.trim() !== ""; }).slice(0, 4),
+            never: String(spec[11] || "")
         };
-        if (!ctx) {
-            res.message = "Данные журнала пришли в неожиданном виде. Запишите что-нибудь ещё раз.";
-            res.disclaimer = "Это не диагноз. Решение принимает врач.";
-            return res;
-        }
-        res.records = ctx.totalRecords;
-        res.days = ctx.daysWithRecords;
-        res.scopeRecords = ctx.scope.length;
+        return c;
+    }
 
-        // Красные флаги считаем всегда — даже при малом числе записей.
-        res.redFlags = redFlagList(ctx, st);
-        res.flags = res.redFlags;
-
-        if (ctx.totalRecords < MIN_RECORDS) {
-            res.enough = false;
-            res.needMore = MIN_RECORDS - ctx.totalRecords;
-            res.message = "Данных мало: " + ctx.totalRecords + " " +
-                pluralRu(ctx.totalRecords, "запись", "записи", "записей") +
-                ". Для анализа нужно хотя бы " + MIN_RECORDS + ". Ведите журнал — кнопка «У МЕНЯ ПРОБЛЕМА» " +
-                "1–2 раза в день, даже если ничего не болит (тогда просто отметьте «нет»).";
-            res.disclaimer = "Это не диагноз. Решение принимает врач.";
-            return res;
+    function kbEnsureConditions() {
+        if (KB_CONDITIONS.length) return KB_CONDITIONS;
+        var out = [], i, c;
+        for (i = 0; i < KB_DEFS.length; i++) {
+            c = kbCond(KB_DEFS[i]);
+            if (c) out.push(c);
         }
+        KB_CONDITIONS = out;
+        return out;
+    }
 
-        res.enough = true;
-        var scored = [];
-        for (var i = 0; i < RULES.length; i++) {
-            var rule = RULES[i];
-            var s;
-            try { s = scoreRule(rule, ctx); } catch (e) { s = null; }
-            if (!s || s.score < rule.minScore) continue;
-            var daysForRule = s.spanDays;
-            if (!rule.forceEmergency && daysForRule < rule.minDays) continue;
-            if (s.core.length < 1) continue;
-            var act = actionFor(rule, s.score, ctx);
-            scored.push({
-                id: rule.id,
-                sys: rule.sys,
-                title: rule.title,
-                confidence: s.score,
-                word: confidenceWord(s.score),
-                doctor: rule.doctor,
-                doctorHint: doctorText(rule).hint,
-                action: act,
-                steps: rule.steps.slice(0, 5),
-                note: rule.note || "",
-                why: s.reasons,
-                core: s.core,
-                extra: s.extra,
-                streak: s.streak,
-                spanDays: s.spanDays
-            });
-        }
-        scored.sort(function (a, b) { return b.confidence - a.confidence; });
-        var body = scored.filter(function (x) { return x.sys === "body"; }).slice(0, 6);
-        var mind = scored.filter(function (x) { return x.sys === "mind"; }).slice(0, 6);
-        res.physical = body;
-        res.psychological = mind;
+    function kbConditionList() {
+        try { return kbEnsureConditions(); } catch (e) { return KB_CONDITIONS || []; }
+    }
 
-        // если совсем ничего не набралось
-        var anyBody = ctx.hasAny(Object.keys(SYM_BY_ID).filter(function (k) { return SYM_BY_ID[k].sys === "body"; }));
-        var anyMind = ctx.hasAny(Object.keys(SYM_BY_ID).filter(function (k) { return SYM_BY_ID[k].sys === "mind"; }));
-        if (!body.length && !mind.length) {
-            res.message = "Повторяющихся наборов за " + RULE_WINDOW_DAYS + " дней не нашлось. " +
-                "Это хорошо: либо симптомов немного, либо они не складываются в картину. " +
-                "Продолжайте журнал — анализ становится точнее с каждой записью.";
+    function kbNormalizeInput(input) {
+        var o = objOf(input), ids = [], i, s, lvl = {}, dur = {};
+        var raw = arrOf(o.symptoms);
+        for (i = 0; i < raw.length; i++) {
+            s = raw[i];
+            if (typeof s === "string") ids.push(s);
+            else if (s && typeof s === "object" && s.sid) {
+                ids.push(String(s.sid));
+                if (s.level != null) lvl[s.sid] = intClamp(s.level, 1, 5, 3);
+                if (s.duration) dur[s.sid] = String(s.duration);
+            }
         }
-        if (!body.length && anyBody) res.bodyEmptyHint = "По телу нет устойчивых наборов — пока это похоже на единичные эпизоды.";
-        if (!mind.length && anyMind) res.mindEmptyHint = "По психике нет устойчивых наборов — но если «тяжело» уже давно, расскажи это близкому или специалисту.";
-        res.disclaimer = "Это не диагноз. Решение принимает врач.";
+        var t = null;
+        if (o.temp != null && o.temp !== "") { var tn = num(o.temp, null); if (tn !== null && tn >= 30 && tn <= 45) t = tn; }
+        return {
+            ids: ids,
+            has: function (sid) { return ids.indexOf(sid) >= 0; },
+            levels: lvl,
+            durations: dur,
+            temp: t,
+            memo: txt(o.memo, MAX_MEMO),
+            duration: o.duration ? String(o.duration) : "",
+            age: o.age != null ? num(o.age, null) : null,
+            sex: o.sex === "m" || o.sex === "f" ? o.sex : ""
+        };
+    }
+
+    function kbRepeatIndex(records) {
+        var out = {}, i, j, k, r, it, edge = addDays(todayStr(), -(KB_REPEAT_DAYS - 1));
+        var recs = arrOf(records);
+        for (i = 0; i < recs.length; i++) {
+            r = recs[i];
+            if (!r || !r.date || r.date < edge) continue;
+            for (j = 0; j < arrOf(r.items).length; j++) {
+                it = r.items[j];
+                if (!out[it.sid]) out[it.sid] = { count: 0, dates: {} };
+                if (!out[it.sid].dates[r.date]) { out[it.sid].dates[r.date] = 1; out[it.sid].count++; }
+            }
+        }
+        return out;
+    }
+
+    function kbRepeatLine(sid, idx) {
+        var e = idx && idx[sid];
+        if (!e || e.count < KB_REPEAT_MIN) return "";
+        return symName(sid) + ": " + e.count + " " + pluralRu(e.count, "запись", "записи", "записей") + " за " + KB_REPEAT_DAYS + " дней";
+    }
+
+    function kbScore(c, inp, textIds, repIdx) {
+        var i, sid, w, raw = 0, matched = [], missing = [], repeatLines = [];
+        if (c.must.length) {
+            for (i = 0; i < c.must.length; i++) if (!inp.has(c.must[i])) return null;
+        }
+        for (sid in c.signs) {
+            if (!Object.prototype.hasOwnProperty.call(c.signs, sid)) continue;
+            w = c.signs[sid];
+            if (inp.has(sid)) {
+                var lvl = inp.levels[sid] || 0;
+                var mult = lvl >= 4 ? 1.15 : 1;
+                raw += w * mult;
+                matched.push(sid);
+            } else if (textIds[sid]) {
+                raw += w * 0.8;
+                matched.push(sid);
+            } else {
+                missing.push(sid);
+            }
+        }
+        if (repIdx) {
+            for (i = 0; i < matched.length; i++) {
+                var line = kbRepeatLine(matched[i], repIdx);
+                if (line) raw += 0.6;
+                if (line) repeatLines.push(line);
+            }
+        }
+        var penalty = 0;
+        if (c.tempMin != null && inp.temp != null && inp.temp < c.tempMin) penalty += 5;
+        if (c.tempMax != null && inp.temp != null && inp.temp > c.tempMax) penalty += 5;
+        if (c.ageMax != null && inp.age != null && inp.age > c.ageMax) penalty += 4;
+        if (c.ageMin != null && inp.age != null && inp.age < c.ageMin) penalty += 4;
+        if (c.sex && inp.sex && c.sex !== inp.sex) penalty += 6;
+        var total = raw - penalty;
+        if (total < 0) total = 0;
+        var coverage = Object.keys(c.signs).length ? matched.length / Object.keys(c.signs).length : 0;
+        if (coverage < 0.5) total *= 0.82;
+        if (coverage < 0.34) total *= 0.7;
+        return { cond: c, total: total, matched: matched, missing: missing, repeatLines: repeatLines, coverage: coverage };
+    }
+
+    function kbSuicidalCheck(inp) {
+        if (inp.ids.indexOf("suicidal") >= 0 || inp.ids.indexOf("self_harm") >= 0) return { seen: true, bySymptom: true };
+        var m = normSearch(inp.memo), i;
+        for (i = 0; i < KB_TEXT_SUICIDE.length; i++) {
+            if (m.indexOf(normSearch(KB_TEXT_SUICIDE[i])) >= 0) return { seen: true, byText: KB_TEXT_SUICIDE[i] };
+        }
+        return { seen: false };
+    }
+
+    function kbUrgentCheck(inp, textIds, conds) {
+        var out = [], i, c, sid, d;
+        for (i = 0; i < inp.ids.length; i++) if (DANGER_IDS[inp.ids[i]]) {
+            out.push({ id: inp.ids[i], title: symName(inp.ids[i]), why: "Симптом-красный флаг: " + symName(inp.ids[i]) + "." });
+        }
+        for (var t = 0; t < KB_TEXT_URGENT.length; t++) {
+            if (textIds[KB_TEXT_URGENT[t].sid]) out.push({ id: KB_TEXT_URGENT[t].sid, title: "заметка", why: KB_TEXT_URGENT[t].why });
+        }
+        if (inp.temp != null && inp.temp >= 39.5) {
+            out.push({ id: "temp_high", title: "Высокая температура", why: "Температура " + String(inp.temp).replace(".", ",") + " °C — при плохом самочувствии нужен врач срочно." });
+        }
+        for (i = 0; i < out.length; i++) {
+            for (var j = 0; j < out.length; j++) {
+                if (i < j && out[i].id === out[j].id) { out.splice(j, 1); j = i; }
+            }
+        }
+        return out;
+    }
+
+    function kbAnalyzeImpl(input, history, profile) {
+        var inp = kbNormalizeInput(input);
+        var prof = objOf(profile) || {};
+        if (inp.age == null && prof.age != null) inp.age = num(prof.age, null);
+        if (!inp.sex && (prof.sex === "m" || prof.sex === "f")) inp.sex = prof.sex;
+        var textF = kbTextsIn(inp.memo), textIds = {}, tf = [];
+        for (var ti = 0; ti < textF.length; ti++) { textIds[textF[ti].id] = 1; tf.push(textF[ti].name); }
+        var repIdx = kbRepeatIndex(arrOf(history));
+        var conds = kbEnsureConditions();
+        var scored = [], i, s;
+        for (i = 0; i < conds.length; i++) {
+            var g = kbScore(conds[i], inp, textIds, repIdx);
+            if (g && g.total > 0) scored.push(g);
+        }
+        var sod = kbSuicidalCheck(inp);
+        var maxRaw = 0;
+        for (i = 0; i < scored.length; i++) if (scored[i].total > maxRaw) maxRaw = scored[i].total;
+        function toOut(g) {
+            var conf = maxRaw > 0 ? Math.round(100 * g.total / maxRaw) : 0;
+            if (conf > 95) conf = 95;
+            if (conf < 10 && g.total > 0) conf = 10;
+            return {
+                id: g.cond.id, name: g.cond.name, group: g.cond.group, urgent: g.cond.urgent,
+                confidence: conf, word: kbWord(conf), matched: g.matched, missing: g.missing,
+                about: g.cond.about, advice: g.cond.advice, danger: g.cond.danger,
+                doctor: g.cond.doctor, icp: g.cond.icp, never: g.cond.never,
+                repeatLines: g.repeatLines
+            };
+        }
+        var phys = [], ment = [];
+        for (i = 0; i < scored.length; i++) {
+            var o = toOut(scored[i]);
+            if (scored[i].cond.group === "mental") ment.push(o); else phys.push(o);
+        }
+        function byConf(a, b) {
+            if (b.confidence !== a.confidence) return b.confidence - a.confidence;
+            return (a.urgent ? -1 : 0) - (b.urgent ? 0 : 0);
+        }
+        phys.sort(byConf);
+        ment.sort(byConf);
+        var urgent = kbUrgentCheck(inp, textIds, conds);
+        var selfHarm = null;
+        if (sod.seen) {
+            selfHarm = {
+                title: "ОСТАНОВИСЬ И ПОЗВОНИ",
+                why: "В выбранных симптомах или заметке есть мысли о том, чтобы причинить себе вред. Такое состояние проходит, и помощь есть прямо сейчас — одним звонком.",
+                phones: (function () {
+                    if (typeof KB_PHONES === "undefined" || !KB_PHONES) return [];
+                    var out = [], ph = KB_PHONES;
+                    var keys = ["Экстренные службы", "Детский телефон доверия", "Психологическая помощь (Москва)", "МЧС"];
+                    for (var i = 0; i < ph.length; i++) {
+                        var p = ph[i];
+                        if (typeof p === "string") return ph.slice();
+                        out.push({ label: p.what || p.label || keys[i] || "Телефон", num: p.tel || p.num || p.phone || "" });
+                    }
+                    return out;
+                })()
+            };
+        }
+        var res = {
+            selfHarm: selfHarm,
+            urgent: selfHarm ? [] : urgent,
+            physical: phys.slice(0, KB_MAX_PHYS),
+            mental: ment.slice(0, KB_MAX_MENT),
+            enough: (inp.ids.length >= 2 || (inp.ids.length >= 1 && inp.memo.length > 10)),
+            needMore: false,
+            needMoreText: "",
+            text: tf,
+            summary: "",
+            selfCare: [],
+            seeDoctor: "",
+            disclaimer: KB_DISCLAIMER,
+            input: { ids: inp.ids, temp: inp.temp, duration: inp.duration }
+        };
+        if (!res.enough) {
+            res.needMore = true;
+            res.needMoreText = "Отметьте хотя бы два-три симптома или опишите состояние словами — иначе угадывать нечестно.";
+        }
+        var top = null;
+        if (res.physical.length) top = res.physical[0];
+        if (res.mental.length && (!top || res.mental[0].confidence > top.confidence)) top = res.mental[0];
+        if (top && res.enough && !selfHarm) {
+            res.summary = top.group === "mental"
+                ? "Больше всего похоже на психологическое состояние — «" + top.name + "». Тело тоже проверьте, если есть физические симптомы."
+                : "Больше всего похоже на физическое состояние — «" + top.name + "».";
+            res.selfCare = arrOf(top.advice).slice(0, 5);
+            if (!res.selfCare.length) res.selfCare = ["Пейте воду и отдыхайте", "Запишите, как меняется состояние", "Если станет хуже — к врачу"];
+            res.seeDoctor = top.doctor ? (DOCTOR_REC[top.doctor] ? DOCTOR_REC[top.doctor].who + " — " + DOCTOR_REC[top.doctor].hint : top.doctor) : "терапевт";
+        } else if (!selfHarm && res.enough) {
+            res.summary = "Уверенно назвать одно состояние не получается — картина ещё не сложилась. Это нормально.";
+            res.selfCare = ["Запишите симптомы ещё раз вечером", "Отметьте температуру", "Если появится что-то пугающее — 112"];
+            res.seeDoctor = "терапевт — если состояние не проходит за 2–3 дня";
+        }
         return res;
     }
 
-    /* Список сработавших красных флагов. */
+/**
+ * ЧАСТЬ 6: общий разбор журнала (analyze), красные флаги, старые правила.
+ */
+    var RED_FLAGS = [
+        { id: "temp_high", title: "Высокая температура", why: "Температура выше 39,5 с сильным недомоганием — повод для врача сегодня." },
+        { id: "chest_dyspnea", title: "Боль в груди и одышка", why: "Боль в груди с одышкой или липким потом — признаки проблемы с сердцем. Звоните 112." },
+        { id: "stroke", title: "Признаки инсульта", why: "Перекос лица, слабость с одной стороны или неразборчивая речь — 112 немедленно." },
+        { id: "meningitis", title: "Боль + не согнуть шею", why: "Сильная головная боль с неподвижной шеей или сыпью — срочно к врачу." },
+        { id: "thunderclap", title: "Внезапная сильнейшая головная боль", why: "Боль «как удар» за секунды — повод для скорой." },
+        { id: "blood", title: "Кровь в рвоте, стуле или моче", why: "Кровь из ЖКТ или почек — скорую" },
+        { id: "black_stool", title: "Чёрный стул", why: "Похоже на кровотечение в желудке — скорую" },
+        { id: "no_urine", title: "Нет мочи", why: "Длительное отсутствие мочи угрожает почкам — 112" },
+        { id: "confusion", title: "Спутанное сознание", why: "Спутанность на фоне болезни — к врачу срочно" },
+        { id: "self_harm", title: "Мысли о вреде себе", why: "Не оставайтесь один — позвоните 112 или на телефон доверия" },
+        { id: "temp_fever_2plus", title: "Температура дольше 2 суток", why: "Если температура держится дольше двух суток и не снижается — к врачу" }
+    ];
+
+    function hasBoth(ctx, pair) {
+        return ctx.hasBoth ? ctx.hasBoth(pair) : false;
+    }
+
     function redFlagList(ctx, st) {
-        var out = [];
-        for (var i = 0; i < RED_FLAGS.length; i++) {
-            var f = RED_FLAGS[i];
+        var out = [], i, f;
+        for (i = 0; i < RED_FLAGS.length; i++) {
+            f = RED_FLAGS[i];
             var hit = false;
-            try { hit = !!f.check(ctx); } catch (e) { hit = false; }
-            if (!hit) continue;
-            out.push({
-                id: f.id,
-                title: f.title,
-                why: f.why
-            });
+            if (f.id === "temp_high") hit = ctx.consecutiveFever >= 1 && ctx.maxLevel >= 4;
+            if (f.id === "chest_dyspnea") hit = ctx.has("chest_pain") && ctx.has("dyspnea");
+            if (f.id === "stroke") hit = ctx.has("face_droop") || ctx.has("weak_side") || ctx.has("speech_loss");
+            if (f.id === "meningitis") hit = ctx.has("headache") && ctx.has("neck_stiff");
+            if (f.id === "thunderclap") hit = ctx.has("thunder_head");
+            if (f.id === "blood") hit = ctx.has("blood_vomit") || ctx.has("blood_stool") || ctx.has("blood_urine");
+            if (f.id === "black_stool") hit = ctx.has("black_stool");
+            if (f.id === "no_urine") hit = ctx.has("no_urine");
+            if (f.id === "confusion") hit = ctx.has("confusion") || ctx.has("unconscious");
+            if (f.id === "self_harm") hit = ctx.has("self_harm") || ctx.has("suicidal");
+            if (f.id === "temp_fever_2plus") hit = ctx.daysWithFever39 >= 2;
+            if (hit) out.push({ id: f.id, title: f.title, why: f.why });
         }
-        // Самопомощь: если отметили «мысли о вреде себе» — наверх, всегда
         return out;
     }
 
-    /* =================================================================
-       8. CSS
-       ================================================================= */
-
-    var CSS = [
-        '#health2-panel { margin-bottom: 12px; }',
-        '#health2-panel .h2 { font-family: "JetBrains Mono", "Rajdhani", monospace; color: var(--text); }',
-        '.h2-card { position: relative; background: var(--bg-panel); border: 1px solid var(--line); padding: 12px; margin-bottom: 10px; overflow: hidden; }',
-        '.h2-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: linear-gradient(180deg, var(--amber), transparent 72%); }',
-        '.h2-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }',
-        '.h2-title { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: var(--amber); }',
-        '.h2-sub { font-size: 8px; color: var(--ash); letter-spacing: 0.04em; }',
-        '.h2-privacy { border: 1px dashed var(--line-bright); padding: 8px 10px; font-size: 8px; line-height: 1.55; color: var(--ash); margin-bottom: 10px; }',
-        '.h2-privacy b { color: var(--amber-dim); }',
-        '.h2-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 12px; cursor: pointer; text-align: center; font-family: "JetBrains Mono", monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--amber); background: transparent; border: 1px solid var(--line-bright); text-transform: uppercase; transition: background 0.15s, border-color 0.15s, color 0.15s; min-width: 40px; }',
-        '.h2-btn:hover { border-color: var(--amber); background: rgba(226,190,125,0.1); }',
-        '.h2-btn:active { transform: scale(0.98); }',
-        '.h2-btn-main { width: 100%; padding: 12px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--bg); background: var(--amber); border-color: var(--amber); }',
-        '.h2-btn-main:hover { background: var(--amber-bright); border-color: var(--amber-bright); }',
-        '.h2-btn-danger { width: 100%; padding: 16px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.14em; color: #fff; background: var(--danger); border-color: var(--danger); }',
-        '.h2-btn-danger:hover { background: #e07a52; border-color: #e07a52; }',
-        '.h2-btn-ghost { color: var(--ash); border-color: var(--line); }',
-        '.h2-btn-dangerline { color: var(--danger); border-color: var(--danger); }',
-        '.h2-btn[disabled] { opacity: 0.4; pointer-events: none; }',
-        '.h2-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }',
-        '.h2-row > .g { flex: 1; min-width: 0; }',
-        '.h2-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }',
-        '@media (max-width: 360px) { .h2-grid2 { grid-template-columns: 1fr; } }',
-        '.h2-fld { display: block; font-size: 8px; color: var(--ash); letter-spacing: 0.08em; }',
-        '.h2-fld > span { display: block; margin-bottom: 3px; }',
-        '.h2-input { width: 100%; min-height: 40px; background: var(--bg); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; font-family: inherit; font-size: 12px; outline: none; }',
-        '.h2-input:focus { border-color: var(--amber); }',
-        'textarea.h2-input { min-height: 64px; resize: vertical; line-height: 1.5; }',
-        'select.h2-input { -webkit-appearance: none; appearance: none; }',
-        '.h2-groups { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }',
-        '.h2-grp { min-height: 32px; padding: 5px 9px; cursor: pointer; font-size: 8px; font-weight: 600; letter-spacing: 0.06em; color: var(--ash); background: transparent; border: 1px solid var(--line); }',
-        '.h2-grp.on { color: var(--bg); background: var(--amber); border-color: var(--amber); }',
-        '.h2-grp .n { color: var(--amber-dim); margin-left: 3px; }',
-        '.h2-grp.on .n { color: var(--bg); }',
-        '.chips { display: flex; flex-wrap: wrap; gap: 5px; }',
-        '.h2-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 5px 9px; cursor: pointer; font-size: 9px; color: var(--text); background: transparent; border: 1px solid var(--line); line-height: 1.2; }',
-        '.h2-chip .bx { width: 12px; height: 12px; border: 1px solid var(--line-bright); flex: none; display: inline-block; text-align: center; line-height: 11px; font-size: 9px; color: var(--bg); }',
-        '.h2-chip.on { color: var(--amber-bright); border-color: var(--amber); background: rgba(226,190,125,0.1); }',
-        '.h2-chip.on .bx { background: var(--amber); border-color: var(--amber); }',
-        '.h2-chip.danger { color: var(--danger); border-color: rgba(217,107,67,0.55); }',
-        '.h2-chip.danger.on { background: rgba(217,107,67,0.16); border-color: var(--danger); }',
-        '.h2-sympick { max-height: 320px; overflow-y: auto; border: 1px solid var(--line); padding: 6px; margin-top: 6px; }',
-        '.h2-pickrow { display: flex; align-items: center; gap: 8px; padding: 4px 2px; border-bottom: 1px dotted var(--line); }',
-        '.h2-pickrow:last-child { border-bottom: 0; }',
-        '.h2-pickrow .nm { flex: 1; min-width: 0; font-size: 10px; line-height: 1.35; }',
-        '.h2-pickrow.danger .nm { color: var(--danger); }',
-        '.h2-pickrow select { min-height: 36px; width: 46px; font-size: 10px; }',
-        '.h2-pickrow .dur { min-height: 36px; font-size: 9px; max-width: 112px; }',
-        '.h2-pickrow .rm { min-width: 36px; min-height: 36px; padding: 0 6px; font-size: 12px; color: var(--ash); background: none; border: 1px solid var(--line); cursor: pointer; }',
-        '.h2-selected { margin-top: 8px; }',
-        '.h2-empty { font-size: 9px; color: var(--ash); line-height: 1.6; padding: 10px 2px; text-align: center; }',
-        '.h2-micro { font-size: 8px; color: var(--ash); letter-spacing: 0.06em; }',
-        '.micro-row .h2-cnt { color: var(--amber); }',
-        /* записи */
-        '.h2-entry { border: 1px solid var(--line); margin-bottom: 8px; }',
-        '.h2-entry-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 7px 9px; border-bottom: 1px solid var(--line); background: rgba(226,190,125,0.03); }',
-        '.h2-entry-date { font-size: 9px; letter-spacing: 0.1em; color: var(--amber); font-weight: 700; }',
-        '.h2-entry-temp { font-size: 10px; color: var(--danger); font-weight: 700; }',
-        '.h2-entry-items { display: flex; flex-wrap: wrap; gap: 4px; padding: 7px 9px; }',
-        '.h2-tag { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 4px 7px; font-size: 9px; border: 1px solid var(--line); background: rgba(255,255,255,0.02); }',
-        '.h2-tag .lv { display: inline-flex; gap: 2px; }',
-        '.h2-tag .lv i { width: 4px; height: 8px; background: var(--line-bright); display: inline-block; }',
-        '.h2-tag .lv i.on { background: var(--amber); }',
-        '.h2-tag.danger { color: var(--danger); border-color: rgba(217,107,67,0.5); }',
-        '.h2-tag.danger .lv i.on { background: var(--danger); }',
-        '.h2-memo { font-size: 9px; color: var(--ash); padding: 0 9px 8px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }',
-        '.h2-del { position: absolute; top: 4px; right: 4px; }',
-        '.h2-entry-wrap { position: relative; }',
-        '.h2-del button { min-width: 36px; min-height: 36px; padding: 0 7px; font-size: 11px; color: var(--ash); background: transparent; border: 1px solid var(--line); cursor: pointer; }',
-        '.h2-del button:hover { color: var(--danger); border-color: var(--danger); }',
-        /* красный флаг */
-        '.h2-flag { border: 1px solid var(--danger); background: rgba(217,107,67,0.09); padding: 12px; margin-bottom: 10px; }',
-        '.h2-flag .t { font-size: 13px; font-weight: 700; color: var(--danger); letter-spacing: 0.1em; line-height: 1.4; }',
-        '.h2-flag .w { font-size: 9px; color: var(--text); line-height: 1.6; margin-top: 6px; opacity: 0.9; }',
-        '.h2-flag .sos { font-family: "Rajdhani", sans-serif; font-size: 22px; font-weight: 700; color: var(--danger); letter-spacing: 0.08em; margin-top: 8px; }',
-        '.h2-flag .tel { font-size: 11px; color: var(--text); margin-top: 2px; line-height: 1.6; }',
-        '.h2-flag .tel b { color: var(--amber-bright); }',
-        '.h2-flag-soft { border-color: var(--amber-dim); background: rgba(226,190,125,0.05); }',
-        '.h2-flag-soft .t { color: var(--amber); }',
-        '.h2-flag-soft .sos { color: var(--amber); }',
-        '.h2-flag-soft .tel b { color: var(--amber-bright); }',
-        /* вывод анализа */
-        '.h2-sec { margin-bottom: 12px; }',
-        '.h2-sec-h { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }',
-        '.h2-sec-h .n { font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: var(--amber); }',
-        '.h2-sec-h .c { font-size: 8px; color: var(--ash); }',
-        '.h2-sec-mind .h2-sec-h .n { color: var(--amber-bright); }',
-        '.h2-find { border: 1px solid var(--line); margin-bottom: 8px; padding: 10px; background: transparent; }',
-        '.h2-find-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }',
-        '.h2-find-t { font-size: 11px; font-weight: 700; color: var(--text); line-height: 1.4; }',
-        '.h2-conf { flex: none; font-family: "Rajdhani", sans-serif; font-size: 19px; font-weight: 700; color: var(--amber); line-height: 1; }',
-        '.h2-conf small { display: block; font-size: 7px; font-family: "JetBrains Mono", monospace; color: var(--ash); letter-spacing: 0.08em; text-align: right; margin-top: 2px; }',
-        '.h2-bars { display: flex; gap: 2px; margin-top: 6px; }',
-        '.h2-bars i { flex: 1; height: 3px; background: var(--line-bright); }',
-        '.h2-bars i.on { background: var(--amber); }',
-        '.h2-why { font-size: 9px; color: var(--ash); line-height: 1.6; margin-top: 7px; }',
-        '.h2-why b { color: var(--text); font-weight: 600; }',
-        '.h2-act { display: inline-block; margin-top: 7px; padding: 4px 8px; font-size: 8px; font-weight: 700; letter-spacing: 0.1em; border: 1px solid currentColor; }',
-        '.h2-act-home { color: var(--ash); }',
-        '.h2-act-doctor { color: var(--amber); }',
-        '.h2-act-emergency { color: var(--danger); }',
-        '.h2-doctor { font-size: 9px; color: var(--text); margin-top: 6px; line-height: 1.55; }',
-        '.h2-doctor b { color: var(--amber-bright); }',
-        '.h2-do { margin-top: 8px; padding-top: 7px; border-top: 1px dotted var(--line); }',
-        '.h2-do-h { font-size: 8px; font-weight: 700; letter-spacing: 0.12em; color: var(--amber-dim); margin-bottom: 4px; }',
-        '.h2-do ol { margin: 0; padding-left: 16px; font-size: 9px; color: var(--ash); line-height: 1.6; }',
-        '.h2-do li { margin-bottom: 3px; }',
-        '.h2-note { font-size: 8px; color: var(--ash); font-style: italic; line-height: 1.55; margin-top: 6px; }',
-        '.h2-find-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }',
-        '.h2-find-btns .h2-btn { flex: 1; min-width: 120px; }',
-        '.h2-disc { border: 1px solid var(--amber-dim); padding: 9px 10px; font-size: 9px; line-height: 1.55; color: var(--amber); letter-spacing: 0.02em; margin-top: 10px; }',
-        /* сводка и графики */
-        '.h2-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }',
-        '.h2-stat { border: 1px solid var(--line); padding: 6px; text-align: center; }',
-        '.h2-stat .v { font-family: "Rajdhani", sans-serif; font-size: 18px; font-weight: 700; color: var(--text); line-height: 1; }',
-        '.h2-stat .k { font-size: 7px; color: var(--ash); letter-spacing: 0.06em; margin-top: 3px; line-height: 1.3; }',
-        '.h2-chart { width: 100%; height: auto; display: block; margin: 4px 0 8px; }',
-        '.h2-chart-lbl { font-size: 7px; fill: var(--ash); font-family: "JetBrains Mono", monospace; }',
-        '.h2-chart-bar { fill: rgba(226,190,125,0.45); }',
-        '.h2-chart-bar.hi { fill: var(--amber); }',
-        '.h2-chart-val { font-size: 8px; fill: var(--amber-bright); font-family: "JetBrains Mono", monospace; }',
-        '.h2-repeat-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px dotted var(--line); font-size: 9px; }',
-        '.h2-repeat-row .n { flex: 1; min-width: 0; line-height: 1.35; }',
-        '.h2-repeat-row .d { color: var(--amber); font-weight: 700; flex: none; }',
-        '.h2-repeat-row .avg { color: var(--ash); flex: none; font-size: 8px; }',
-        '.h2-trend { font-size: 8px; color: var(--ash); line-height: 1.5; margin-top: 6px; }',
-        '.h2-hide { display: none !important; }',
-        '@media (max-width: 340px) { .h2-btn-danger { font-size: 11px; padding: 14px 6px; } .h2-conf { font-size: 16px; } }'
-    ].join("\n");
-
-    function injectCss() {
-        try {
-            var d = doc();
-            if (!d) return;
-            if (d.getElementById("health2-css")) return;
-            if (!d.head) return;
-            var el = d.createElement("style");
-            el.id = "health2-css";
-            try { el.textContent = CSS; } catch (e) { el.innerHTML = CSS; }
-            d.head.appendChild(el);
-        } catch (e) { /* стили не критичны */ }
+    function buildContext(st) {
+        var records = arrOf(st && st.symptoms);
+        var map = {}, i, j;
+        var scopeSet = {};
+        for (i = 0; i < records.length; i++) {
+            var r = records[i];
+            if (!DATE_RE.test(String(r.date || ""))) continue;
+            var age = daysBetween(todayStr(), r.date);
+            if (age < 0 || age >= RULE_WINDOW_DAYS) continue;
+            scopeSet[r.date] = 1;
+            for (j = 0; j < arrOf(r.items).length; j++) {
+                var it = r.items[j];
+                if (!map[it.sid]) map[it.sid] = { sid: it.sid, days: 0, maxLevel: 0, firstDate: r.date, lastDate: r.date, dates: {} };
+                var e = map[it.sid];
+                if (!e.dates[r.date]) { e.dates[r.date] = 1; e.days++; }
+                if (it.level > e.maxLevel) e.maxLevel = it.level;
+                if (r.date < e.firstDate) e.firstDate = r.date;
+                if (r.date > e.lastDate) e.lastDate = r.date;
+            }
+        }
+        var has = function (sid) { return !!map[sid]; };
+        var hasAny = function (list) {
+            for (var k = 0; k < arrOf(list).length; k++) if (map[list[k]]) return true;
+            return false;
+        };
+        var scope = [], keys = [];
+        for (var k2 in scopeSet) if (Object.prototype.hasOwnProperty.call(scopeSet, k2)) keys.push(k2);
+        for (i = 0; i < records.length; i++) if (scopeSet[records[i].date]) scope.push(records[i]);
+        var maxDur = 0;
+        for (var sid in map) if (Object.prototype.hasOwnProperty.call(map, sid) && map[sid].days > maxDur) maxDur = map[sid].days;
+        var consecutiveFever = 0;
+        for (var d = 0; d < 14; d++) {
+            var day = addDays(todayStr(), -d), found = false;
+            for (i = 0; i < scope.length; i++) {
+                var rr = scope[i];
+                if (rr.date !== day) continue;
+                if (rr.temp != null && rr.temp >= 37.5) found = true;
+                for (j = 0; j < arrOf(rr.items).length; j++) if (rr.items[j].sid === "fever" || rr.items[j].sid === "fever_high") found = true;
+            }
+            if (found) consecutiveFever++; else if (consecutiveFever > 0 && d > 0) break;
+        }
+        var daysWithFever39 = 0;
+        for (i = 0; i < scope.length; i++) if (scope[i].temp != null && scope[i].temp >= 39) daysWithFever39++;
+        var ctx = {
+            today: todayStr(),
+            records: records,
+            scope: scope,
+            map: map,
+            has: has,
+            hasAny: hasAny,
+            hasBoth: function (pair) {
+                var p = arrOf(pair);
+                if (p.length < 2) return false;
+                for (var m = 0; m < p.length; m++) if (p[m] && typeof p[m] === "object") return hasAny(p[m]);
+                return has(p[0]) && has(p[1]);
+            },
+            count: keys.length,
+            maxLevel: (function () { var mx = 0; for (var s2 in map) if (Object.prototype.hasOwnProperty.call(map, s2) && map[s2].maxLevel > mx) mx = map[s2].maxLevel; return mx; })(),
+            maxDur: maxDur,
+            daysWithFever39: daysWithFever39,
+            consecutiveFever: consecutiveFever,
+            totalRecords: records.length,
+            daysWithRecords: keys.length,
+            psySharpDecline: false,
+            flags: []
+        };
+        return ctx;
     }
 
-    /* =================================================================
-       9. ИНТЕРФЕЙС: состояние экрана
-       ================================================================= */
+    function analyzeImpl(input) {
+        var st = (input && Array.isArray(input.symptoms)) ? normalizeState(input) : normalizeState(getState());
+        var ctx = buildContext(st);
+        var kb = null;
+        try { kb = kbAnalyze(input && typeof input === "object" ? input : {}, st.symptoms, objOf(readRoot().health)); }
+        catch (e) { kb = null; }
+        var res = {
+            enough: false,
+            records: st.symptoms.length,
+            days: ctx.daysWithRecords,
+            message: "",
+            physical: [],
+            psychological: [],
+            mental: [],
+            redFlags: redFlagList(ctx, st),
+            flags: [],
+            urgent: [],
+            selfCare: [],
+            seeDoctor: "",
+            selfHarm: null,
+            repeat: [],
+            summary: "",
+            disclaimer: KB_DISCLAIMER,
+            needMore: false,
+            scopeRecords: ctx.records,
+            bodyEmptyHint: "",
+            mindEmptyHint: ""
+        };
+        if (kb) {
+            res.enough = !!kb.enough;
+            res.needMore = !!kb.needMore;
+            res.physical = arrOf(kb.physical);
+            res.mental = arrOf(kb.mental);
+            res.psychological = res.mental.map(function (x) { var y = {}; for (var k in x) if (Object.prototype.hasOwnProperty.call(x, k)) y[k] = x[k]; y.sys = "mind"; return y; });
+            res.urgent = arrOf(kb.urgent);
+            res.selfCare = arrOf(kb.selfCare);
+            res.seeDoctor = String(kb.seeDoctor || "");
+            res.selfHarm = kb.selfHarm || null;
+            res.summary = String(kb.summary || "");
+            res.message = String(kb.needMoreText || "");
+            res.psychological.forEach(function (x) { x.sys = "mind"; });
+            res.physical.forEach(function (x) { x.sys = "body"; });
+        }
+        UI.lastAnalysis = res;
+        return res;
+    }
+
+    KB_DEFS.push([
+        "orrvi", "ОРВИ или грипп", "physical", false, "J00–J11", "терапевт",
+        "Самая частая причина температуры и насморка. Горло, нос и кашель — типичная картина простуды.",
+        "fever*1.2!, runny_nose*0.9, stuffed_nose*0.6, sore_throat*0.7, cough*0.6, lomota*0.5, headache*0.3, sneezing*0.4",
+        "", "пейте тёплое и отдыхайте|сбивайте температуру при 38,5 и выше безрецептурным обезболивающим — уточните дозу у фармацевта|промывайте нос солевым раствором|запишите, как менялось состояние за сутки",
+        "0:58:0", "не переносите на ногах с высокой температурой"
+    ]);
+    KB_DEFS.push([
+        "covid", "COVID-19 или похожая вирусная инфекция", "physical", false, "U07.1", "терапевт",
+        "Потеря вкуса и запаха, выраженная слабость и температура часто встречаются вместе с этой инфекцией.",
+        "loss_taste_smell*1.2!, fever*0.8, fatigue*0.7, cough*0.7, headache*0.4, weakness*0.5",
+        "", "проверьте сатурацию, если есть прибор|больше пейте|следите за температурой|изолируйтесь от пожилых родственников",
+        "0:58:0|92:112:0", "не занимайтесь спортом до восстановления"
+    ]);
+    KB_DEFS.push([
+        "angina", "Ангина (тонзиллит)", "physical", false, "J03", "лор",
+        "Сильная боль в горле, больно глотать, температура и налёт на миндалинах — так нередко выглядит ангина.",
+        "sore_throat*1.3!, swallow_hard*1.2, fever*0.9, chills*0.4, headache*0.3",
+        "", "покажите горло врачу или лору|тёплое питьё|безрецептурное обезболивающее для горла (сначала уточните у фармацевта)|не сбивайте высокую температуру ниже 38,5 без нужды",
+        "0:58:0", "не давите на миндалины и не лечитесь антибиотиками без врача"
+    ]);
+    KB_DEFS.push([
+        "sinusitis", "Синусит", "physical", false, "J01", "лор",
+        "Нос заложен с обеих сторон, давление в области лба и щёк, боль усиливается при наклоне.",
+        "stuffed_nose*1.2!, sinus_pain*1.2, headache*0.6, fever*0.4, runny_nose*0.5",
+        "temp>38.5", "солевой раствор в нос|увлажните воздух|проконсультируйтесь с лором, если заложенность дольше недели|избегайте резких перепадов температуры",
+        "0:112:0", "не промывайте нос сильным давлением"
+    ]);
+    KB_DEFS.push([
+        "otitis", "Отит", "physical", false, "H66", "лор",
+        "Боль в ухе, может стрелять, температура приложена — часто после простуды.",
+        "ear_pain*1.3!, ear_discharge*0.7, fever*0.5, headache*0.2",
+        "", "обезболивающее — обсудите с фармацевтом|не капайте ничего до осмотра врача|держите ухо в тепле",
+        "0:58:0", "не ковыряйте в ухе ватными палочками"
+    ]);
+    KB_DEFS.push([
+        "pharyngitis", "Фарингит", "physical", false, "J02", "терапевт",
+        "Покрасневшее горло без налёта, сухость и першение, часто без температуры.",
+        "sore_throat*1.1!, dry_throat*0.8, hoarse*0.4, cough*0.3",
+        "", "тёплое питьё|тёплый чай с мёдом (если нет аллергии)|частые полоскания|не курить",
+        "0:58:0", "не пейте очень горячие напитки"
+    ]);
+    KB_DEFS.push([
+        "laryngitis", "Ларингит", "physical", false, "J04", "лор",
+        "Осиплость или пропавший голос, сухой кашель — часто после крика или простуды.",
+        "hoarse*1.3!, dry_throat*0.7, cough*0.5, sore_throat*0.4",
+        "", "говорите шёпотом и меньше|тёплое питьё|увлажните воздух|не тренируйте голос",
+        "0:58:0", "не шепчите силой — это тоже нагрузка на связки"
+    ]);
+    KB_DEFS.push([
+        "rhinitis", "Ринит (насморк)", "physical", false, "J30", "терапевт",
+        "Заложенности носа и чихание без высокой температуры — чаще всего аллергия или простуда.",
+        "runny_nose*1.1!, stuffed_nose*1.0, sneezing*0.8, eye_red*0.3",
+        "temp>37.6", "промывайте нос солевым раствором|уберите пыльные предметы из спальни|следите, помогает ли проветривание|если длится больше 10 дней — к врачу",
+        "0:58:0", "не применяйте сосудосуживающие капли дольше 5 дней"
+    ]);
+    KB_DEFS.push([
+        "bronchitis", "Бронхит", "physical", false, "J20", "терапевт",
+        "Кашель с мокротой после простуды, температура обычно небольшая, грудная клетка устаёт.",
+        "cough*1.3!, sputum*1.1, cough_wet*1.0, fever*0.4, chest_tight*0.3",
+        "", "много воды|проветривайте комнату|не курите и не дышите табачным дымом|к врачу, если кашель дольше 2 недель",
+        "0:112:0", "не принимайте антибиотики без назначения врача"
+    ]);
+    KB_DEFS.push([
+        "pneumonia", "Пневмония", "physical", true, "J18", "терапевт",
+        "Температура с одышкой, кашель и боль в груди при дыхании — такая картина требует проверки лёгких.",
+        "fever*1.0!, dyspnea*1.2!, cough*0.8, chest_tight*0.6, weakness*0.5",
+        "red:chest_pain|temp>38.5", "вызовите врача на дом|не ходите на работу|держите воду рядом|измеряйте сатурацию, если есть прибор",
+        "0:112:0|39:112:0", "не лечитесь антибиотиками самостоятельно"
+    ]);
+    KB_DEFS.push([
+        "asthma", "Бронхиальная астма или бронхоспазм", "physical", false, "J45", "пульмонолог",
+        "Свисты и сжатие в груди, одышка после нагрузки — классическая картина сужения бронхов.",
+        "wheezing*1.3!, dyspnea*1.0, chest_tight*1.0, cough_night*0.6",
+        "red:dyspnea_rest", "сядьте, откройте окно|если есть ингалятор — используйте по инструкции|избегайте аллергенов и холодного воздуха|к врачу за планом лечения",
+        "0:112:0", "не откладывайте помощь, если не хватает воздуха"
+    ]);
+    KB_DEFS.push([
+        "pleuritis", "Плеврит или воспаление оболочки лёгких", "physical", true, "R09", "терапевт",
+        "Колющая боль в груди, которая усиливается при глубоком вдохе, — важно исключить воспаление.",
+        "chest_pain*1.0!, fever*0.6, dyspnea*0.8, cough*0.4",
+        "", "обратитесь к врачу в ближайшие дни|дышите неглубоко, пока болит|уточните, есть ли температура",
+        "0:112:0", "не терпите боль и не принимайте антибиотики сами"
+    ]);
+    KB_DEFS.push([
+        "tuberculosis_check", "Туберкулёз (только для проверки)", "physical", true, "A15", "фтизиатр",
+        "Кашель больше 3 недель, ночной пот и потеря веса — повод исключить туберкулёз, даже если кажется, что это просто простуда.",
+        "cough*1.0!, sweat_night*1.0, weight_loss*1.0, fatigue*0.5",
+        "age<3", "сделайте флюорографию или рентген|к фтизиатру|при кашле с кровью — срочно к врачу",
+        "0:112:0", "не скрывайте длительный кашель"
+    ]);
+    KB_DEFS.push([
+        "migraine", "Мигрень", "physical", false, "G43", "невролог",
+        "Сильная головная боль с одной стороны, тошнота и непереносимость света/звука — типичная мигрень.",
+        "head_throbbing*1.3!, head_one_side*1.0, nausea*0.6, light_hurts*0.9, sound_hurts*0.7, vision_blur*0.4",
+        "temp>37.5", "в тёмной тихой комнате|спите или отдохните|оборотное обезболивающее на старте приступа — уточните у фармацевта|ведите дневник приступов",
+        "0:112:0", "не переносите приступ на ногах, если он повторяется"
+    ]);
+    KB_DEFS.push([
+        "tension_headache", "Головная боль напряжения", "physical", false, "G44.2", "невролог",
+        "Голова сдавливает как обручем, боль умеренная и разлитая, часто к вечеру после напряжения.",
+        "head_pressure*1.3!, headache*0.6, neck_stiff*0.4, fatigue*0.3",
+        "red:thunder_head|temp>37.5", "прогуляйтесь 15 минут|разомните шею и плечи|чаще делайте перерывы за экраном|настройте сон",
+        "0:58:0", "не откладывайте обследование, если боль меняет характер"
+    ]);
+    KB_DEFS.push([
+        "meningitis", "Менингит (срочно)", "physical", true, "G00–G03", "скорую помощь",
+        "Сильная головная боль, температура и невозможность прижать подбородок к груди — это опасная комбинация.",
+        "headache*1.0!, fever*0.8, neck_stiff*1.5!, light_hurts*0.6, confusion*0.8",
+        "red:neck_stiff|red:confusion", "звоните 112 сразу|не ждите до утра|сообщите о высокой температуре и ригидности шеи",
+        "0:112:0", "не оставайтесь один, пока не приедет помощь"
+    ]);
+    KB_DEFS.push([
+        "thunder_headache", "Внезапная сильнейшая головная боль", "physical", true, "G44.0", "скорую помощь",
+        "Боль, которая достигла максимума за секунды — такой сценарий требует исключения кровоизлияния.",
+        "thunder_head*1.5!, headaches*0", "red:thunder_head", "звоните 112|не вставайте резко|не принимайте препараты, если сложно глотать",
+        "0:112:0", "не ждите «пока само пройдёт»"
+    ]);
+    KB_DEFS.push([
+        "hypertension", "Повышенное давление", "physical", false, "I10", "кардиолог",
+        "Головная боль в затылке, шум в ушах и чувство жара нередко сопровождают высокое давление.",
+        "bp_high*1.3!, headache*0.4, face_flush*0.5, tinnitus*0.3, chest_pain*0.3",
+        "age>35", "измерьте давление через 5 минут покоя|снизьте соль и алкоголь|записывайте цифры|при давлении выше 180 к врачу",
+        "0:112:0", "не принимайте препараты от давления по совету знакомых"
+    ]);
+    KB_DEFS.push([
+        "hypotension", "Пониженное давление", "physical", false, "I95", "терапевт",
+        "Слабость, потемнение в глазах при вставании и головокружение часто появляются при низком давлении.",
+        "bp_low*1.3!, dizziness*0.8, faint*0.6, weakness*0.5, fatigue*0.4",
+        "", "пейте больше воды|вставайте медленно|не пропускайте завтрак|измерьте давление лежа и стоя",
+        "0:112:0", "не пейте кофе вместо сна"
+    ]);
+    KB_DEFS.push([
+        "arrhythmia", "Нарушение ритма сердца", "physical", false, "I47–I49", "кардиолог",
+        "Сердце «замирает» или бьётся быстрее обычного — важно зафиксировать ритм и обсудить с врачом.",
+        "palpitations*1.3!, fast_pulse*1.0, chest_tight*0.4, dizziness*0.4",
+        "", "посчитайте пульс за минуту|если приступ длится больше 10 минут — вызовите врача|ограничьте кофе и энергетики",
+        "0:112:0|67(1):112:0", "не игнорируйте частые перебои"
+    ]);
+    KB_DEFS.push([
+        "angina_heart", "Стенокардия", "physical", true, "I20", "кардиолог",
+        "Давящая боль в груди при нагрузке, которая отдаёт в руку, шею или челюсть, — повод проверить сердце.",
+        "chest_pain*1.2!, chest_pressure*1.0, chest_pain_left*1.0, dyspnea*0.6, cold_sweat*0.5",
+        "red:chest_pain", "при боли в покое — сразу 112|не водите машину с болью в груди|опишите врачу, что вызывает боль",
+        "0:112:0", "не «перетерпливайте» боль в груди в надежде, что отпустит"
+    ]);
+    KB_DEFS.push([
+        "heart_attack", "Инфаркт (срочно)", "physical", true, "I21–I22", "скорую помощь",
+        "Сильная сжимающая боль в груди, холодный пот и страх — это может быть инфаркт.",
+        "chest_pain*1.5!, chest_pain_left*1.2, cold_sweat*0.9, dyspnea*0.8, nausea*0.3",
+        "red:chest_pain|red:chest_dyspnea", "звоните 112 немедленно|сядьте и не идите пешком|не принимайте новые лекарства без врача",
+        "0:112:0", "не везите себя в больницу своим ходом при сильной боли"
+    ]);
+    KB_DEFS.push([
+        "edema_heart", "Задержка жидкости при проблемах сердца", "physical", false, "I50", "кардиолог",
+        "Отёки ног к вечеру, одышка и быстрый набор веса часто связаны с работой сердца.",
+        "swollen_legs*1.3!, dyspnea*0.6, fatigue*0.5, weight_gain*0.4",
+        "", "поднимите ноги отдыхая|посчитайте, как быстро нарастают отёки|измерьте вес утром|обсудите с кардиологом",
+        "0:112:0", "не ограничивайте воду самостоятельно, не обсудив с врачом"
+    ]);
+    KB_DEFS.push([
+        "post_stroke", "Последствия инсульта или риск сосудистой катастрофы", "physical", true, "I63–I64", "невролог",
+        "Слабость с одной стороны, онемение и нарушение речи — признаки нарушения кровоснабжения мозга.",
+        "weak_side*1.5!, face_droop*1.5, speech_loss*1.5, numbness*0.7",
+        "red:stroke", "звоните 112 немедленно|запомните время начала симптомов|не давайте еду и питьё, если трудно глотать",
+        "0:112:0", "не ждите, что пройдёт само"
+    ]);
+    KB_DEFS.push([
+        "gastritis", "Гастрит", "physical", false, "K29", "гастроэнтеролог",
+        "Жжение и боль в подложечной области после еды, тошнота — чаще всего раздражение слизистой желудка.",
+        "belly_upper*1.2!, heartburn*0.8, nausea*0.6, burp*0.5, appetite_lost*0.4",
+        "", "ешьте часто и небольшими порциями|уберите острое и кислое на неделю|не ложитесь сразу после еды|если боль не проходит неделю — к врачу",
+        "0:112:0", "не принимайте соду от жжения"
+    ]);
+    KB_DEFS.push([
+        "gerd", "ГЭРБ (заброс кислоты из желудка)", "physical", false, "K21", "гастроэнтеролог",
+        "Жжение за грудиной и кислый привкус после еды — типичная картина рефлюкса.",
+        "heartburn*1.5!, sour_taste*1.0, burp*0.6, chest_pain*0.4, cough*0.2",
+        "", "не ешьте за 2–3 часа до сна|спите с приподнятым изголовьем|уберите кофе и алкоголь|если жжение дольше 2 недель — к врачу",
+        "0:112:0", "не принимайте препараты без назначения постоянно"
+    ]);
+    KB_DEFS.push([
+        "ulcer", "Язва желудка или двенадцатиперстной кишки", "physical", false, "K25–K26", "гастроэнтеролог",
+        "Боль в верхней части живота натощак или ночью — повод обсудить язвенную болезнь с врачом.",
+        "belly_upper*1.3!, heartburn*0.7, nausea*0.5, black_stool*0.4, appetite_lost*0.4",
+        "red:black_stool", "не ешьте острое и не голодайте|откажитесь от алкоголя|к гастроэнтерологу за обследованием",
+        "0:112:0", "не принимайте обезболивающие из группы НПВС натощак"
+    ]);
+    KB_DEFS.push([
+        "gallstones", "Камни в желчном пузыре", "physical", false, "K80", "гастроэнтеролог",
+        "Колика в правом подреберье после жирной еды — частый симптом камней.",
+        "belly_upper*1.0!, belly_right*0.9, nausea*0.6, vomit*0.3",
+        "red:belly_right_strong|temp>38.5", "жирное и жареное уберите|пейте воду|при сильной боли справа — 112",
+        "0:112:0", "не лечитесь растительным маслом и «чистками»"
+    ]);
+    KB_DEFS.push([
+        "pancreatitis", "Панкреатит (срочно)", "physical", true, "K85", "скорую помощь",
+        "Сильная опоясывающая боль в животе, тошнота и рвота — это требует срочной проверки поджелудочной.",
+        "belly_ache*1.2!, belly_upper*1.0, vomit*1.0, nausea*0.8, belly_waist*0.8",
+        "red:belly_strong", "звоните 112 или скорую|не ешьте и не пейте до осмотра|примите удобную позу",
+        "0:112:0", "не принимайте обезболивающее, чтобы «дождаться утра»"
+    ]);
+    KB_DEFS.push([
+        "appendicitis", "Аппендицит (срочно)", "physical", true, "K35–K37", "скорую помощь",
+        "Боль смещается в правый нижний угол живота, усиливается при ходьбе, появляется температура.",
+        "belly_right_low*1.5!, belly_ache*1.0, nausea*0.7, fever*0.6, appetite_lost*0.5",
+        "red:belly_right_strong|temp>38", "звоните 112 сразу|не ешьте|опишите врачу, как начиналась боль",
+        "0:112:0", "не ставьте грелку и не принимайте слабительное"
+    ]);
+    KB_DEFS.push([
+        "gastroenteritis", "Гастроэнтерит", "physical", false, "A09", "терапевт",
+        "Понос и рвота вместе с температурой — чаще всего кишечная инфекция.",
+        "diarrhea*1.3!, vomit*1.2, nausea*0.8, fever*0.5, belly_ache*0.6",
+        "", "пейте воду и солевой раствор маленькими порциями|ешьте легко|держите чистые руки|к врачу, если не можете пить",
+        "0:112:0", "не принимайте «останавливающие» препараты без врача"
+    ]);
+    KB_DEFS.push([
+        "food_poisoning", "Пищевое отравление", "physical", false, "A05", "терапевт",
+        "Тошнота и понос через несколько часов после подозрительной еды — типичная картина на кухонную инфекцию.",
+        "vomit*1.3!, diarrhea*1.3, nausea*1.0, belly_ache*0.7, fever*0.3",
+        "", "восполняйте жидкость|ешьте небольшими порциями|следите за цветом мочи|к врачу при крови в стуле",
+        "0:112:0", "не принимайте антибиотики без врача"
+    ]);
+    KB_DEFS.push([
+        "ibs", "Синдром раздражённого кишечника", "physical", false, "K58", "гастроэнтеролог",
+        "Вздутие, чередование запора и поноса с болью, которая облегчается после туалета.",
+        "bloating*1.2!, belly_ache*0.9, diarrhea*0.7, constipation*0.7, mucho_gas*0.8",
+        "", "ведите дневник питания|ешьте регулярно|двигайтесь каждый день|обсудите с врачом стресс и сон",
+        "0:112:0", "не садитесь на жёсткие диеты самостоятельно"
+    ]);
+    KB_DEFS.push([
+        "constipation", "Запор", "physical", false, "K59.0", "терапевт",
+        "Стул реже 3 раз в неделю и натуживание — повод наладить воду, клетчатку и движение.",
+        "constipation*1.5!, bloating*0.6, mucho_gas*0.4, belly_ache*0.3",
+        "", "пейте больше воды|добавьте клетчатку|не сидите подолгу в туалете|если нет стула дольше недели — к врачу",
+        "0:58:0", "не принимайте слабительное постоянно"
+    ]);
+    KB_DEFS.push([
+        "hemorrhoid", "Геморрой или трещина", "physical", false, "K64", "колопроктолог",
+        "Боль и кровь при дефекации часто связаны с геморроем или трещиной.",
+        "blood_stool*1.2!, pain_defecation*1.2, constipation*0.6, bleeding_paper*1.0",
+        "age>18", "пейте воду и добавьте клетчатку|не сидите долго в туалете|тёплые сидячие ванны по 10 минут|к врачу, если кровь часто",
+        "0:112:0", "не стесняйтесь — это частая и лечимая проблема"
+    ]);
+    KB_DEFS.push([
+        "cystitis", "Цистит", "physical", false, "N30", "уролог",
+        "Резь при мочеиспускании и частые позывы — типичный признак воспаления мочевого пузыря.",
+        "pain_urine*1.4!, freq_urine*1.2, dark_urine*0.6, pelvic_pain*0.4",
+        "", "пейте воду|не кутайтесь в синтетику|к врачу за анализом мочи|обезболивающее — уточните у фармацевта",
+        "0:112:0", "не занимайтесь самолечением антибиотиками"
+    ]);
+    KB_DEFS.push([
+        "pyelonephritis", "Пиелонефрит", "physical", true, "N10–N12", "уролог",
+        "Боль в пояснице и температура вместе с проблемами мочеиспускания — повод исключить воспаление почек.",
+        "flank_pain*1.4!, fever*1.0, pain_urine*0.7, chills*0.6, lumbar_pain*0.6",
+        "temp>38", "к врачу в ближайшие часы|пейте воду|не грей поясницу до осмотра",
+        "0:112:0", "не принимайте антибиотики без анализа"
+    ]);
+    KB_DEFS.push([
+        "kidney_stone", "Камень в почке", "physical", false, "N20–N23", "уролог",
+        "Сильная волнообразная боль в боку, отдающая в живот и пах, часто с кровью в моче.",
+        "flank_pain*1.5!, blood_urine*1.0, pain_urine*0.6, nausea*0.4",
+        "red:flank_pain_strong", "пейте воду|примите безрецептурное обезболивающее по инструкции|к врачу при сильной боли или температуре",
+        "0:112:0|38:112:0", "не терпите боль часами"
+    ]);
+    KB_DEFS.push([
+        "prostatitis", "Простатит", "physical", false, "N41", "уролог",
+        "Боль в области таза, частое мочеиспускание и дискомфорт у мужчин — показания к визиту к урологу.",
+        "pelvic_pain*1.2!, freq_urine*1.0, pain_urine*0.6, urine_dribble*0.5",
+        "sex:m", "к урологу|пейте воду|избегайте переохлаждения|спите достаточно",
+        "0:112:0", "не перегревайтесь в бане при обострении"
+    ]);
+    KB_DEFS.push([
+        "male_uti", "Инфекция мочевых путей (мужчины)", "physical", false, "N39", "уролог",
+        "Резь и частое мочеиспускание у мужчин — повод проверить мочевые пути.",
+        "pain_urine*1.2!, freq_urine*1.0, discharge*0.6, dark_urine*0.5",
+        "sex:m", "к урологу|пейте воду|не задерживайте мочу",
+        "0:112:0", "не лечитесь антибиотиками самостоятельно"
+    ]);
+    KB_DEFS.push([
+        "uti", "Инфекция мочевых путей", "physical", false, "N39", "уролог",
+        "Частое и болезненное мочеиспускание с мутной мочой — частый признак инфекции.",
+        "pain_urine*1.2!, freq_urine*1.1, dark_urine*0.6, flank_pain*0.4",
+        "", "пейте воду|к врачу за анализом мочи|если поднимается температура — срочно",
+        "0:112:0", "не принимайте антибиотики без врача"
+    ]);
+    KB_DEFS.push([
+        "anemia", "Анемия", "physical", false, "D50–D64", "терапевт",
+        "Слабость, бледность, одышка при нагрузке и тяга к льду — возможный дефицит железа.",
+        "fatigue*1.0, pale_skin*1.2!, weakness*0.8, cold_hands*0.7, hair_loss*0.4, dyspnea*0.3",
+        "", "сдайте общий анализ крови|включите продукты с железом|уточните приём витаминов|не занимайтесь самодиагностикой",
+        "0:112:0", "не начинайте железо без анализа"
+    ]);
+    KB_DEFS.push([
+        "hypothyroid", "Гипотиреоз", "physical", false, "E03", "эндокринолог",
+        "Зябкость, сухость кожи, набор веса и сонливость часто идут вместе при снижении щитовидной железы.",
+        "cold_intolerance*1.2!, fatigue*1.0, weight_gain*0.8, dry_skin*0.8, hair_loss*0.5, constipation*0.4",
+        "", "сдайте ТТГ и гормоны щитовидной железы|не садитесь на жёсткие диеты|к эндокринологу",
+        "0:112:0", "не принимайте гормоны по совету из интернета"
+    ]);
+    KB_DEFS.push([
+        "hyperthyroid", "Тиреотоксикоз", "physical", false, "E05", "эндокринолог",
+        "Тахикардия, потеря веса при хорошем аппетите и потливость — повод проверить щитовидную железу.",
+        "palpitations*1.0!, weight_loss*1.0, sweating*0.8, tremor*0.7, heat_intolerance*0.8",
+        "", "сдайте ТТГ|к эндокринологу|измерьте пульс",
+        "0:112:0", "не решайте вопрос самостоятельно"
+    ]);
+    KB_DEFS.push([
+        "diabetes", "Сахарный диабет или нарушение глюкозы", "physical", false, "E10–E14", "эндокринолог",
+        "Постоянная жажда, частое мочеиспускание и потеря веса — комбинация, которую нельзя откладывать.",
+        "thirst*1.3!, freq_urine*1.0, weight_loss*0.9, fatigue*0.7, vision_blur*0.4",
+        "age>35", "сдайте глюкозу натощак|проверьте HbA1c|обратите внимание на раны и кожу|к эндокринологу",
+        "0:112:0", "не «пересиживайте» жажду сладкими напитками"
+    ]);
+    KB_DEFS.push([
+        "hypoglycemia", "Низкий сахар крови", "physical", false, "E16", "эндокринолог",
+        "Дрожь, холодный пот и сильный голод после пропуска еды могут быть признаком гипогликемии.",
+        "tremor*1.0!, cold_sweat*1.0, hunger_attacks*1.0, weakness*0.8, dizziness*0.6",
+        "", "съешьте что-то сладкое и быстрое при симптомах|не пропускайте приёмы пищи|проверьте сахар|к врачу при повторениях",
+        "0:112:0", "не садитесь за руль при дрожи и слабости"
+    ]);
+    KB_DEFS.push([
+        "vitamin_d", "Дефицит витамина D", "physical", false, "E55", "терапевт",
+        "Усталость, боль в мышцах и низкое настроение зимой могут быть связаны с дефицитом витамина D.",
+        "fatigue*0.8!, muscle_pain*0.8, low_mood*0.5, cold_hands*0.3",
+        "", "сдайте 25(OH)D|гуляйте на солнце|обсудите с врачом дозу витамина D",
+        "0:112:0", "не пейте мегадозы без анализа"
+    ]);
+    KB_DEFS.push([
+        "vitamin_b12", "Дефицит витамина B12", "physical", false, "E53", "терапевт",
+        "Покалывание в руках и ногах, утомляемость и бледность — возможный дефицит B12.",
+        "tingling*1.0!, fatigue*0.8, pale_skin*0.6, memory*0.5, mouth_sores*0.5",
+        "", "сдайте B12 и общий анализ крови|обсудите питание и приём добавок с врачом",
+        "0:112:0", "не заменяйте анализ на догадки"
+    ]);
+    KB_DEFS.push([
+        "dehydration", "Обезвоживание", "physical", false, "E86", "терапевт",
+        "Тёмная моча, жажда и сухость во рту часто появляются при недостатке жидкости или жаре.",
+        "thirst*1.2!, dark_urine*1.0, dry_throat*0.8, dizziness*0.5, fatigue*0.4",
+        "", "пейте воду маленькими порциями|избегайте жары|отдыхайте в тени",
+        "0:112:0", "не пейте много воды залпом после сильного обезвоживания"
+    ]);
+    KB_DEFS.push([
+        "heat_stroke", "Тепловой удар (срочно)", "physical", true, "T67", "скорую помощь",
+        "Горячая сухая кожа, слабость и спутанность в жару — состояние, опасное для жизни.",
+        "confusion*1.0!, fatigue*0.8, dizziness*0.8, hot_room*1.0, face_flush*0.7",
+        "red:confusion|temp>39.5", "отведите человека в прохладу|снимите лишнюю одежду|звоните 112 при спутанности",
+        "0:112:0", "не давайте горячие напитки и не оставляйте одного"
+    ]);
+    KB_DEFS.push([
+        "blood_pressure_crisis", "Гипертонический криз (срочно)", "physical", true, "I16", "скорую помощь",
+        "Резкий подъём давления с сильной головной болью и тошнотой опасен для сосудов.",
+        "bp_high*1.5!, headache*0.8, face_flush*0.6, chest_pain*0.5, confusion*0.6",
+        "red:chest_pain", "измерьте давление|звоните 112 при давлении выше 180/120|не принимайте препараты без меры",
+        "0:112:0", "не глотайте сразу горсть таблеток"
+    ]);
+    KB_DEFS.push([
+        "glaucoma_eye", "Глаукома (острое состояние)", "physical", true, "H40", "офтальмолог",
+        "Сильная боль в глазу, радуги и падение зрения — экстренный случай для глазного врача.",
+        "eye_red*1.0!, vision_blur*0.8, headache*0.5, nausea*0.5",
+        "red:eye_pain_strong", "обратитесь в глазную неотложку сегодня|не трите глаз",
+        "0:112:0", "не капайте капли без осмотра"
+    ]);
+    KB_DEFS.push([
+        "osteo_radiculitis", "Остеохондроз, радикулит", "physical", false, "M42–M54", "невролог",
+        "Боль в спине, отдающая в ногу, после нагрузки или неудобной позы.",
+        "back_pain*1.2!, leg_pain_walk*0.8, back_pain_morning*0.8, numbness*0.4",
+        "red:loss_of_control", "не поднимайте тяжести|двигайтесь мягко|тёплый сухой компресс не более 20 минут|к врачу, если слабость в ноге",
+        "0:112:0", "не делайте самодельных растяжек при острой боли"
+    ]);
+    KB_DEFS.push([
+        "arthritis", "Артрит", "physical", false, "M05–M14", "ревматолог",
+        "Утренняя скованность суставов и отёк, больше часа утром — повод проверить суставы.",
+        "joint_pain*1.2!, joint_swell*1.0, stiffness_morning*1.0, fatigue*0.3",
+        "", "не переохлаждайтесь|ешьте регулярно|к ревматологу за анализом|записывайте утреннюю скованность",
+        "0:112:0", "не занимайтесь самомассажем на горячих суставах"
+    ]);
+    KB_DEFS.push([
+        "gout", "Подагра", "physical", false, "M10", "ревматолог",
+        "Внезапная боль в большом пальце ноги ночью с покраснением — классический приступ подагры.",
+        "big_toe*1.5!, joint_pain*1.0, joint_hot*0.8, red_eye*0",
+        "", "пейте воду|не употребляйте алкоголь|примите обезболивающее по инструкции|к врачу",
+        "0:112:0", "не перетягивайте ногу эластичным бинтом"
+    ]);
+    KB_DEFS.push([
+        "strain", "Растяжение или мышечная боль", "physical", false, "T14.3", "терапевт",
+        "Боль после нагрузки или неудобного движения без отёка и деформации.",
+        "muscle_pain*1.2!, strain*1.2, back_pain*0.4",
+        "red:injury_severe", "покой и прохладный компресс 15 минут|не растягивайте через боль|постепенно возвращайтесь к нагрузке",
+        "0:112:0", "не делайте разогревающие компрессы в первые сутки"
+    ]);
+    KB_DEFS.push([
+        "fracture", "Перелом (срочно)", "physical", true, "S42–S92", "травмпункт",
+        "Сильная боль, деформация и невозможность опереться — нужно исключить перелом.",
+        "injury*1.0!, swelling_note*0.8, numbness*0.4",
+        "red:injury_deformity", "зафиксируйте конечность|звоните 112|не пытайтесь вправить сами",
+        "0:112:0", "не вставайте на ногу через боль"
+    ]);
+    KB_DEFS.push([
+        "apnea", "Апноэ во сне", "physical", false, "G47.3", "сомнолог",
+        "Остановки дыхания во сне и дневная сонливость — важный фактор риска.",
+        "snore*1.2, night_breath_stop*1.5!, day_sleepy*1.0, not_rested*0.8",
+        "age>30", "попросите близкого понаблюдать дыхание во сне|не спите на спине|к сомнологу",
+        "0:112:0", "не садитесь за руль при сильной дневной сонливости"
+    ]);
+    KB_DEFS.push([
+        "restless_legs", "Синдром беспокойных ног", "physical", false, "G25.8", "сомнолог",
+        "Неприятные ощущения в ногах вечером и желание шевелить ими — часто мешает засыпать.",
+        "restless_legs*1.5!, insomnia*0.5, fatigue*0.3",
+        "", "прогуляйтесь вечером|уберите кофе после 14:00|к сомнологу или неврологу",
+        "0:58:0", "не принимайте снотворное без врача"
+    ]);
+    KB_DEFS.push([
+        "chronic_fatigue", "Хроническая усталость", "physical", false, "G93.3", "терапевт",
+        "Усталость не проходит после отдыха, плохой сон и снижение сил — нужно исключить причины.",
+        "chronic_fatigue*1.4!, fatigue*0.8, concentration*0.5, not_rested*0.5",
+        "", "начните с анализов крови и щитовидной железы|настройте сон|постепенно возвращайте нагрузку|к врачу",
+        "0:112:0", "не пытайтесь «перетерпеть» и тренироваться через силу"
+    ]);
+    KB_DEFS.push([
+        "pms", "ПМС", "physical", false, "N94.3", "гинеколог",
+        "Настроение и тело меняются за неделю до месячных, и симптомы повторяются каждый цикл.",
+        "irritability*0.8!, mood_swings*0.8, breast_pain*0.8, bloating*0.6",
+        "sex:f|age<45", "ведите календарь симптомов|двигайтесь каждый день|если сильно мешает — к гинекологу",
+        "0:112:0", "не списывайте на гормоны любой дискомфорт"
+    ]);
+    KB_DEFS.push([
+        "dysmenorrhea", "Болезненные месячные", "physical", false, "N94.6", "гинеколог",
+        "Спастическая боль внизу живота в первые дни цикла с тошнотой и слабостью.",
+        "period_pain*1.4!, nausea*0.3, lower_belly*0.8, headache*0.2",
+        "sex:f|age<45", "тепло на живот|безрецептурное обезболивающее по инструкции|к гинекологу, если боль мешает жить",
+        "0:112:0", "не терпите боль, если она останавливает вашу жизнь"
+    ]);
+    KB_DEFS.push([
+        "menopause", "Климакс", "physical", false, "N95", "гинеколог",
+        "Приливы, нарушение сна и перепады настроения в возрасте около 45–55 — типичная картина.",
+        "hot_flashes*1.2!, mood_swings*0.6, insomnia*0.4, sweat_night*0.6",
+        "sex:f|age>40", "ведите дневник приливов|уберите горячие напитки вечером|к гинекологу за обсуждением терапии",
+        "0:112:0", "не меняйте себе гормональную терапию самостоятельно"
+    ]);
+    KB_DEFS.push([
+        "allergy", "Аллергия", "physical", false, "T78", "аллерголог",
+        "Реакция на цветение или пищу с зудом и покраснением — вероятна аллергия.",
+        "itching*1.2!, rash*1.0, sneezing*0.6, itch_eyes*0.8, runny_nose*0.5",
+        "red:allergy_breath", "примите антигистаминное по инструкции|избегайте контакта|при отёке горла — 112",
+        "0:112:0", "не проверяйте аллергены самостоятельно"
+    ]);
+    KB_DEFS.push([
+        "urticaria", "Крапивница", "physical", false, "L50", "дерматолог",
+        "Волдыри, похожие на ожоги крапивы, с сильным зудом — реакция кожи на раздражитель.",
+        "urticaria*1.5!, itching*1.2, rash*0.6",
+        "red:allergy_breath", "прохладный компресс|антигистаминное по инструкции|при затруднении дыхания — 112",
+        "0:112:0", "не расчёсывайте и не обливайтесь горячей водой"
+    ]);
+    KB_DEFS.push([
+        "conjunctivitis", "Конъюнктивит", "physical", false, "H10", "офтальмолог",
+        "Покраснение глаз с отделяемым и зудом — чаще всего воспаление конъюнктивы.",
+        "eye_red*1.4!, eye_discharge*1.0, itch_eyes*0.8",
+        "", "не трогайте глаза грязными руками|своё полотенце|к врачу за каплями",
+        "0:112:0", "не капайте чужие капли"
+    ]);
+    KB_DEFS.push([
+        "stye", "Ячмень", "physical", false, "H00", "офтальмолог",
+        "Болезненная шишка на веке с покраснением — чаще всего ячмень.",
+        "eye_lid_bump*1.5!, eye_red*0.6, eye_discharge*0.4",
+        "", "тёплый компресс 10 минут 3 раза в день|не сдавливайте|к врачу, если не проходит за неделю",
+        "0:112:0", "не прокалывайте гнойник"
+    ]);
+    KB_DEFS.push([
+        "dry_eye", "Синдром сухого глаза", "physical", false, "H04.1", "офтальмолог",
+        "Жжение и «песок» в глазах после экрана — характерно для сухого глаза.",
+        "eye_dry*1.5!, itch_eyes*0.5, vision_blur*0.3",
+        "", "делайте паузы за экраном|моргайте чаще|увлажняющие капли обсудите с врачом",
+        "0:58:0", "не поддерживайте глаза «работающими» каплями без врача"
+    ]);
+    KB_DEFS.push([
+        "caries", "Кариес", "physical", false, "K02", "стоматолог",
+        "Ночная пульсирующая боль и реакция на сладкое — частые признаки кариеса.",
+        "tooth_pain*1.5!, cold_sensitive_teeth*1.0",
+        "", "чистите зубы 2 раза в день|избегайте сладкого на ночь|к стоматологу",
+        "0:112:0", "не прикладывайте обезболивающее прямо на десну"
+    ]);
+    KB_DEFS.push([
+        "gingivitis", "Гингивит", "physical", false, "K05", "стоматолог",
+        "Кровоточивость дёсен при чистке зубов — повод к стоматологу.",
+        "gums_blood*1.5!, tooth_pain*0.3",
+        "", "мягкая щётка|чистите аккуратно, но регулярно|к стоматологу на чистку",
+        "0:58:0", "не бросайте чистку из-за крови"
+    ]);
+    KB_DEFS.push([
+        "herpes", "Герпес", "physical", false, "B00", "терапевт",
+        "Покалывание и пузырьки на губе перед простудой — типичная герпесная инфекция.",
+        "herpes_lips*1.5!, mouth_sores*0.6",
+        "", "держите чистую кожу|не целуйтесь и не трогайте пузырьки|противовирусная мазь по инструкции",
+        "0:58:0", "не ковыряйте корку"
+    ]);
+    KB_DEFS.push([
+        "fungus", "Грибок кожи или ногтей", "physical", false, "B35", "дерматолог",
+        "Зуд и шелушение между пальцами ног или изменение ногтя — вероятна грибковая инфекция.",
+        "fungus_skin*1.5!, itch_feet*1.0, nail_changes*0.8, rash*0.3",
+        "", "держите кожу сухой|меняйте носки ежедневно|своё полотенце|к дерматологу",
+        "0:58:0", "не используйте чужие противогрибковые препараты"
+    ]);
+    KB_DEFS.push([
+        "dermatitis", "Дерматит", "physical", false, "L30", "дерматолог",
+        "Шелушение и зуд в ответ на контакт с бытовой химией или косметикой.",
+        "dry_skin*1.0, rash*1.0!, itching*1.0, red_patches*0.8",
+        "", "уберите новый порошок или крем|прохладный компресс|нейтральный крем|к дерматологу",
+        "0:58:0", "не расчёсывайте кожу"
+    ]);
+    KB_DEFS.push([
+        "eczema", "Экзема", "physical", false, "L20", "дерматолог",
+        "Сухие зудящие пятна, которые то проходят, то возвращаются — характерно для экзематозной кожи.",
+        "eczema_skin*1.5!, itching*1.2, dry_skin*1.0, cracks_hints*0.6",
+        "", "увлажняйте кожу|не принимайте горячий душ|одежда из мягких тканей|к дерматологу",
+        "0:58:0", "не используйте гормональные мази без врача"
+    ]);
+    KB_DEFS.push([
+        "acne", "Акне", "physical", false, "L70", "дерматолог",
+        "Высыпания на лице и спине с жирностью кожи — частая проблема, которая решается с врачом.",
+        "rash*1.5!, itching*0.8, red_patches*0.6",
+        "age<30", "умывайтесь мягким средством 2 раза в день|не выдавливайте|не пробуйте 5 новых средств сразу|к дерматологу",
+        "0:58:0", "не давите воспаления"
+    ]);
+    KB_DEFS.push([
+        "depression", "Депрессивный эпизод", "mental", false, "F32–F33", "психиатр или психотерапевт",
+        "Подавленное настроение и потеря интереса в течение 2 недель и дольше — основная картина депрессии. Это лечится.",
+        "low_mood*1.4!, anhedonia*1.4!, fatigue*1.0, insomnia*0.9, concentration*0.8, guilt*0.7, hopelessness*0.9, apathy*0.8, appetite_lost*0.5, empty*0",
+        "dur:d3", "не оставайтесь один — расскажите близкому|к психотерапевту или психиатру: это обычный приём, а не «слабость»|двигайтесь понемногу каждый день|если мысли о вреде себе — звоните 112",
+        "0:112:0", "не ждите «перетерпится» и не начинайте медикаменты без врача"
+    ]);
+    KB_DEFS.push([
+        "dysthymia", "Дистимия (хроническая подавленность)", "mental", false, "F34.1", "психотерапевт",
+        "Долгая, тянущаяся месяцами подавленность без яркого эпизода, но с постоянной нехваткой радости.",
+        "low_mood*1.2!, apathy*0.7, anhedonia*0.6, fatigue*0.4, hopelessness*0.4",
+        "dur:m1", "психотерапия — обычно первый шаг|ведите заметки о настроении|не изолируйтесь|к специалисту",
+        "0:112:0", "не считайте это «характером»"
+    ]);
+    KB_DEFS.push([
+        "gad", "Генерализованная тревожность", "mental", false, "F41.1", "психотерапевт",
+        "Постоянное напряжение и тревога о разном в течение недель, сложно расслабиться даже без повода.",
+        "anxiety*1.2!, worry_many*0.9, tension*0.8, concentration*0.5, insomnia*0.4, irritability*0.4",
+        "dur:d3", "дыхательное упражнение 4–6 (вдох 4, выдох 6) 3 минуты|ограничьте кофе|психотерапия хорошо помогает|если сильно мешает жить — к врачу",
+        "0:112:0", "не пейте алкоголь, чтобы «успокоиться»"
+    ]);
+    KB_DEFS.push([
+        "panic_disorder", "Панические атаки", "mental", false, "F41.0", "психотерапевт",
+        "Внезапные приступы сильного страха с сердцебиением и нехваткой воздуха, страх повторения.",
+        "panic*1.5!, fear*1.0, palpitations*0.8, dyspnea*0.6, dizziness*0.4, sweat_note*0",
+        "", "напомните: это очень неприятно, но не смертельно|медленное дыхание|избегайте места, где было страшно, постепенно возвращайтесь туда|к психотерапевту",
+        "0:112:0", "не заводите привычку ходить везде с «спасательной» таблеткой без врача"
+    ]);
+    KB_DEFS.push([
+        "social_anxiety", "Социальная тревожность", "mental", false, "F40.1", "психотерапевт",
+        "Сильное волнение перед выступлениями, знакомствами и звонками с мыслями о оценке другими.",
+        "social_fear*1.5!, anxiety*0.8, fear*0.6, avoid_note*0",
+        "", "сначала маленькие шаги: 1 звонок или вопрос в магазине|написайте, чего боитесь, и обсудите с психотерапевтом|не избегайте полностью",
+        "0:112:0", "не убеждайте себя, что «просто стеснительный» — с этим работают"
+    ]);
+    KB_DEFS.push([
+        "ocd", "ОКР (навязчивые мысли и действия)", "mental", false, "F42", "психотерапевт",
+        "Повторяющиеся пугающие мысли и ритуалы проверок или мытья, чтобы уменьшить тревогу.",
+        "obsessive_thoughts*1.5!, rituals*1.4, anxiety*0.7, fear*0.5",
+        "", "пробуйте откладывать ритуал на 2 минуты|записывайте мысли и реакцию|к психотерапевту (КПТ)",
+        "0:112:0", "не пытайтесь «выгнать» мысль силой — это усиливает её"
+    ]);
+    KB_DEFS.push([
+        "ptsd", "ПТСР (посттравматическое состояние)", "mental", false, "F43.1", "психотерапевт",
+        "Флешбэки, ночные кошмары и избегание после тяжёлого события — телесная реакция на пережитую опасность.",
+        "flashbacks*1.5!, nightmares*1.0, fear*0.6, tension*0.6, avoidance_note*0",
+        "", "назовите три предмета вокруг, когда накрывает|не оставайтесь один в тяжести|к специалисту по травме — это существует",
+        "0:112:0", "не «пересказывайте» травму себе снова и снова без поддержки"
+    ]);
+    KB_DEFS.push([
+        "acute_stress", "Острая стрессовая реакция", "mental", false, "F43.0", "психотерапевт",
+        "После тяжелого события — шок, пустота, слёзы, бессонница. Чаще всего это проходит, но требует поддержки.",
+        "tension*0.8, tearful*0.8!, insomnia*0.6, anxiety*0.6, numbness*0.5",
+        "dur:d1", "позвоните близкому и скажите, что случилось|не принимайте важных решений сутки|если состояние не улучшается 2 недели — к специалисту",
+        "0:112:0", "не оставайтесь в одиночестве с шоком"
+    ]);
+    KB_DEFS.push([
+        "burnout_psy", "Выгорание", "mental", false, "F43.8", "психотерапевт",
+        "Истощение от долгой нагрузки: нет сил, всё раздражает, работа кажется бессмысленной.",
+        "burnout*1.5!, fatigue*0.8, anhedonia*0.6, irritability*0.6, concentration*0.5, sleep_note*0",
+        "", "сократите хотя бы одну нагрузку на 2 недели|обсудите реальные обязанности с руководителем|смените фокус: что восстанавливает вас|к психотерапевту",
+        "0:112:0", "не берите ещё больше задач «на силе воли»"
+    ]);
+    KB_DEFS.push([
+        "adaptation", "Расстройство адаптации", "mental", false, "F43.2", "психотерапевт",
+        "Симптомы появились в течение месяца после серьёзного изменения (переезд, развод, увольнение).",
+        "low_mood*0.9!, anxiety*0.9, tearful*0.5, insomnia*0.4",
+        "dur:d3", "обсудите, что изменилось и что вы потеряли|сохраняйте рутину и сон|поддержка близких|к специалисту, если не улучшается «к месяцу»",
+        "0:112:0", "не сравнивайте себя с другими «сильными» людьми"
+    ]);
+    KB_DEFS.push([
+        "bipolar_manic", "Биполярное расстройство — подъём", "mental", false, "F31.0–F31.2", "психиатр",
+        "Подъём с малым сном, повышенной активностью и разговорами, с растущей тратой денег.",
+        "mood_high*1.5!, not_need_sleep*1.3, irritability*0.7, elevated_activity*0.8",
+        "", "просите близких помогать скуплями и решениями|сократите траты и ночную активность|к психиатру — важно вовремя",
+        "0:112:0", "не принимайте важных решений на пике подъёма"
+    ]);
+    KB_DEFS.push([
+        "bipolar_depressive", "Биполярное расстройство — спад", "mental", false, "F31.3–F31.4", "психиатр",
+        "Длительная подавленность, когда раньше случался обратный подъём, — нужно обсудить с психиатром.",
+        "low_mood*1.3!, apathy*0.7, fatigue*0.5, anhedonia*0.5",
+        "", "к психиатру: важно, чтобы врач знал и о прошлых подъёмах|не начинайте терапию самостоятельно",
+        "0:112:0", "не используйте алкоголь и стимуляторы как выход"
+    ]);
+    KB_DEFS.push([
+        "insomnia_psy", "Инсомния (бессонница)", "mental", false, "F51.0", "сомнолог",
+        "Сложно засыпать или просыпаетесь ночью и не можете уснуть — сон перестаёт восстанавливать.",
+        "insomnia*1.5!, early_wake*1.0, not_rested*1.0, day_sleepy*0.6, anxiety*0.3",
+        "dur:d3", "вставайте в одно и то же время|уберите телефон за час до сна|если не спится 20 минут — встаньте и подождите|к сомнологу",
+        "0:112:0", "не лежите в постели часами, пытаясь уснуть"
+    ]);
+    KB_DEFS.push([
+        "anorexia", "Растройство пищевого поведения — ограничение", "mental", false, "F50.0–F50.1", "психотерапевт",
+        "Страх набрать вес и жёсткие ограничения еды, которые уже влияют на здоровье.",
+        "strict_eating*1.4!, body_hate*1.2, weight_loss*0.9, fatigue*0.5",
+        "", "не оставайтесь с этим в одиночку|сходите к психотерапевту, который работает с eat-расстройствами|не выясняйте истины в зеркале|врачу обязательно",
+        "0:112:0", "не садитесь на «ещё stricter» диету"
+    ]);
+    KB_DEFS.push([
+        "bulimia", "Расстройство пищевого поведения — приступы и очищения", "mental", false, "F50.2", "психотерапевт",
+        "Приступы переедания с последующей жаждой «исправить» — стыд и цикл, который важно разорвать с помощью.",
+        "binge*1.3!, purge*1.4, body_hate*0.9, shame*0.6",
+        "", "старайтесь не оставаться с этим один|психотерапия (КПТ) помогает|запишите триггеры приступов|делайте маленькие шаги",
+        "0:112:0", "не превращайте «срыв» в наказание себе"
+    ]);
+    KB_DEFS.push([
+        "bed", "Переедание как расстройство", "mental", false, "F50.8", "психотерапевт",
+        "Приступы, когда едите быстро и много, не ощущая вкуса, а потом чувствуете тяжесть и вину.",
+        "binge*1.4!, overeating_stress*0.9, shame*0.5, weight_gain*0.4",
+        "", "елкайте регулярно, не пропускайте|не держите дома «запретные» запасы|психотерапевт или программ помощи|не стыдите себя",
+        "0:112:0", "не переходите к голоданию после приступа"
+    ]);
+    KB_DEFS.push([
+        "alcohol_dep", "Зависимость от алкоголя", "mental", false, "F10", "нарколог",
+        "Регулярное употребление, нарастание дозы или желание выпить утром — так выглядит зависимость.",
+        "cravings*1.2!, alcohol_hint*1.0, tremor*0.6, insomnia*0.4, irritability*0.4",
+        "", "обсудите с наркологом, не снимайте «похмелье» новой дозой|не бросайти резко без врача, если пьёте ежедневно|к специалисту",
+        "0:112:0", "не бросайте в одиночку при сильной зависимости — это опасно"
+    ]);
+    KB_DEFS.push([
+        "nicotine_dep", "Зависимость от никотина", "mental", false, "F17", "нарколог",
+        "Тяга к сигаретам, раздражение без них и неудачные попытки бросить.",
+        "cravings*1.0!, irritability*0.6, anxiety*0.4",
+        "", "выберите дату отказа и уберите привычные триггеры|обсудите с врачом вспомогательные средства|каждая попытка — шаг вперёд",
+        "0:112:0", "не курите «одну» на стадии удержания"
+    ]);
+    KB_DEFS.push([
+        "gaming_dep", "Игровая зависимость", "mental", false, "F63.0", "психотерапевт",
+        "Игры или соцсети забрали сон, работу и живые контакты, а без них тревожно.",
+        "isolation*0.6!, insomnia*0.5, concentration*0.4, procrastination*0.5",
+        "", "определите часы без экрана|сделайте зону для сна без телефона|к психотерапевту, если не контролируется",
+        "0:112:0", "не пытайтесь просто «завязать навсегда за один день» без плана"
+    ]);
+    KB_DEFS.push([
+        "procrastination_psy", "Прокрастинация", "mental", false, "Z73", "психотерапевт",
+        "Откладывание важных дел до последнего с постоянным чувством вины — поведенческий паттерн, а не лень.",
+        "procrastination*1.4!, concentration*0.5, guilt*0.5, anxious_note*0",
+        "", "делите задачу на 5-минутные части|начинайте с самой маленькой|записать, что именно вызывает страх|к психотерапевту",
+        "0:112:0", "не наказывайте себя за каждый срыв"
+    ]);
+    KB_DEFS.push([
+        "codependency", "Созависимость", "mental", false, "Z63", "психотерапевт",
+        "Ваша жизнь вращается вокруг другого человека, забыты свои потребности, появляется обида и вина.",
+        "isolation*0.5, guilt*0.6!, anxiety*0.5, burnout*0.4",
+        "", "назовите одно своё желание на месяц|обсудите границы с психотерапевтом|не решайте все проблемы другого",
+        "0:112:0", "не спасайте — это не работа"
+    ]);
+    KB_DEFS.push([
+        "grief", "Горе и утрата", "mental", false, "F43.2", "психотерапевт",
+        "После потери — тоска, слёзы и пустота. Это нормальная реакция, но ей нужна поддержка.",
+        "tearful*1.2!, emptiness*1.0, low_mood*1.0, insomnia*0.5",
+        "", "позвольте себе горевать и говорить о человеке|не ставьте сроков «когда надо прийти в себя»|если совсем нет сил и мыслей о вреде — 112|к психологу",
+        "0:112:0", "не заглушайте боль алкоголем"
+    ]);
+    KB_DEFS.push([
+        "adhd_like", "Дефицит внимания / СДВГ (для проверки)", "mental", false, "F90", "психиатр",
+        "Сложно закончить начатое, отвлекаетесь, забываете — если это всегда, а не только в стрессе.",
+        "concentration*1.3!, procrastination*0.6, forgetfulness*1.0, fidgety*0.6",
+        "", "попробуйте короткие блоки работы с таймером|записывайте задачи|обсудите с психиатром/психотерапевтом",
+        "0:112:0", "не путайте это с ленью — это другая история"
+    ]);
+    KB_DEFS.push([
+        "self_harm_psy", "Самоповреждение (требуется помощь сейчас)", "mental", true, "X60–X84", "скорую помощь",
+        "Желание причинить себе вред — сигнал, что сейчас нужна поддержка, а не одиночество.",
+        "self_harm*1.5!, emptiness*0.6, hopelessness*0.8",
+        "red:self_harm", "не оставайтесь один|звоните 112 или 8-800-2000-122|уберите от себя всё, чем можно пораниться|это не позор — так бывает",
+        "0:112:0", "не держите это в себе"
+    ]);
+    KB_DEFS.push([
+        "suicidal_ideation", "Мысли о том, чтобы не жить (нужна помощь сейчас)", "mental", true, "R45", "скорую помощь",
+        "Если появляются мысли о смерти или «мне лучше исчезнуть» — это состояние, в котором нужна помощь прямо сейчас.",
+        "suicidal*1.5!, hopelessness*0.8, emptiness*0.5",
+        "red:suicidal", "позвоните 112 или 8-800-100-49-94|не оставайтесь один|вы не обязаны справляться в одиночку|это проходит с помощью",
+        "0:112:0", "не оставайтесь в одиночестве с этим"
+    ]);
+    KB_DEFS.push([
+        "sleep_hygiene", "Нарушения гигиены сна", "mental", false, "Z72.4", "сомнолог",
+        "Долгий экран, кофе вечером и беспорядочный режим часто мешают сну сильнее, чем кажется.",
+        "insomnia*1.2!, phone_night*1.0, late_note*0.5, day_sleepy*0.4",
+        "", "ложитесь и вставайте в одно и то же время|уберите кофе после 14:00|экран за час до сна|спальня прохладная и тёмная",
+        "0:58:0", "не пытайтесь «доспать» до обеда"
+    ]);
+
+/**
+ * ЧАСТЬ 9: стили новой вкладки «Здоровье» (тёмный терминал, акцент var(--amber)).
+ */
+    function kbCss() {
+        if (CSS_KB) return CSS_KB;
+        var A = [
+            '.h2-card{margin:0 0 10px;padding:11px 11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-panel);font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;color:var(--text)}',
+            '.h2-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}',
+            '.h2-title{font-size:12px;letter-spacing:.12em;color:var(--amber)}',
+            '.h2-sub{font-size:9px;letter-spacing:.08em;color:var(--ash)}',
+            '.h2-privacy{font-size:9px;color:var(--ash-dim,#5b564d);line-height:1.4;margin-top:6px}',
+            '.h2-micro{font-size:9px;letter-spacing:.06em;color:var(--ash)}',
+            '.h2-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}',
+            '.h2-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}',
+            '.h2-btn{flex:1;min-height:38px;padding:8px 10px;border-radius:8px;border:1px solid var(--line-bright,#464035);background:transparent;color:var(--text);font-family:inherit;font-size:10px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}',
+            '.h2-btn:hover{border-color:var(--amber)}',
+            '.h2-btn[disabled]{opacity:.45}',
+            '.h2-btn-main{border-color:var(--amber);background:rgba(226,190,125,.12);color:var(--amber-bright,#f5dfb0)}',
+            '.h2-btn-ghost{color:var(--ash)}',
+            '.h2-btn-dangerline{border-color:#d96b43;color:#ffb59b}',
+            '.h2-fld{display:flex;flex-direction:column;gap:4px;font-size:9px;letter-spacing:.08em;color:var(--ash);margin-top:8px}',
+            '.h2-input{width:100%;box-sizing:border-box;padding:8px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg-panel-2,#151519);color:var(--text);font-family:inherit;font-size:11px}',
+            '.h2-input:focus{outline:none;border-color:var(--amber)}',
+            'textarea.h2-input{min-height:64px;resize:vertical}',
+            '.h2-empty{padding:12px 8px;font-size:10px;color:var(--ash);text-align:center;line-height:1.5}',
+            '.h2-groups,.h2-kb-groups,.h2-kb-chips,.h2-kb-syms{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+            '.h2-grp,.h2-chip-k{padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ash);font-family:inherit;font-size:9px;cursor:pointer}',
+            '.h2-grp.on,.h2-chip-k.on{border-color:var(--amber);color:var(--amber)}',
+            '.h2-kb-groups{padding-bottom:2px}',
+            '.h2-sympick,.h2-kb-syms{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:260px;overflow:auto}',
+            '.h2-sym,.h2-sym2{padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--text);font-family:inherit;font-size:10px;cursor:pointer;line-height:1.3;text-align:left}',
+            '.h2-sym.on,.h2-sym2.on{border-color:var(--amber);color:var(--amber-bright,#f5dfb0);background:rgba(226,190,125,.1)}',
+            '.h2-sym.red,.h2-sym2.red{border-color:#5c3124}',
+            '.h2-sym.mind,.h2-sym2.mind{color:#cfc6ff}',
+            '.h2-sym.mind.on,.h2-sym2.mind.on{color:#efe9ff}',
+            '.h2-kb-picked{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+            '.h2-picked{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border:1px solid var(--amber-dim,#7d6945);border-radius:6px;font-size:10px;color:var(--amber-bright,#f5dfb0);background:transparent;font-family:inherit;cursor:pointer}',
+            '.h2-kb-run{width:100%;margin-top:12px;min-height:46px;font-size:12px;letter-spacing:.12em}',
+            '.h2-kb-runhint{font-size:9px;color:var(--ash);text-align:center;margin-top:6px}',
+            '.h2-kbhead .h2-title{font-size:13px}',
+            '.h2-kbstate{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg-panel-2,#151519);font-size:11px;line-height:1.5}',
+            '.h2-step-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}',
+            '.h2-step-n{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--amber-dim,#7d6945);border-radius:50%;font-size:9px;color:var(--amber)}',
+            '.h2-step-t{font-size:11px;letter-spacing:.1em;color:var(--amber)}',
+            '.h2-step-s{font-size:9px;color:var(--ash)}',
+            '.h2-kbsum{margin-top:8px;padding:8px 10px;border-left:2px solid var(--amber);font-size:11px;line-height:1.5;color:var(--text)}',
+            '.h2-kb-pair{display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px}',
+            '.h2-kbcard{border:1px solid var(--line-bright,#464035);border-radius:10px;padding:10px;background:rgba(226,190,125,.04)}',
+            '.h2-kbcard.urgent{border-color:#d96b43;background:rgba(217,107,67,.08)}',
+            '.h2-kbcard.mental{border-color:#6f5fc4;background:rgba(111,95,196,.08)}',
+            '.h2-kbcard-sys{font-size:9px;letter-spacing:.14em;color:var(--ash)}',
+            '.h2-kbcard-name{font-size:13px;line-height:1.35;color:var(--amber-bright,#f5dfb0);margin-top:4px}',
+            '.h2-kbcard.mental .h2-kbcard-name{color:#ded6ff}',
+            '.h2-kbconf{margin-top:6px;font-size:10px;display:flex;gap:8px;align-items:baseline}',
+            '.h2-kbconf .w{letter-spacing:.06em}',
+            '.h2-kbconf .p{color:var(--ash);font-size:9px}',
+            '.h2-bars{display:inline-flex;gap:2px;margin-left:5px}',
+            '.h2-bars i{display:inline-block;width:3px;height:8px;background:var(--line-bright,#464035)}',
+            '.h2-bars i.on{background:var(--amber)}',
+            '.h2-why{margin-top:6px;font-size:10px;line-height:1.5;color:var(--text);opacity:.9}',
+            '.h2-kbmeta{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:9px;color:var(--ash);letter-spacing:.05em}',
+            '.h2-do{margin-top:6px;font-size:10px;line-height:1.5}',
+            '.h2-do ol{margin:4px 0 0 16px;padding:0}',
+            '.h2-do li{margin:2px 0}',
+            '.h2-doctor{margin-top:6px;font-size:9px;letter-spacing:.04em;color:var(--ash)}',
+            '.h2-note{margin-top:6px;font-size:9px;line-height:1.5;color:var(--ash)}',
+            '.h2-kbmini{margin-top:10px;display:flex;flex-direction:column;gap:6px}',
+            '.h2-kbmini-row{border:1px solid var(--line);border-radius:8px;padding:7px 9px;cursor:pointer}',
+            '.h2-kbmini-row .k{font-size:11px;color:var(--text)}',
+            '.h2-kbmini-row .s{font-size:9px;color:var(--ash);margin-top:2px}',
+            '.h2-sos{border:2px solid #d96b43;border-radius:10px;padding:12px;margin-top:8px;background:rgba(217,107,67,.12)}',
+            '.h2-sos-t{font-size:12px;letter-spacing:.06em;color:#ffb59b;line-height:1.4}',
+            '.h2-sos-w{font-size:11px;line-height:1.5;margin-top:6px;color:var(--text)}',
+            '.h2-sos-num{font-size:26px;letter-spacing:.1em;margin-top:8px;color:var(--amber-bright,#f5dfb0)}',
+            '.h2-sos-ph{margin-top:8px;display:flex;flex-direction:column;gap:4px;font-size:10px}',
+            '.h2-sos-row{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border:1px solid rgba(217,107,67,.4);border-radius:6px}',
+            '.h2-sos-row b{color:var(--amber-bright,#f5dfb0)}',
+            '.h2-kburgen{border:1px solid #d96b43;border-radius:10px;padding:10px;background:rgba(217,107,67,.1);margin-top:8px}',
+            '.h2-kburgen-t{font-size:11px;letter-spacing:.1em;color:#ffb59b}',
+            '.h2-kburgen .w{font-size:10px;line-height:1.5;margin-top:4px}',
+            '.h2-kbcheck{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--line);cursor:pointer}',
+            '.h2-kbcheck:last-child{border-bottom:none}',
+            '.h2-kbcheck input{margin-top:2px;accent-color:#e2be7d}',
+            '.h2-kbcheck .n{font-size:10px;color:var(--ash);min-width:14px}',
+            '.h2-kbcheck .t{font-size:11px;line-height:1.45}',
+            '.h2-kbcheck.on .t{color:var(--ash);text-decoration:line-through}',
+            '.h2-kbrep{margin-top:8px;display:flex;flex-direction:column;gap:4px}',
+            '.h2-kbrep-row{display:flex;justify-content:space-between;gap:8px;font-size:10px;padding:4px 0;border-bottom:1px dashed var(--line)}',
+            '.h2-kbrep-row .n{color:var(--text)}',
+            '.h2-kbrep-row .c{color:var(--amber)}',
+            '.h2-kbrep-row .r{color:#ffb59b}',
+            '.h2-entry{position:relative;border:1px solid var(--line);border-radius:8px;padding:8px 9px;margin-top:8px}',
+            '.h2-entry-top{display:flex;justify-content:space-between;font-size:9px;color:var(--ash)}',
+            '.h2-entry-items{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}',
+            '.h2-entry-temp{color:var(--amber)}',
+            '.h2-tag{display:inline-flex;align-items:center;gap:3px;padding:3px 6px;border:1px solid var(--line-bright,#464035);border-radius:5px;font-size:9px}',
+            '.h2-tag.danger{border-color:#d96b43;color:#ffb59b}',
+            '.h2-memo{margin-top:6px;font-size:10px;line-height:1.45;color:var(--ash);white-space:pre-wrap;word-break:break-word}',
+            '.h2-del{position:absolute;top:6px;right:6px;border:none;background:transparent;color:var(--ash);font-size:11px;cursor:pointer}',
+            '.h2-selected{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}',
+            '.h2-pickrow{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10px}',
+            '.h2-pickrow .nm{flex:1}',
+            '.h2-pickrow .h2-input{width:auto;min-width:52px;padding:5px 6px;font-size:10px}',
+            '.h2-pickrow .rm{border:none;background:transparent;color:#d96b43;font-size:12px;cursor:pointer}',
+            '.h2-flag{border:2px solid #d96b43;border-radius:10px;padding:10px;margin:0 0 10px;background:rgba(217,107,67,.12);font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}',
+            '.h2-flag.soft{border-width:1px;background:rgba(217,107,67,.07)}',
+            '.h2-flag .t{font-size:11px;letter-spacing:.1em;color:#ffb59b}',
+            '.h2-flag .w{font-size:10px;line-height:1.5;margin-top:4px}',
+            '.h2-flag .sos{font-size:22px;letter-spacing:.1em;color:var(--amber-bright,#f5dfb0);margin-top:6px}',
+            '.h2-flag .tel{font-size:10px;color:var(--text)}',
+            '.h2-find{border:1px solid var(--line);border-radius:8px;padding:8px 9px;margin-top:8px}',
+            '.h2-find-h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}',
+            '.h2-find-t{font-size:12px;color:var(--amber-bright,#f5dfb0)}',
+            '.h2-conf{font-size:10px;color:var(--ash)}',
+            '.h2-stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}',
+            '.h2-stat{border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center}',
+            '.h2-stat .v{font-size:15px;color:var(--amber)}',
+            '.h2-stat .k{font-size:8px;letter-spacing:.08em;color:var(--ash);margin-top:2px}',
+            '.h2-repeat-row{display:flex;justify-content:space-between;gap:8px;font-size:10px;padding:4px 0;border-bottom:1px dashed var(--line)}',
+            '.h2-repeat-row .n{color:var(--text)}',
+            '.h2-repeat-row .d{color:var(--ash)}',
+            '.h2-disc{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}',
+            '.h2-disc-t{font-size:9px;letter-spacing:.12em;color:var(--amber)}',
+            '.h2-disc-w{font-size:10px;line-height:1.5;color:var(--ash);margin-top:3px}',
+            '.h2-emerg{position:fixed;inset:0;z-index:90;background:rgba(5,5,7,.97);display:flex;flex-direction:column;justify-content:center;padding:24px;text-align:center;font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}',
+            '.h2-emerg-t{font-size:12px;letter-spacing:.14em;color:#ffb59b}',
+            '.h2-emerg-n{font-size:56px;letter-spacing:.08em;color:var(--amber-bright,#f5dfb0);margin:10px 0}',
+            '.h2-emerg-w{font-size:11px;line-height:1.5;color:var(--text)}',
+            '.h2-emerg-ph{margin:12px 0;display:flex;flex-direction:column;gap:6px;font-size:11px}',
+            '.h2-emerg-ph div{display:flex;justify-content:space-between;gap:10px;border:1px solid var(--line-bright,#464035);border-radius:6px;padding:6px 8px}',
+            '.h2-legacy{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}',
+            '@media (min-width:480px){.h2-kb-pair{grid-template-columns:1fr 1fr}}'
+        ];
+        CSS_KB = A.join("\n");
+        return CSS_KB;
+    }
+
+    var CSS = "";
+    var CSS_KB = "";
 
     var TAB = { OVERVIEW: "overview", PICK: "pick", ANALYSIS: "analysis" };
-
     var UI = {
-        tab: TAB.OVERVIEW,       // 'overview' | 'pick' | 'analysis'
-        search: "",              // строка поиска на экране выбора
-        group: "",               // быстрая группа
-        selected: {},            // { sid: { level, duration, flag } } — черновик записи
-        draft: { date: "", memo: "", temp: "" },
-        lastAnalysis: null,      // результаты analyze() для показа
-        dedupe: null,            // { date, missing: [] } — предложение
-        infoOpen: {},            // раскрытые блоки
+        tab: TAB.OVERVIEW,
+        search: "",
+        group: "",
+        selected: {},
+        draft: { date: "", memo: "", temp: "", editId: "" },
+        lastAnalysis: null,
+        dedupe: null,
+        infoOpen: {},
         coachFlash: "",
-        lastRender: 0
+        lastRender: ""
     };
-
     var DOM = { panel: null, lastHtml: "", listeners: false };
 
+    function doc() {
+        try { if (window.document) return window.document; } catch (e) {}
+        var dd = null;
+        try { dd = document; } catch (e) { dd = null; }
+        return dd;
+    }
+
+    function byId(id) {
+        try {
+            var d = doc();
+            if (d && typeof d.getElementById === "function") return d.getElementById(id);
+        } catch (e) {}
+        return null;
+    }
+
+    function panelEl() {
+        try {
+            var d = doc();
+            if (d && typeof d.querySelector === "function") {
+                var p = d.querySelector("#health2-panel");
+                if (p) return p;
+            }
+        } catch (e) {}
+        return byId("health2-panel") || DOM.panel;
+    }
+
     function resetDraft() {
-        UI.selected = {};
-        UI.draft = { date: todayStr(), memo: "", temp: "" };
+        UI.draft = { date: todayStr(), memo: "", temp: "", editId: "" };
     }
 
     function selectedCount() {
-        var n = 0;
-        for (var k in UI.selected) if (Object.prototype.hasOwnProperty.call(UI.selected, k)) n++;
+        var n = 0, k;
+        for (k in UI.selected) if (Object.prototype.hasOwnProperty.call(UI.selected, k)) n++;
         return n;
     }
 
     function selectedList() {
-        var out = [];
-        for (var k in UI.selected) {
-            if (!Object.prototype.hasOwnProperty.call(UI.selected, k)) continue;
-            if (!SYM_BY_ID[k]) continue;
-            out.push(k);
-        }
-        out.sort(function (a, b) {
-            var sa = SYM_BY_ID[a], sb = SYM_BY_ID[b];
-            if (sa.sys !== sb.sys) return sa.sys === "body" ? -1 : 1;
-            return 0;
-        });
+        var out = [], k;
+        for (k in UI.selected) if (Object.prototype.hasOwnProperty.call(UI.selected, k)) out.push(k);
         return out;
     }
 
-    /* =================================================================
-       10. ВСПОМОГАТЕЛЬНЫЕ ЭЛЕМЕНТЫ РАЗМЕТКИ
-       ================================================================= */
-
     function levelBars(level) {
-        var h = '<span class="lv">';
-        for (var i = 1; i <= 5; i++) h += '<i class="' + (i <= level ? "on" : "") + '"></i>';
-        return h + "</span>";
+        var n = intClamp(level, 1, 5, 3), h = '<span class="h2-bars" aria-hidden="true">';
+        for (var i = 1; i <= 5; i++) h += '<i class="' + (i <= n ? "on" : "") + '"></i>';
+        return h + '</span>';
     }
 
     function confBars(score) {
-        var on = Math.round(clamp(score, 0, 100) / 10);
-        if (on < 1 && score > 0) on = 1;
-        var h = '<span class="h2-bars">';
-        for (var i = 1; i <= 10; i++) h += '<i class="' + (i <= on ? "on" : "") + '"></i>';
-        return h + "</span>";
+        var n = intClamp(Math.round(num(score, 0) / 20), 0, 5), h = '<span class="h2-bars h2-bars-c" aria-hidden="true">';
+        for (var i = 1; i <= 5; i++) h += '<i class="' + (i <= n ? "on" : "") + '"></i>';
+        return h + '</span>';
     }
 
-    function chipHtml(sid, selected) {
-        var s = symSys(sid);
-        var cls = "h2-chip" + (selected ? " on" : "") + (isDangerSym(sid) ? " danger" : "");
-        var sidSafe = /^[a-z0-9_]{1,40}$/.test(sid) ? sid : "";
-        if (!sidSafe) return "";
-        return '<button type="button" class="' + cls + '" data-act="toggle-sym" data-sid="' + sidSafe + '" ' +
-            'aria-pressed="' + (selected ? "true" : "false") + '">' +
-            (s === "mind" ? '<span style="opacity:.7;">PSY</span> ' : '') +
-            '<span class="bx">' + (selected ? "✓" : "") + "</span>" + esc(symName(sid)) + "</button>";
+    function chipHtml(sid, on) {
+        var s = SYM_BY_ID[sid];
+        if (!s) return "";
+        return '<button type="button" class="h2-sym' + (on ? " on" : "") + (s.danger ? " red" : "") +
+            (s.sys === "mind" ? " mind" : "") + '" data-act="toggle-sym" data-sid="' + esc(sid) + '">' + esc(s.name) + '</button>';
     }
-
-    /* =================================================================
-       11. ЭКРАНЫ
-       ================================================================= */
 
     function privacyHtml() {
-        return '<div class="h2-privacy">' +
-            '<b>Хранится только у вас и никому не передаётся.</b> Журнал лежит в вашем сохранении ' +
-            'приложения (устройство и ваш аккаунт). Это <b>не</b> медицинская карта и не диагноз — ' +
-            'только ваши наблюдения, на которые смотрит врач.' +
-            '</div>';
+        return '<div class="h2-privacy">Данные хранятся только на этом устройстве. Ничего не отправляется.</div>';
+    }
+
+    function disclaimerHtml() {
+        return '<div class="h2-disc"><div class="h2-disc-t">ЭТО НЕ ДИАГНОЗ</div>' +
+            '<div class="h2-disc-w">' + esc(KB_DISCLAIMER) + '</div></div>';
+    }
+
+    function backRowHtml() {
+        return '<div class="h2-row" style="margin-top:8px;"><button type="button" class="h2-btn h2-btn-ghost g" data-act="back-overview">НАЗАД</button></div>';
     }
 
     function overviewHtml(st) {
-        var today = todayStr();
-        var todayRecs = [], i;
-        for (i = 0; i < st.symptoms.length; i++) if (st.symptoms[i].date === today) todayRecs.push(st.symptoms[i]);
-        var summary = buildSummary(st.symptoms);
-        var coachOpen = st.coachTasks.filter(function (t) { return !t.done; }).length;
-        var h = [];
-
+        var h = [], recs = st.symptoms, i;
+        var summary = buildSummary(recs);
+        var todayRecs = [];
+        for (i = 0; i < recs.length; i++) if (recs[i].date === todayStr()) todayRecs.push(recs[i]);
         h.push('<div class="h2-card">');
-        h.push('<div class="h2-head"><span class="h2-title">ЖУРНАЛ СИМПТОМОВ</span>' +
-            '<span class="h2-sub">' + esc(st.symptoms.length) + " " +
-            pluralRu(st.symptoms.length, "запись", "записи", "записей") + '</span></div>');
-        h.push('<div class="h2-micro" style="margin-bottom:8px;">Отметь, что не так с телом и психикой. ' +
-            'Повторяющиеся симптомы складываются в выводы большего веса.</div>');
-        h.push('<button type="button" class="h2-btn h2-btn-danger" data-act="open-pick">У МЕНЯ ПРОБЛЕМА</button>');
-        h.push('<div class="h2-row" style="margin-top:8px;">');
-        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="open-pick-today">ДОПИСАТЬ ЗА СЕГОДНЯ</button>');
-        h.push('<button type="button" class="h2-btn g" data-act="open-analysis">АНАЛИЗ ОРГАНИЗМА</button>');
-        h.push('</div>');
-        if (coachOpen) {
-            h.push('<div class="h2-micro" style="margin-top:8px; color:var(--amber);">В ПЛАНЕ У КОУЧА: ' +
-                coachOpen + " " + pluralRu(coachOpen, "задача", "задачи", "задач") + '</div>');
-        }
-        h.push('</div>');
-
+        h.push('<div class="h2-head"><span class="h2-title">ЖУРНАЛ</span><span class="h2-sub">' +
+            (recs.length ? "ЗАПИСЕЙ: " + recs.length : "ПОКА ПУСТО") + '</span></div>');
         h.push(privacyHtml());
-
-        // красные флаги видны сразу при открытии вкладки, а не только в анализе
-        var early = analyze(st);
-        if (early.redFlags && early.redFlags.length) {
-            h.push(redFlagsHtml(early.redFlags));
+        h.push('<div class="h2-row" style="margin-top:10px;">');
+        h.push('<button type="button" class="h2-btn h2-btn-main g" data-act="open-pick">У МЕНЯ ПРОБЛЕМА</button>');
+        h.push('</div>');
+        if (todayRecs.length) {
+            h.push('<div class="h2-row" style="margin-top:6px;">');
+            h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="open-pick-today">ДОПИСАТЬ ЗА СЕГОДНЯ</button>');
+            h.push('</div>');
         }
-        if (hasSelfHarmFlag(early.redFlags)) h.push(selfHarmHtml());
-
-        // сводка за 30 дней
-        h.push(summaryHtml(summary, st.symptoms, todayRecs.length));
-
-        // история
-        h.push(historyHtml(st.symptoms));
-
-        // дисклеймер есть и на журнале, а не только на экране анализа
+        h.push('<div class="h2-row" style="margin-top:6px;">');
+        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="open-analysis">РАЗБОР ЖУРНАЛА</button>');
+        h.push('</div>');
+        h.push('</div>');
+        if (recs.length) {
+            var early = redFlagList(buildContext(st), st);
+            if (early.length) h.push(redFlagsHtml(early, false));
+            if (hasSelfHarmFlag(early)) h.push(selfHarmHtml());
+        }
+        h.push(summaryHtml(summary, todayRecs.length));
+        h.push(historyHtml(recs));
         h.push(disclaimerHtml());
         return h.join("");
     }
 
-    function summaryHtml(summary, records, todayCount) {
-        var h = [];
+    function summaryHtml(summary, todayCount) {
+        var h = [], total = 0, n = 0, i;
         h.push('<div class="h2-card">');
-        h.push('<div class="h2-head"><span class="h2-title">СВОДКА ЗА ' + WINDOW_DAYS + " ДНЕЙ</span>" +
-            '<span class="h2-sub">СЕГОДНЯ: ' + todayCount + '</span></div>');
-        var total = 0, avg = 0, n = 0, i;
-        for (i = 0; i < summary.symptoms.length; i++) {
-            total += summary.symptoms[i].sumLevel;
-            n += summary.symptoms[i].days;
-        }
-        avg = n ? Math.round((total / n) * 10) / 10 : 0;
+        h.push('<div class="h2-head"><span class="h2-title">СВОДКА ЗА ' + WINDOW_DAYS + ' ДНЕЙ</span><span class="h2-sub">СЕГОДНЯ: ' +
+            todayCount + '</span></div>');
+        for (i = 0; i < summary.symptoms.length; i++) { total += summary.symptoms[i].sumLevel; n += summary.symptoms[i].days; }
+        var avg = n ? Math.round((total / n) * 10) / 10 : 0;
         h.push('<div class="h2-stat-grid">');
         h.push('<div class="h2-stat"><div class="v">' + summary.records + '</div><div class="k">ЗАПИСЕЙ</div></div>');
-        h.push('<div class="h2-stat"><div class="v">' + summary.symptoms.length + '</div><div class="k">РАЗНЫХ СИМПТОМОВ</div></div>');
+        h.push('<div class="h2-stat"><div class="v">' + summary.symptoms.length + '</div><div class="k">СИМПТОМОВ</div></div>');
         h.push('<div class="h2-stat"><div class="v">' + (avg || "—") + '</div><div class="k">СРЕДНЯЯ СИЛА</div></div>');
         h.push('</div>');
         if (!summary.records) {
-            h.push('<div class="h2-empty">Пока нет записей за ' + WINDOW_DAYS + ' дней. ' +
-                'Нажми «У МЕНЯ ПРОБЛЕМА» — даже одна запись уже что-то значит.</div>');
+            h.push('<div class="h2-empty">Пока нет записей за ' + WINDOW_DAYS + ' дней.</div>');
         } else {
-            h.push(weekChartHtml(weeklyCounts(records)));
-            h.push(intensityChartHtml(summary.symptoms));
             if (summary.repeated.length) {
-                h.push('<div class="h2-micro" style="margin:8px 0 4px; color:var(--amber-dim);">ПОВТОРЯЮТСЯ (3+ ДНЯ)</div>');
-                for (i = 0; i < summary.repeated.length && i < 10; i++) {
+                h.push('<div class="h2-micro" style="margin:8px 0 4px; color:var(--amber-dim);">ПОВТОРЯЮТСЯ</div>');
+                for (i = 0; i < summary.repeated.length && i < 8; i++) {
                     var s = summary.repeated[i];
-                    h.push('<div class="h2-repeat-row">' +
-                        '<span class="n">' + esc(symName(s.sid)) + '</span>' +
-                        '<span class="d">' + s.days + " " + pluralRu(s.days, "день", "дня", "дней") + '</span>' +
-                        '<span class="avg">сила ' + esc(s.avgLevel) + '</span></div>');
+                    h.push('<div class="h2-repeat-row"><span class="n">' + esc(symName(s.sid)) + '</span><span class="d">' +
+                        s.days + ' ' + pluralRu(s.days, "день", "дня", "дней") + '</span></div>');
                 }
             }
-            var trend = trendText(records);
-            if (trend) h.push('<div class="h2-trend">' + esc(trend) + '</div>');
         }
         h.push('</div>');
         return h.join("");
     }
 
-    /* SVG без внешних ресурсов: столбики частоты по неделям. */
-    function weekChartHtml(weeks) {
-        var W = 300, H = 76, pad = 4, gap = 6;
-        var max = 1, i;
-        for (i = 0; i < weeks.length; i++) if (weeks[i].count > max) max = weeks[i].count;
-        var bw = (W - pad * 2 - gap * (weeks.length - 1)) / weeks.length;
-        var svg = '<svg class="h2-chart" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="Частота записей по неделям">';
-        for (i = 0; i < weeks.length; i++) {
-            var bh = Math.round((H - 18) * (weeks[i].count / max));
-            if (weeks[i].count > 0 && bh < 2) bh = 2;
-            var x = pad + i * (bw + gap);
-            var y = H - 14 - bh;
-            svg += '<rect class="h2-chart-bar' + (i === weeks.length - 1 ? " hi" : "") + '" x="' + Math.round(x) +
-                '" y="' + y + '" width="' + Math.round(bw) + '" height="' + bh + '"></rect>';
-            if (weeks[i].count) {
-                svg += '<text class="h2-chart-val" x="' + Math.round(x + bw / 2) + '" y="' + (y - 2) +
-                    '" text-anchor="middle">' + weeks[i].count + '</text>';
-            }
-            svg += '<text class="h2-chart-lbl" x="' + Math.round(x + bw / 2) + '" y="' + (H - 4) +
-                '" text-anchor="middle">' + esc(weeks[i].label) + '</text>';
-        }
-        svg += "</svg>";
-        return '<div class="h2-micro" style="color:var(--amber-dim);">ЧАСТОТА: ЗАПИСЕЙ В НЕДЕЛЮ (6 НЕДЕЛЬ)</div>' + svg;
-    }
-
-    /* Горизонтальные полосы: средняя интенсивность симптомов. */
-    function intensityChartHtml(symList) {
-        if (!symList.length) return "";
-        var W = 300, rowH = 16, top = 4;
-        var list = symList.slice(0, CHART_INT);
-        var H = top * 2 + list.length * rowH;
-        var labelW = 118, barW = W - labelW - 24;
-        var svg = '<svg class="h2-chart" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img" aria-label="Средняя интенсивность симптомов">';
-        for (var i = 0; i < list.length; i++) {
-            var s = list[i];
-            var y = top + i * rowH;
-            var name = symName(s.sid);
-            if (name.length > 18) name = name.slice(0, 17) + "…";
-            var w = Math.max(2, Math.round(barW * (s.avgLevel / 5)));
-            svg += '<text class="h2-chart-lbl" x="0" y="' + (y + 11) + '">' + esc(name) + '</text>';
-            svg += '<rect class="h2-chart-bar' + (s.avgLevel >= 4 ? " hi" : "") + '" x="' + labelW + '" y="' + (y + 3) +
-                '" width="' + w + '" height="8"></rect>';
-            svg += '<text class="h2-chart-val" x="' + (W - 2) + '" y="' + (y + 11) + '" text-anchor="end">' + esc(s.avgLevel) + '</text>';
-        }
-        svg += "</svg>";
-        return '<div class="h2-micro" style="color:var(--amber-dim);margin-top:6px;">СРЕДНЯЯ СИЛА (1–5) ЗА ' + WINDOW_DAYS + ' ДНЕЙ</div>' + svg;
-    }
-
-    function trendText(records) {
-        var a = windowFrom(records, 7), b = windowFrom(records, 14).filter(function (r) {
-            return (daysBetween(r.date, todayStr()) || 0) >= 7;
-        });
-        if (a.length === 0 && b.length === 0) return "";
-        if (b.length === 0) return "";
-        var d = a.length - b.length;
-        if (d > 1) return "За последнюю неделю записей больше, чем за предыдущую: " + a.length + " против " + b.length + ".";
-        if (d < -1) return "За последнюю неделю записей меньше, чем за предыдущую: " + a.length + " против " + b.length + ". Это хороший знак.";
-        return "Последние две недели по нагрузке примерно одинаковые: " + a.length + " и " + b.length + " записей.";
-    }
-
     function historyHtml(records) {
-        var h = [];
+        var h = [], i;
         h.push('<div class="h2-card">');
         h.push('<div class="h2-head"><span class="h2-title">ИСТОРИЯ</span><span class="h2-sub">' +
             (records.length ? "ВСЕГО " + records.length : "ПУСТО") + '</span></div>');
-        if (!records.length) {
-            h.push('<div class="h2-empty">Здесь появятся твои записи. Начинать проще с одного симптома.</div>');
-        } else {
-            var shown = 0;
-            for (var i = 0; i < records.length && shown < MAX_SESSIONS_SHOWN; i++) {
-                var r = records[i];
-                shown++;
-                h.push(entryHtml(r));
-            }
-            if (records.length > MAX_SESSIONS_SHOWN) {
-                h.push('<div class="h2-micro" style="text-align:center;">Показаны последние ' + MAX_SESSIONS_SHOWN + ' из ' + records.length + '</div>');
-            }
-        }
+        if (!records.length) h.push('<div class="h2-empty">Здесь появятся записи о самочувствии.</div>');
+        for (i = 0; i < records.length && i < MAX_SESSIONS_SHOWN; i++) h.push(entryHtml(records[i]));
         h.push('</div>');
         return h.join("");
     }
 
     function entryHtml(r) {
-        var idSafe = ID_RE.test(r.id) ? r.id : "";
-        if (!idSafe) return "";
-        var h = [];
-        h.push('<div class="h2-entry-wrap"><div class="h2-entry">');
+        if (!r || !ID_RE.test(String(r.id || ""))) return "";
+        var h = [], i;
+        h.push('<div class="h2-entry">');
         h.push('<div class="h2-entry-top"><span class="h2-entry-date">' + esc(fmtDay(r.date)) + '</span>');
         if (r.temp != null) h.push('<span class="h2-entry-temp">t ' + esc(formatTemp(r.temp)) + '</span>');
-        h.push('</div>');
-        h.push('<div class="h2-entry-items">');
-        for (var i = 0; i < r.items.length; i++) {
-            var it = r.items[i];
-            h.push('<span class="h2-tag' + (isDangerSym(it.sid) ? " danger" : "") + '">' +
-                '<span>' + esc(symName(it.sid)) + '</span>' + levelBars(it.level) + '</span>');
+        h.push('</div><div class="h2-entry-items">');
+        for (i = 0; i < r.items.length; i++) {
+            h.push('<span class="h2-tag' + (isDangerSym(r.items[i].sid) ? " danger" : "") + '">' + esc(symName(r.items[i].sid)) +
+                levelBars(r.items[i].level) + '</span>');
         }
         h.push('</div>');
         if (r.memo) h.push('<div class="h2-memo">' + esc(r.memo) + '</div>');
-        h.push('<div class="h2-del"><button type="button" data-act="del-entry" data-id="' + idSafe +
-            '" aria-label="Удалить запись">✕</button></div>');
-        h.push('</div></div>');
+        h.push('<button type="button" class="h2-del" data-act="del-entry" data-id="' + esc(r.id) + '" aria-label="Удалить">✕</button>');
+        h.push('</div>');
         return h.join("");
     }
 
@@ -1964,83 +3011,6 @@
         return String(Math.round(n * 10) / 10).replace(".", ",");
     }
 
-    /* --- экран выбора симптомов --- */
-
-    function pickHtml() {
-        var h = [];
-        h.push('<div class="h2-card">');
-        h.push('<div class="h2-head"><span class="h2-title">У МЕНЯ ПРОБЛЕМА</span>' +
-            '<span class="h2-sub">ВЫБРАНО: ' + selectedCount() + '</span></div>');
-
-        // поиск
-        h.push('<label class="h2-fld"><span>ПОИСК СИМПТОМА</span>' +
-            '<input class="h2-input" type="text" data-inp="search" value="' + esc(UI.search) +
-            '" placeholder="например: голова, тошнота, тревога" autocomplete="off"></label>');
-
-        // быстрые группы
-        h.push('<div class="h2-groups">');
-        h.push('<button type="button" class="h2-grp' + (!UI.group ? " on" : "") + '" data-act="group" data-group="">ВСЕ<span class="n">' +
-            SYMPTOMS.length + '</span></button>');
-        for (var g = 0; g < GROUPS.length; g++) {
-            var cnt = countInGroup(GROUPS[g].id);
-            h.push('<button type="button" class="h2-grp' + (UI.group === GROUPS[g].id ? " on" : "") +
-                '" data-act="group" data-group="' + GROUPS[g].id + '">' + esc(GROUPS[g].label) +
-                '<span class="n">' + cnt + '</span></button>');
-        }
-        h.push('</div>');
-
-        // список симптомов
-        var list = filterSymptoms(UI.search, UI.group);
-        h.push('<div class="h2-sympick">');
-        if (!list.length) {
-            h.push('<div class="h2-empty">Ничего не нашлось. Попробуй короче: «голова», «сон», «страх».' +
-                (selectedCount() ? "<br>Выбранные уже набраны — они ниже." : "") + '</div>');
-        }
-        for (var i = 0; i < list.length; i++) {
-            h.push(chipHtml(list[i], !!UI.selected[list[i]]));
-        }
-        h.push('</div>');
-
-        // выбранные с интенсивностью и длительностью
-        var sel = selectedList();
-        if (sel.length) {
-            h.push('<div class="h2-selected">');
-            h.push('<div class="h2-micro" style="color:var(--amber-dim);margin-bottom:4px;">НАБРАНО — ОЦЕНИ СИЛУ (1–5) И ДЛИТЕЛЬНОСТЬ</div>');
-            for (var k = 0; k < sel.length; k++) {
-                var sid = sel[k];
-                var d = UI.selected[sid];
-                if (!d || !SYM_BY_ID[sid]) continue;
-                h.push(pickRowHtml(sid, d));
-            }
-            h.push('</div>');
-        } else {
-            h.push('<div class="h2-empty">Пока ничего не выбрано. Нажми на симптом выше.</div>');
-        }
-
-        // поля записи
-        h.push('<div class="h2-grid2" style="margin-top:10px;">');
-        h.push('<label class="h2-fld"><span>ДАТА</span><input class="h2-input" type="date" data-inp="date" value="' +
-            esc(UI.draft.date) + '"></label>');
-        h.push('<label class="h2-fld"><span>ТЕМПЕРАТУРА, °C</span><input class="h2-input" type="number" inputmode="decimal" ' +
-            'step="0.1" min="30" max="45" data-inp="temp" value="' + esc(UI.draft.temp) + '" placeholder="необязательно"></label>');
-        h.push('</div>');
-        h.push('<label class="h2-fld" style="margin-top:6px;"><span>ЗАМЕТКА (' + esc(UI.draft.memo.length) + "/" + MAX_MEMO + ')</span>' +
-            '<textarea class="h2-input" data-inp="memo" maxlength="' + MAX_MEMO + '" ' +
-            'placeholder="Что было: время, еда, сон, что-то новое">' + esc(UI.draft.memo) + '</textarea></label>');
-
-        h.push('<div class="h2-row" style="margin-top:10px;">');
-        h.push('<button type="button" class="h2-btn h2-btn-main g" data-act="save-entry"' +
-            (selectedCount() ? "" : " disabled") + '>ЗАПИСАТЬ</button>');
-        h.push('</div>');
-        h.push('<div class="h2-row" style="margin-top:6px;">');
-        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="back-overview">НАЗАД</button>');
-        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="clear-sel"' +
-            (selectedCount() ? "" : " disabled") + '>СБРОСИТЬ</button>');
-        h.push('</div>');
-        h.push('</div>');
-        return h.join("");
-    }
-
     function countInGroup(gid) {
         var n = 0;
         for (var i = 0; i < SYMPTOMS.length; i++) if (SYMPTOMS[i].group === gid) n++;
@@ -2048,297 +3018,210 @@
     }
 
     function filterSymptoms(query, group) {
-        var q = normSearch(query);
-        var out = [];
-        for (var i = 0; i < SYMPTOMS.length; i++) {
-            var s = SYMPTOMS[i];
-            if (group && s.group !== group) continue;
+        var q = normSearch(query), out = [], i, s;
+        for (i = 0; i < SYMPTOMS.length; i++) {
+            s = SYMPTOMS[i];
+            if (group) {
+                if (group === "body" && s.sys !== "body") continue;
+                else if (group === "mind" && s.sys !== "mind") continue;
+                else if (group !== "body" && group !== "mind" && s.group !== group) continue;
+            }
             if (q && normSearch(s.name).indexOf(q) === -1) continue;
             out.push(s.id);
         }
         return out;
     }
 
-    function pickRowHtml(sid, d) {
-        var s = SYM_BY_ID[sid];
-        var sidSafe = /^[a-z0-9_]{1,40}$/.test(sid) ? sid : "";
-        if (!sidSafe) return "";
-        var h = [];
-        h.push('<div class="h2-pickrow' + (s.danger ? " danger" : "") + '">');
-        h.push('<span class="nm">' + esc(s.name) + '</span>');
-        h.push('<select class="h2-input" data-sel="level" data-sid="' + sidSafe + '" aria-label="Сила симптома">');
-        for (var l = 1; l <= 5; l++) {
-            h.push('<option value="' + l + '"' + (num(d.level, 3) === l ? " selected" : "") + '>' + l + '</option>');
+    function pickHtml() {
+        var h = [], i, list, sel = selectedList();
+        h.push('<div class="h2-card">');
+        h.push('<div class="h2-head"><span class="h2-title">У МЕНЯ ПРОБЛЕМА</span><span class="h2-sub">ВЫБРАНО: ' + selectedCount() + '</span></div>');
+        h.push('<label class="h2-fld" style="display:block;"><span>ПОИСК</span>' +
+            '<input class="h2-input" type="text" data-inp="search" value="' + esc(UI.search) + '" placeholder="голова, тошнота, тревога" autocomplete="off"></label>');
+        h.push('<div class="h2-groups"><button type="button" class="h2-grp' + (!UI.group ? " on" : "") +
+            '" data-act="group" data-group="">ВСЕ</button>');
+        for (i = 0; i < GROUPS.length; i++) {
+            h.push('<button type="button" class="h2-grp' + (UI.group === GROUPS[i].id ? " on" : "") +
+                '" data-act="group" data-group="' + esc(GROUPS[i].id) + '">' + esc(GROUPS[i].label) + '</button>');
         }
-        h.push('</select>');
-        h.push('<select class="h2-input dur" data-sel="duration" data-sid="' + sidSafe + '" aria-label="Длительность">');
-        for (var k = 0; k < DURATIONS.length; k++) {
-            h.push('<option value="' + DURATIONS[k].id + '"' +
-                (d.duration === DURATIONS[k].id ? " selected" : "") + '>' + esc(DURATIONS[k].label) + '</option>');
+        h.push('</div>');
+        list = filterSymptoms(UI.search, UI.group);
+        h.push('<div class="h2-sympick">');
+        for (i = 0; i < list.length; i++) h.push(chipHtml(list[i], !!UI.selected[list[i]]));
+        h.push('</div>');
+        if (sel.length) {
+            h.push('<div class="h2-selected"><div class="h2-micro" style="margin-bottom:4px; color:var(--amber-dim);">СИЛА (1–5) И СКОЛЬКО ДЛИТСЯ</div>');
+            for (i = 0; i < sel.length; i++) {
+                var d = UI.selected[sel[i]];
+                h.push('<div class="h2-pickrow"><span class="nm">' + esc(symName(sel[i])) + '</span>');
+                h.push('<select class="h2-input" data-sel="level" data-sid="' + esc(sel[i]) + '">');
+                for (var l = 1; l <= 5; l++) h.push('<option value="' + l + '"' + (num(d.level, 3) === l ? " selected" : "") + '>' + l + '</option>');
+                h.push('</select>');
+                h.push('<select class="h2-input dur" data-sel="duration" data-sid="' + esc(sel[i]) + '">');
+                for (var k = 0; k < DURATIONS.length; k++) {
+                    h.push('<option value="' + DURATIONS[k].id + '"' + (d.duration === DURATIONS[k].id ? " selected" : "") + '>' +
+                        esc(DURATIONS[k].label) + '</option>');
+                }
+                h.push('</select>');
+                h.push('<button type="button" class="rm" data-act="remove-sym" data-sid="' + esc(sel[i]) + '" aria-label="Убрать">✕</button></div>');
+            }
+            h.push('</div>');
+        } else {
+            h.push('<div class="h2-empty">Пока ничего не выбрано. Нажмите на симптом выше.</div>');
         }
-        h.push('</select>');
-        h.push('<button type="button" class="rm" data-act="remove-sym" data-sid="' + sidSafe + '" aria-label="Убрать ' +
-            esc(s.name) + '">✕</button>');
+        h.push('<div class="h2-grid2">');
+        h.push('<label class="h2-fld"><span>ДАТА</span><input class="h2-input" type="date" data-inp="date" value="' + esc(UI.draft.date) + '"></label>');
+        h.push('<label class="h2-fld"><span>ТЕМПЕРАТУРА</span><input class="h2-input" type="number" inputmode="decimal" step="0.1" min="30" max="45" data-inp="temp" value="' +
+            esc(UI.draft.temp) + '" placeholder="необязательно"></label>');
+        h.push('</div>');
+        h.push('<label class="h2-fld" style="display:block;"><span>ЗАМЕТКА (' + esc(UI.draft.memo.length) + '/' + MAX_MEMO + ')</span>' +
+            '<textarea class="h2-input" data-inp="memo" maxlength="' + MAX_MEMO + '">' + esc(UI.draft.memo) + '</textarea></label>');
+        h.push('<div class="h2-row"><button type="button" class="h2-btn h2-btn-main g" data-act="save-entry"' +
+            (selectedCount() ? "" : " disabled") + '>ЗАПИСАТЬ</button></div>');
+        h.push('<div class="h2-row" style="margin-top:6px;">');
+        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="back-overview">НАЗАД</button>');
+        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="clear-sel"' + (selectedCount() ? "" : " disabled") + '>СБРОСИТЬ</button>');
+        h.push('</div>');
         h.push('</div>');
         return h.join("");
     }
 
-    /* --- экран анализа --- */
-
-    function redFlagsHtml(flags) {
-        var h = [];
-        h.push('<div class="h2-flag">');
+    function redFlagsHtml(flags, dark) {
+        var h = [], i;
+        h.push('<div class="h2-flag' + (dark ? "" : " soft") + '">');
         h.push('<div class="t">⚠ КРАСНЫЙ ФЛАГ</div>');
-        for (var i = 0; i < flags.length; i++) {
-            h.push('<div class="w"><b>' + esc(flags[i].title) + ".</b> " + esc(flags[i].why) + '</div>');
-        }
-        h.push('<div class="sos">НАБЕРИ 112</div>');
-        h.push('<div class="tel">Единый номер экстренных служб: <b>112</b></div>');
-        h.push('<div class="tel">Телефон доверия для детей, подростков и родителей: <b>8-800-2000-122</b> (бесплатно, круглосуточно)</div>');
-        h.push('<div class="h2-row" style="margin-top:8px;">');
-        h.push('<button type="button" class="h2-btn h2-btn-dangerline g" data-act="show-emergency">ПОКАЗАТЬ ЭКСТРЕННЫЙ ЭКРАН</button>');
-        h.push('</div>');
+        for (i = 0; i < flags.length; i++) h.push('<div class="w"><b>' + esc(flags[i].title) + '.</b> ' + esc(flags[i].why) + '</div>');
+        h.push('<div class="sos">112</div>');
+        h.push('<div class="tel">Бесплатно и круглосуточно: <b>8-800-2000-122</b></div>');
+        h.push('<button type="button" class="h2-btn h2-btn-dangerline g" data-act="show-emergency">ЭКСТРЕННЫЙ ЭКРАН</button>');
         h.push('</div>');
         return h.join("");
     }
 
     function hasSelfHarmFlag(flags) {
-        if (!flags || !flags.length) return false;
-        for (var i = 0; i < flags.length; i++) if (flags[i] && flags[i].id === "self_harm") return true;
+        for (var i = 0; i < arrOf(flags).length; i++) if (flags[i] && flags[i].id === "self_harm") return true;
         return false;
     }
 
     function selfHarmHtml() {
-        var h = [];
-        h.push('<div class="h2-flag">');
-        h.push('<div class="t">ЕСЛИ ВЫ ДУМАЕТЕ О ТОМ, ЧТОБЫ ПРИЧИНИТЬ СЕБЕ ВРЕД</div>');
-        h.push('<div class="w">Пожалуйста, не оставайтесь с этим один на один. Это не слабость и не повод себя винить — ' +
-            'это состояние, с которым можно справиться, и помощь есть прямо сейчас. Позвоните, даже если не знаете, что сказать: ' +
-            'специалисты на линии умеют слушать.</div>');
-        h.push('<div class="sos">112</div>');
-        h.push('<div class="tel">Телефон доверия: <b>8-800-2000-122</b> — бесплатно, круглосуточно, анонимно.</div>');
-        h.push('<div class="tel">Если вы за границей — наберите экстренный номер своей страны.</div>');
-        h.push('<div class="h2-row" style="margin-top:8px;">');
-        h.push('<button type="button" class="h2-btn h2-btn-dangerline g" data-act="show-emergency">ПОКАЗАТЬ ЭКСТРЕННЫЙ ЭКРАН</button>');
-        h.push('</div>');
-        h.push('</div>');
-        return h.join("");
+        return kbSosHtml({
+            title: "ЕСЛИ ЕСТЬ МЫСЛИ О ВРЕДЕ СЕБЕ — ЭТО НЕ СЛАБОСТЬ",
+            why: "Пожалуйста, не оставайтесь с этим один на один. Позвоните прямо сейчас — даже если не знаете, что сказать."
+        });
     }
 
-    function analysisHtml(st) {
-        var res = UI.lastAnalysis;
-        var h = [];
+    function analysisHtml() {
+        var res = UI.lastAnalysis, h = [];
         h.push('<div class="h2-card">');
-        h.push('<div class="h2-head"><span class="h2-title">АНАЛИЗ ОРГАНИЗМА</span><span class="h2-sub">ЗА ' +
-            RULE_WINDOW_DAYS + " ДНЕЙ // " + esc(res ? res.records : 0) + " ЗАП.</span></div>");
-
+        h.push('<div class="h2-head"><span class="h2-title">РАЗБОР ЖУРНАЛА</span><span class="h2-sub">' + RULE_WINDOW_DAYS + ' ДНЕЙ</span></div>');
         if (!res) {
-            h.push('<div class="h2-empty">Нажми «СЧИТАТЬ АНАЛИЗ», чтобы посмотреть, на что похожа картина твоих записей.</div>');
-            h.push('<button type="button" class="h2-btn h2-btn-main" data-act="run-analysis">СЧИТАТЬ АНАЛИЗ</button>');
-            h.push('</div>');
-            h.push(backRowHtml());
-            h.push(disclaimerHtml());
-            return h.join("");
-        }
-
-        if (res.redFlags && res.redFlags.length) h.push(redFlagsHtml(res.redFlags));
-        if (hasSelfHarmFlag(res.redFlags)) h.push(selfHarmHtml());
-
-        if (!res.enough) {
-            h.push('<div class="h2-find">');
-            h.push('<div class="h2-find-t">ДАННЫХ МАЛО ДЛЯ ВЫВОДОВ</div>');
-            h.push('<div class="h2-why">' + esc(res.message) + '</div>');
-            h.push('</div>');
-            h.push('<div class="h2-row" style="margin-top:8px;">');
-            h.push('<button type="button" class="h2-btn h2-btn-main g" data-act="open-pick">У МЕНЯ ПРОБЛЕМА</button>');
-            h.push('</div>');
+            h.push('<div class="h2-empty">Разбор ищет повторяющиеся сочетания симптомов за последние ' + RULE_WINDOW_DAYS + ' дней.</div>');
+        } else if (res.selfHarm) {
+            h.push(kbSosHtml(res.selfHarm));
+        } else if (!res.enough) {
+            h.push('<div class="h2-empty">' + esc(res.message || "Нужно немного больше записей.") + '</div>');
         } else {
-            h.push('<div class="h2-micro" style="margin-bottom:6px;">Записей: ' + esc(res.records) + " // дней в журнале: " +
-                esc(res.days) + '</div>');
-            if (res.message) {
-                h.push('<div class="h2-find"><div class="h2-why" style="margin-top:0;">' + esc(res.message) + '</div></div>');
-            }
-            // психология — НАВЕРХУ? Нет: сначала физика, как в ТЗ, потом психика.
-            h.push(sectionHtml("ФИЗИЧЕСКИЕ ВОЗМОЖНЫЕ", res.physical, "body", res.bodyEmptyHint));
-            h.push(sectionHtml("ПСИХОЛОГИЧЕСКИЕ ВОЗМОЖНЫЕ", res.psychological, "mind", res.mindEmptyHint));
-            h.push('<div class="h2-row" style="margin-top:6px;">');
-            h.push('<button type="button" class="h2-btn g" data-act="run-analysis">ПЕРЕСЧИТАТЬ</button>');
-            h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="open-pick">ДОПИСАТЬ СИМПТОМ</button>');
-            h.push('</div>');
+            h.push('<div class="h2-why">' + esc(res.summary) + '</div>');
+            for (var i = 0; i < res.physical.length; i++) h.push(findHtml(res.physical[i]));
+            for (var j = 0; j < res.mental.length; j++) h.push(findHtml(res.mental[j]));
         }
+        h.push('<div class="h2-row" style="margin-top:8px;"><button type="button" class="h2-btn g" data-act="run-analysis">ПЕРЕСЧИТАТЬ</button></div>');
         h.push('</div>');
         h.push(backRowHtml());
         h.push(disclaimerHtml());
         return h.join("");
     }
 
-    function sectionHtml(title, list, sys, emptyHint) {
+    function findHtml(f) {
+        if (!f) return "";
         var h = [];
-        h.push('<div class="h2-sec' + (sys === "mind" ? " h2-sec-mind" : "") + '">');
-        h.push('<div class="h2-sec-h"><span class="n">' + esc(title) + '</span><span class="c">' +
-            list.length + " " + pluralRu(list.length, "вывод", "вывода", "выводов") + '</span></div>');
-        if (!list.length) {
-            h.push('<div class="h2-empty">' + esc(emptyHint || "Устойчивых наборов нет. Это нормально: не каждый симптом складывается в картину.") + '</div>');
-        }
-        for (var i = 0; i < list.length; i++) {
-            h.push(findHtml(list[i], i));
-        }
-        h.push('</div>');
-        return h.join("");
-    }
-
-    function findHtml(f, idx) {
-        var h = [];
-        var ruleSafe = /^[a-z0-9_]{1,40}$/.test(f.id) ? f.id : "";
-        h.push('<div class="h2-find" data-find="' + esc(ruleSafe) + '">');
-        h.push('<div class="h2-find-h"><span class="h2-find-t">Возможно — ' + esc(f.title) + '</span>' +
-            '<span class="h2-conf">' + esc(f.confidence) + '<small>ИЗ 100</small></span></div>');
+        h.push('<div class="h2-find">');
+        h.push('<div class="h2-find-h"><span class="h2-find-t">' + esc(f.name || "") + '</span><span class="h2-conf">' +
+            esc(f.confidence || 0) + '</span></div>');
         h.push(confBars(f.confidence));
-        h.push('<div class="h2-micro" style="margin-top:4px;">' + esc(f.word) + '</div>');
-        // почему
-        var why = [], i, j;
-        for (i = 0; i < f.core.length; i++) {
-            var cd = f.core[i] && f.core[i].days ? f.core[i].days : 1;
-            why.push(symName(f.core[i].sid) + " (" + cd + " " + pluralRu(cd, "день", "дня", "дней") + ")");
+        h.push('<div class="h2-micro" style="margin-top:4px;">' + esc(kbWord(f.confidence)) + '</div>');
+        if (f.about) h.push('<div class="h2-why">' + esc(f.about) + '</div>');
+        if (f.matched && f.matched.length) {
+            var names = [];
+            for (var i = 0; i < f.matched.length; i++) names.push(symName(f.matched[i]));
+            h.push('<div class="h2-micro">СОВПАЛО: ' + esc(names.join(", ")) + '</div>');
         }
-        for (j = 0; j < f.extra.length; j++) {
-            why.push(symName(f.extra[j].sid));
+        if (f.advice && f.advice.length) {
+            h.push('<div class="h2-do"><ol>');
+            for (var k = 0; k < f.advice.length; k++) h.push('<li>' + esc(f.advice[k]) + '</li>');
+            h.push('</ol></div>');
         }
-        h.push('<div class="h2-why"><b>Почему так:</b> ' + why.map(esc).join(", ") +
-            (f.spanDays ? '. Наблюдается ' + esc(f.spanDays) + " " + pluralRu(f.spanDays, "день", "дня", "дней") : "") +
-            (f.streak >= 2 ? ", подряд " + esc(f.streak) + " " + pluralRu(f.streak, "день", "дня", "дней") : "") + '.</div>');
-        // уровень действия
-        h.push('<span class="h2-act ' + f.action.css + '">' + esc(actionLine(f)) + '</span>');
-        if (f.action !== ACTION.HOME && f.doctor) {
-            var d = DOCTOR_REC[f.doctor] || null;
-            h.push('<div class="h2-doctor">Записаться к: <b>' + esc(d ? d.who : f.doctor) + '</b>' +
-                (d && d.hint ? " — " + esc(d.hint) : "") + '</div>');
-        }
-        // что делать
-        h.push('<div class="h2-do"><div class="h2-do-h">ЧТО ДЕЛАТЬ</div><ol>');
-        for (var k = 0; k < f.steps.length; k++) h.push('<li>' + esc(f.steps[k]) + '</li>');
-        h.push('</ol></div>');
-        if (f.note) h.push('<div class="h2-note">' + esc(f.note) + '</div>');
-        var added = isRuleInPlan(ruleSafe);
-        h.push('<div class="h2-find-btns">');
-        h.push('<button type="button" class="h2-btn' + (added ? " h2-btn-ghost" : "") + '" data-act="coach" data-rule="' +
-            esc(ruleSafe) + '"' + (added ? " disabled" : "") + '>' +
-            (added ? "✓ УЖЕ В ПЛАНЕ КОУЧА" : "ДОБАВИТЬ В ПЛАН КОУЧА") + '</button>');
+        if (f.doctor) h.push('<div class="h2-doctor">ВРАЧ: <b>' + esc(DOCTOR_REC[f.doctor] ? DOCTOR_REC[f.doctor].who : f.doctor) + '</b></div>');
         h.push('</div>');
-        h.push('</div>');
-        return h.join("");
-    }
-
-    function actionLine(f) {
-        if (f.action === ACTION.DOCTOR) {
-            return "ЗАПИШИТЕСЬ К ВРАЧУ" + (f.doctor ? ": " + (DOCTOR_REC[f.doctor] ? DOCTOR_REC[f.doctor].who : f.doctor) : "");
-        }
-        if (f.action === ACTION.EMERGENCY) return "СРОЧНО К ВРАЧУ / ВЫЗВАТЬ НЕОТЛОЖКУ";
-        return "ДОМАШНИЕ МЕРЫ";
-    }
-
-    function backRowHtml() {
-        return '<div class="h2-row" style="margin-bottom:10px;">' +
-            '<button type="button" class="h2-btn h2-btn-ghost" data-act="back-overview">НАЗАД В ЖУРНАЛ</button></div>';
-    }
-
-    function disclaimerHtml() {
-        return '<div class="h2-disc">Это не диагноз. Решение принимает врач.<br>' +
-            '<span style="color:var(--ash);">Выводы — по вашим записям, с учётом повторяемости. Они не заменяют приём и не отменяют визит, ' +
-            'если вам плохо.</span></div>';
-    }
-
-    /* =================================================================
-       12. СБОРКА ПАНЕЛИ И РЕНДЕР
-       ================================================================= */
-
-    /* ВАЖНО: в основном скрипте index.html переменная document объявлена через
-       `var document = ...` (обёртка над реальным document), поэтому в области
-       видимости модуля имя `document` может означать не то, что ждёшь.
-       Берём настоящий объект строго из window. */
-    function doc() {
-        try {
-            var d = (typeof window !== "undefined" && window && window.document) ? window.document : null;
-            if (d && typeof d.getElementById === "function") return d;
-        } catch (e) { /* ниже — запасной путь */ }
-        try { return (typeof document !== "undefined" && document) ? document : null; } catch (e2) { return null; }
-    }
-    window.__H2DOCREF = doc;
-
-    function byId(id) {
-        try {
-            var d = doc();
-            if (!d || typeof d.getElementById !== "function") return null;
-            return d.getElementById(id) || null;
-        } catch (e) { return null; }
-    }
-
-    function panelEl() {
-        if (DOM.panel && DOM.panel.parentNode) return DOM.panel;
-        DOM.panel = byId("health2-panel");
-        return DOM.panel;
-    }
-
-    function buildHtml() {
-        var st;
-        try { st = normalizeState(getState()); } catch (e) { st = normalizeState(null); }
-        dedupeCheck(st);
-        var h = ['<div class="h2">'];
-        if (UI.tab === TAB.PICK) h.push(pickHtml());
-        else if (UI.tab === TAB.ANALYSIS) h.push(analysisHtml(st));
-        else h.push(overviewHtml(st));
-        h.push(emergencyOverlayHtml());
-        h.push('</div>');
-        try {
-            window.__H2DBG = { inside: 1 };
-            var ap = Object.getOwnPropertyDescriptor(window.__P, "addEventListener");
-            var as = Object.getOwnPropertyDescriptor(document.getElementById("view-health"), "addEventListener");
-            window.__H2DBG.aeP = ap ? (ap.value ? "fn" : "nofn") : "none";
-            window.__H2DBG.aeS = as ? (as.value ? "fn" : "nofn") : "none";
-            try { window.__H2DBG.cmp = (ap && as) ? (ap.value === as.value ? "same" : "diff") : "n/a"; } catch (e14) { window.__H2DBG.cmp = "threw:" + e14.message; }
-        } catch (e12) {}
         return h.join("");
     }
 
     function emergencyOverlayHtml() {
-        if (!UI.infoOpen.emergency) return "";
+        if (!objOf(UI.infoOpen).emergency) return "";
         var h = [];
-        h.push('<div class="h2-flag" style="padding:20px 12px; text-align:center; margin-top:10px;">');
-        h.push('<div class="t" style="font-family:\'Rajdhani\',sans-serif; font-size:28px;">112</div>');
-        h.push('<div class="w" style="font-size:11px; margin-top:8px;">Единый номер экстренных служб. Скажите адрес и что случилось.</div>');
-        h.push('<div class="tel" style="font-size:13px; margin-top:10px;">Телефон доверия: <b>8-800-2000-122</b></div>');
-        h.push('<div class="row" style="margin-top:10px;">');
-        h.push('<button type="button" class="h2-btn g" data-act="hide-emergency">СКРЫТЬ</button>');
+        h.push('<div class="h2-emerg">');
+        h.push('<div class="h2-emerg-t">ЭКСТРЕННЫЙ ЭКРАН</div>');
+        h.push('<div class="h2-emerg-n">112</div>');
+        h.push('<div class="h2-emerg-w">Единый номер экстренных служб. Позвоните, если есть опасность для жизни.</div>');
+        h.push('<div class="h2-emerg-ph">');
+        for (var i = 0; i < KB_PHONES.length; i++) {
+            h.push('<div><span>' + esc(KB_PHONES[i].what) + '</span><b>' + esc(KB_PHONES[i].tel) + '</b></div>');
+        }
         h.push('</div>');
+        h.push('<button type="button" class="h2-btn h2-btn-ghost g" data-act="hide-emergency">ВЕРНУТЬСЯ</button>');
         h.push('</div>');
         return h.join("");
     }
 
-    function render() {
-        var panel = ensurePanel() ? panelEl() : null;
-        if (!panel) return;
-        var html;
-        try {
-            html = buildHtml();
-        } catch (e) {
-            try { if (window.console && window.console.warn) window.console.warn("[health2] ошибка сборки разметки", e); } catch (e2) {}
-            html = '<div class="h2"><div class="h2-card"><div class="h2-empty">Не удалось построить панель здоровья. ' +
-                'Данные журнала не пострадали — обновите экран.</div></div></div>';
+    function buildHtml() {
+        var css = kbCss();
+        var st = normalizeState(getState());
+        var panel = panelEl();
+        if (panel) {
+            try {
+                var sec = byId("view-health");
+                if (sec && typeof sec.querySelector === "function") {
+                    if (!sec.id) sec.id = "view-health";
+                }
+            } catch (e) { /* нет секции — рисуем в панель */ }
         }
-        if (html === DOM.lastHtml) return;
-        DOM.lastHtml = html;
-        try { panel.innerHTML = html; } catch (e) { try { panel.innerHTML = ""; } catch (e2) {} }
-        UI.lastRender = now();
+        var h = [];
+        h.push('<style>' + kbCss() + '</style>');
+        h.push(kbHtml());
+        h.push('<div class="h2-legacy">');
+        if (UI.tab === TAB.PICK) h.push(pickHtml());
+        else if (UI.tab === TAB.ANALYSIS) h.push(analysisHtml());
+        else h.push(overviewHtml(st));
+        h.push('</div>');
+        h.push(emergencyOverlayHtml());
+        return h.join("");
     }
 
-    /* =================================================================
-       13. ДЕЙСТВИЯ
-       ================================================================= */
+
+    function render() {
+        var panel = panelEl();
+        try {
+            if (!panel) {
+                ensurePanel();
+                panel = panelEl();
+            }
+            if (!panel) return;
+            var html = buildHtml();
+            if (DOM.lastHtml === html && panel.innerHTML) return;
+            DOM.lastHtml = html;
+            panel.innerHTML = html;
+            UI.lastRender = html;
+        } catch (e) {
+            try {
+                if (panel) panel.innerHTML = '<div class="h2-card"><div class="h2-disc">Экран здоровья временно недоступен. Перезайдите на вкладку.</div></div>';
+            } catch (e2) { /* совсем ничего не можем */ }
+        }
+    }
+
+    /* ============ действия ============ */
 
     function toast(msg) {
-        try {
-            if (typeof window.showToast === "function") { window.showToast(msg); return; }
-        } catch (e) { /* тост не критичен */ }
+        try { if (typeof window.showToast === "function") { window.showToast(msg); return; } } catch (e) {}
         try { if (window.console && window.console.log) window.console.log("[health2] " + msg); } catch (e2) {}
     }
 
@@ -2350,12 +3233,11 @@
         try {
             if (name === "burst" && typeof window.burstParticles === "function") window.burstParticles();
             if (name === "error" && typeof window.playGentleError === "function") window.playGentleError();
-        } catch (e) { /* эффекты не должны ломать логику */ }
+        } catch (e) {}
     }
 
     function confirmBox(msg) {
-        try { return typeof window.confirm === "function" ? !!window.confirm(msg) : true; }
-        catch (e) { return true; }
+        try { return typeof window.confirm === "function" ? !!window.confirm(msg) : true; } catch (e) { return true; }
     }
 
     function openPick() {
@@ -2367,25 +3249,20 @@
         render();
     }
 
-    /* «Дописать за сегодня»: подгружаем сегодняшнюю запись в черновик,
-       чтобы не создавать вторую запись за тот же день (в истории лишний шум). */
     function openPickToday() {
-        var st = normalizeState(getState());
-        var today = todayStr();
+        var st = normalizeState(getState()), today = todayStr(), i, j, rec;
         resetDraft();
-        for (var i = 0; i < st.symptoms.length; i++) {
+        for (i = 0; i < st.symptoms.length; i++) {
             if (st.symptoms[i].date !== today) continue;
-            var rec = st.symptoms[i];
-            for (var j = 0; j < rec.items.length; j++) {
-                var it = rec.items[j];
-                UI.selected[it.sid] = { level: it.level, duration: it.duration, flag: it.flag || "" };
+            rec = st.symptoms[i];
+            for (j = 0; j < rec.items.length; j++) {
+                UI.selected[rec.items[j].sid] = { level: rec.items[j].level, duration: rec.items[j].duration, flag: rec.items[j].flag || "" };
             }
             UI.draft.memo = rec.memo || "";
             UI.draft.temp = rec.temp != null ? formatTemp(rec.temp) : "";
+            UI.draft.editId = rec.id;
             break;
         }
-        // повторное открытие редактирует ту же запись: запоминаем именно её
-        UI.draft.editId = todayRecordId(st, today);
         UI.tab = TAB.PICK;
         UI.search = "";
         UI.group = "";
@@ -2393,8 +3270,8 @@
         render();
     }
 
-    function todayRecordId(st, today) {
-        for (var i = 0; i < st.symptoms.length; i++) if (st.symptoms[i].date === today) return st.symptoms[i].id;
+    function todayRecordId(st) {
+        for (var i = 0; i < st.symptoms.length; i++) if (st.symptoms[i].date === todayStr()) return st.symptoms[i].id;
         return "";
     }
 
@@ -2402,7 +3279,7 @@
         if (!SYM_BY_ID[sid]) return;
         if (UI.selected[sid]) delete UI.selected[sid];
         else {
-            if (selectedCount() >= MAX_ITEMS) { toast("МАКСИМУМ " + MAX_ITEMS + " СИМПТОМОВ В ЗАПИСИ"); return; }
+            if (selectedCount() >= MAX_ITEMS) { toast("МАКСИМУМ " + MAX_ITEMS + " СИМПТОМОВ"); return; }
             UI.selected[sid] = { level: 3, duration: "d1", flag: "" };
         }
         click(540);
@@ -2419,37 +3296,29 @@
     function setSel(sid, key, value) {
         if (!UI.selected[sid]) return;
         if (key === "level") UI.selected[sid].level = intClamp(value, 1, 5, 3);
-        else if (key === "duration") {
-            if (DUR_MULT[value]) UI.selected[sid].duration = value;
-        } else if (key === "flag") {
-            UI.selected[sid].flag = startsWithFlag(value) ? value : "";
-        }
+        else if (key === "duration" && DUR_MULT[value]) UI.selected[sid].duration = value;
     }
 
     function saveEntry() {
-        var sel = selectedList();
-        if (!sel.length) { toast("ВЫБЕРИ ХОТЯ БЫ ОДИН СИМПТОМ"); sound("error"); return; }
-        var date = DATE_RE.test(UI.draft.date) && parseDay(UI.draft.date) ? UI.draft.date : todayStr();
+        var sel = selectedList(), i, temp = null, items = [], k;
+        if (!sel.length) { toast("ВЫБЕРИТЕ ХОТЯ БЫ ОДИН СИМПТОМ"); sound("error"); return; }
+        var date = DATE_RE.test(UI.draft.date) && dayNum(UI.draft.date) !== null ? UI.draft.date : todayStr();
         var tempRaw = String(UI.draft.temp || "").replace(",", ".").trim();
-        var temp = null;
         if (tempRaw !== "") {
             var t = num(tempRaw, null);
-            if (t === null || t < 30 || t > 45) { toast("ТЕМПЕРАТУРА: ЧИСЛО ОТ 30 ДО 45"); sound("error"); return; }
+            if (t === null || t < 30 || t > 45) { toast("ТЕМПЕРАТУРА: ОТ 30 ДО 45"); sound("error"); return; }
             temp = Math.round(t * 10) / 10;
         }
-        var items = [];
-        for (var i = 0; i < sel.length; i++) {
+        for (i = 0; i < sel.length; i++) {
             var d = UI.selected[sel[i]];
-            items.push({ sid: sel[i], level: intClamp(d.level, 1, 5, 3), duration: DUR_MULT[d.duration] ? d.duration : "d1", flag: startsWithFlag(d.flag) ? d.flag : "" });
+            items.push({ sid: sel[i], level: intClamp(d.level, 1, 5, 3), duration: DUR_MULT[d.duration] ? d.duration : "d1", flag: "" });
         }
         var st = normalizeState(getState());
         var memo = txt(String(UI.draft.memo || ""), MAX_MEMO);
-        var editId = UI.draft.editId || "";
-        var updated = false;
+        var editId = UI.draft.editId || "", updated = false;
         if (editId) {
-            for (var k = 0; k < st.symptoms.length; k++) {
+            for (k = 0; k < st.symptoms.length; k++) {
                 if (st.symptoms[k].id === editId) {
-                    st.symptoms[k].date = date;
                     st.symptoms[k].items = items;
                     st.symptoms[k].memo = memo;
                     st.symptoms[k].temp = temp;
@@ -2460,48 +3329,37 @@
             }
         }
         if (!updated) {
-            st.symptoms.unshift({
-                id: makeId("s"),
-                date: date,
-                items: items,
-                memo: memo,
-                temp: temp,
-                at: now()
-            });
+            st.symptoms.unshift({ id: makeId("s"), date: date, items: items, memo: memo, temp: temp, at: now() });
         }
-        // сортировка и обрезка делает normalizeState
-        st = normalizeState({ symptoms: st.symptoms, coachTasks: st.coachTasks, firstSeen: st.firstSeen });
-        if (!st.firstSeen && st.symptoms.length) {
-            st.firstSeen = st.symptoms[st.symptoms.length - 1].date;
-        }
-        commit(st);
+        var saved = commit(st);
+        UI.selected = {};
         resetDraft();
         UI.tab = TAB.OVERVIEW;
-        UI.coachFlash = "";
         click(660);
         sound("burst");
-        toast(updated ? "ЗАПИСЬ ОБНОВЛЕНА" : "ЗАПИСАНО: " + items.length + " " + pluralRu(items.length, "симптом", "симптома", "симптомов"));
+        toast(updated ? "ЗАПИСЬ ОБНОВЛЕНА" : "ЗАПИСАНО: " + items.length);
+        KB_UI.result = null;
+        DOM.lastHtml = "";
         render();
     }
 
     function deleteEntry(id) {
-        if (!ID_RE.test(id)) return;
-        if (!confirmBox("Удалить эту запись из журнала?")) return;
-        var st = normalizeState(getState());
-        var out = [];
-        for (var i = 0; i < st.symptoms.length; i++) if (st.symptoms[i].id !== id) out.push(st.symptoms[i]);
+        if (!ID_RE.test(String(id || ""))) return;
+        if (!confirmBox("Удалить эту запись?")) return;
+        var st = normalizeState(getState()), out = [], i;
+        for (i = 0; i < st.symptoms.length; i++) if (st.symptoms[i].id !== id) out.push(st.symptoms[i]);
         st.symptoms = out;
         commit(st);
-        click(380);
+        DOM.lastHtml = "";
         toast("ЗАПИСЬ УДАЛЕНА");
         render();
     }
 
     function runAnalysis() {
-        var st = normalizeState(getState());
-        UI.lastAnalysis = analyze(st);
+        UI.lastAnalysis = analyze(getState());
         UI.tab = TAB.ANALYSIS;
         click(600);
+        DOM.lastHtml = "";
         render();
     }
 
@@ -2509,104 +3367,16 @@
         UI.tab = TAB.OVERVIEW;
         resetDraft();
         click(420);
+        DOM.lastHtml = "";
         render();
     }
 
-    /* --- коуч --- */
-
-    function isRuleInPlan(ruleId) {
-        if (!ruleId) return false;
-        var st = normalizeState(getState());
-        for (var i = 0; i < st.coachTasks.length; i++) {
-            if (st.coachTasks[i].rule === ruleId && !st.coachTasks[i].done) return true;
-        }
-        return false;
-    }
-
-    function findOpenRule(ruleId) {
-        var res = UI.lastAnalysis;
-        if (!res) return null;
-        var all = arrOf(res.physical).concat(arrOf(res.psychological));
-        for (var i = 0; i < all.length; i++) if (all[i].id === ruleId) return all[i];
-        for (var j = 0; j < RULES.length; j++) if (RULES[j].id === ruleId) {
-            return { id: RULES[j].id, title: RULES[j].title, steps: RULES[j].steps, doctor: RULES[j].doctor };
-        }
-        return null;
-    }
-
-    function addToCoach(ruleId) {
-        var f = findOpenRule(ruleId);
-        if (!f) { toast("НЕ НАШЁЛ ВЫВОД"); return; }
-        var st = normalizeState(getState());
-        for (var i = 0; i < st.coachTasks.length; i++) {
-            if (st.coachTasks[i].rule === ruleId && !st.coachTasks[i].done) { toast("УЖЕ В ПЛАНЕ КОУЧА"); return; }
-        }
-        var titleTxt = "Здоровье: " + f.title;
-        if (String(titleTxt).length > MAX_COACH_TITLE) titleTxt = String(titleTxt).slice(0, MAX_COACH_TITLE);
-        var due = todayStr();
-        st.coachTasks.unshift({ id: makeId("c"), title: titleTxt, date: due, rule: ruleId, done: false, at: now() });
-        if (st.coachTasks.length > MAX_COACH_TASKS) st.coachTasks = st.coachTasks.slice(0, MAX_COACH_TASKS);
-        commit(st);
-        UI.coachFlash = ruleId;
-        click(700);
-        sound("burst");
-        toast("ДОБАВЛЕНО В ПЛАН КОУЧА");
-        refreshCoach();
-        render();
-    }
-
-    /* В панели видно «в плане у коуча: N» — это число считаем из state.
-       Если приложение умеет показать план — просим перерисовать, но
-       не падаем, если функций нет или они бросают. */
-    function refreshCoach() {
-        try { if (typeof window.coach2BuildPlan === "function") window.coach2BuildPlan(); } catch (e) {}
-        try { if (typeof window.coach2Render === "function") window.coach2Render(true); } catch (e) {}
-    }
-
-    /* =================================================================
-       14. ДЕДУПЛИКАЦИЯ: что уже написано, не писать повторно
-       ================================================================= */
-
-    function dedupeCheck(st) {
-        var dc1 = doc(), dc2 = doc(), dc3 = doc();
-        try {
-            window.__H2DBG = { s1: dc1 && dc1.getElementById("view-health") ? 1 : 0, s2: dc2 && dc2.getElementById("view-health") ? 1 : 0, s3: dc3 && dc3.getElementById("view-health") ? 1 : 0, eq: (dc1 === dc2) };
-        } catch (e4) {}
-        try {
-            var secA = dc1 && dc1.getElementById("view-health");
-            window.__H2DBG.ib = secA ? typeof secA.insertBefore : "nosec";
-        } catch (e5) { try { window.__H2DBG.ibErr = String(e5 && e5.message); } catch (e6) {} }
-        var today = todayStr();
-        var recs = [];
-        for (var i = 0; i < st.symptoms.length; i++) {
-            if (st.symptoms[i].date === today) recs.push(st.symptoms[i]);
-        }
-        if (!recs.length) {
-            // сегодня записи нет — предложений нет, но «последняя запись» поможет
-            UI.dedupe = null;
-            return;
-        }
-        var seen = {}, missing = [];
-        for (var j = 0; j < recs.length; j++) {
-            for (var k = 0; k < recs[j].items.length; k++) seen[recs[j].items[k].sid] = 1;
-        }
-        // после сегодняшней записи могли появиться новые симптомы — это норма,
-        // поэтому просто помечаем «уже отмечено» и не повторяем туда же
-        for (var m = 0; m < SYMPTOMS.length; m++) if (!seen[SYMPTOMS[m].id]) missing.push(SYMPTOMS[m].id);
-        UI.dedupe = { date: today, count: recs.length, missing: missing.slice(0, 0) };
-    }
-
-    /* =================================================================
-       15. ПОДПИСКА НА СОБЫТИЯ ПАНЕЛИ
-       ================================================================= */
+    /* ============ слушатели ============ */
 
     function closestAct(el) {
         var cur = el, guard = 0;
         while (cur && guard < 10) {
-            if (cur.getAttribute) {
-                var a = cur.getAttribute("data-act");
-                if (a) return cur;
-            }
+            if (cur.getAttribute && cur.getAttribute("data-act")) return cur;
             cur = cur.parentNode;
             guard++;
         }
@@ -2614,19 +3384,51 @@
     }
 
     function attr(el, name) {
-        var v = el.getAttribute ? el.getAttribute(name) : null;
+        var v = el && el.getAttribute ? el.getAttribute(name) : null;
         return v == null ? "" : String(v);
     }
 
     function onPanelClick(ev) {
         try {
-            var t = closestAct(ev && ev.target);
+            var t = closestAct(ev && (ev.target || ev.srcElement));
             if (!t) return;
             var act = attr(t, "data-act");
+            if (act === "kb-group") {
+                var g = attr(t, "data-group");
+                KB_UI.group = /^[a-z_]{0,20}$/.test(g) ? g : "";
+                click(500);
+                render();
+                return;
+            }
+            if (act === "kb-sym") { kbToggleSym(attr(t, "data-sid")); return; }
+            if (act === "kb-unsym") { kbToggleSym(attr(t, "data-sid")); return; }
+            if (act === "kb-temp") {
+                KB_UI.temp = attr(t, "data-temp");
+                KB_UI.result = null;
+                click(500);
+                render();
+                return;
+            }
+            if (act === "kb-dur") {
+                var dd = attr(t, "data-dur");
+                KB_UI.duration = KB_UI.duration === dd ? "" : dd;
+                KB_UI.result = null;
+                click(500);
+                render();
+                return;
+            }
+            if (act === "kb-reset") { kbResetSel(); KB_UI.result = null; render(); return; }
+            if (act === "kb-run") { kbRunNow(); return; }
+            if (act === "kb-kind") {
+                var kk = attr(t, "data-kind");
+                KB_UI.kind = kk === "physical" || kk === "mental" ? kk : "all";
+                click(500);
+                render();
+                return;
+            }
             if (act === "open-pick") { openPick(); return; }
             if (act === "open-pick-today") { openPickToday(); return; }
-            if (act === "open-analysis") { runAnalysis(); return; }
-            if (act === "run-analysis") { runAnalysis(); return; }
+            if (act === "open-analysis" || act === "run-analysis") { runAnalysis(); return; }
             if (act === "back-overview") { backOverview(); return; }
             if (act === "group") {
                 UI.group = attr(t, "data-group");
@@ -2639,89 +3441,51 @@
             if (act === "remove-sym") { removeSym(attr(t, "data-sid")); return; }
             if (act === "save-entry") { saveEntry(); return; }
             if (act === "del-entry") { deleteEntry(attr(t, "data-id")); return; }
-            if (act === "clear-sel") {
-                UI.selected = {};
-                UI.draft.memo = "";
-                UI.draft.temp = "";
-                UI.draft.editId = "";
-                click(380);
-                render();
-                return;
-            }
-            if (act === "coach") { addToCoach(attr(t, "data-rule")); return; }
-            if (act === "show-emergency") {
-                UI.infoOpen.emergency = true;
-                toast("НАБЕРИ 112");
-                render();
-                return;
-            }
-            if (act === "hide-emergency") {
-                UI.infoOpen.emergency = false;
-                render();
-                return;
-            }
-        } catch (e) {
-            try { if (window.console && window.console.warn) window.console.warn("[health2] обработчик", e); } catch (e2) {}
-        }
+            if (act === "clear-sel") { UI.selected = {}; UI.draft.memo = ""; UI.draft.temp = ""; UI.draft.editId = ""; render(); return; }
+            if (act === "show-emergency") { UI.infoOpen.emergency = true; toast("НАБЕРИТЕ 112"); render(); return; }
+            if (act === "hide-emergency") { UI.infoOpen.emergency = false; render(); return; }
+        } catch (e) { /* клик не должен ломать экран */ }
     }
 
     function onPanelInput(ev) {
-        var el = ev && ev.target;
+        var el = ev && (ev.target || ev.srcElement);
         if (!el || !el.getAttribute) return;
+        var v = el.value == null ? "" : String(el.value);
+        var kbKey = el.getAttribute("data-kbin");
+        if (kbKey === "memo") { KB_UI.memo = txt(v, MAX_MEMO); return; }
         var key = el.getAttribute("data-inp");
         if (key !== "memo" && key !== "search" && key !== "temp" && key !== "date") return;
-        var v = el.value == null ? "" : String(el.value);
-        if (key === "search") {
-            UI.search = txt(v, 60);
-            // не перерисовываем поле поиска: иначе теряется курсор и фокус
-            renderListOnly();
-            return;
-        }
-        if (key === "memo") {
-            UI.draft.memo = txt(v, MAX_MEMO);
-            var c = panelEl() && panelEl().querySelector ? panelEl().querySelector('[data-inp="memo"]') : null;
-            // счётчик символов в подписи — необязательно
-            return;
-        }
+        if (key === "search") { UI.search = txt(v, 60); renderListOnly(); return; }
+        if (key === "memo") { UI.draft.memo = txt(v, MAX_MEMO); return; }
         if (key === "temp") { UI.draft.temp = txt(v, 10); return; }
-        if (key === "date") { UI.draft.date = DATE_RE.test(v) ? v : UI.draft.date; return; }
+        if (key === "date" && DATE_RE.test(v)) UI.draft.date = v;
     }
 
-    /* Перерисовка только списка симптомов при вводе в поиск — иначе
-       курсор прыгает в начало на каждой букве. */
     function renderListOnly() {
-        var panel = panelEl();
-        if (!panel || typeof panel.querySelector !== "function") return;
-        var box = panel.querySelector("[data-list='syms']");
-        if (!box) { render(); return; }
-        // Список — это .h2-sympick внутри карточки; перерисовка всей карточки
-        // проще и безопаснее, чем точечная подмена. Но чтобы не прыгал
-        // фокус, запоминаем его и восстанавливаем после.
         var active = null, caret = 0;
         try {
             var d = doc();
             if (d && d.activeElement) active = d.activeElement;
             if (active && typeof active.selectionStart === "number") caret = active.selectionStart;
         } catch (e) { active = null; }
+        DOM.lastHtml = "";
         render();
         try {
-            if (active && active.getAttribute && active.getAttribute("data-inp") === "search") {
-                var again = panel.querySelector('[data-inp="search"]');
-                if (again && again.focus) {
-                    again.focus();
-                    if (typeof again.setSelectionRange === "function") again.setSelectionRange(caret, caret);
-                }
+            if (active && attr(active, "data-inp") === "search") {
+                var again = panelEl() && panelEl().querySelector ? panelEl().querySelector('[data-inp="search"]') : null;
+                if (again && again.focus) { again.focus(); if (again.setSelectionRange) again.setSelectionRange(caret, caret); }
             }
-        } catch (e) { /* фокус не критичен */ }
+        } catch (e) {}
     }
 
     function onChange(ev) {
-        var el = ev && ev.target;
+        var el = ev && (ev.target || ev.srcElement);
         if (!el || !el.getAttribute) return;
+        var chk = el.getAttribute("data-kbchk");
+        if (chk) { KB_UI.done[chk] = !!el.checked; return; }
         var key = el.getAttribute("data-sel");
         if (!key) return;
-        var sid = attr(el, "data-sid");
-        setSel(sid, key, el.value);
+        setSel(attr(el, "data-sid"), key, el.value);
         click(500);
         render();
     }
@@ -2736,81 +3500,56 @@
         DOM.listeners = true;
     }
 
-    /* =================================================================
-       16. ВСТРАИВАНИЕ И ХУКИ
-       ================================================================= */
-
     function ensurePanel() {
         try {
             var d = doc();
             if (!d) return false;
             var panel = byId("health2-panel");
-            if (panel) {
-                DOM.panel = panel;
-                bindListeners();
-                return true;
-            }
+            if (panel && panel.parentNode) { DOM.panel = panel; bindListeners(); return true; }
             var section = byId("view-health");
             if (!section || typeof d.createElement !== "function") return false;
-            try { window.__H2DBG = {}; window.__H2DBG.reached02 = 1; } catch (ex0) {}
-            try { window.__H2DBG.ok = 1; } catch (ex1) { try { window.__H2DBG.okErr = String(ex1 && ex1.message); } catch (ex1b) {} }
-            window.__H2DBG.reached03 = 2;
-            try { window.__H2DBG.reached04 = 3; } finally { /* */ }
-            panel = d.createElement("div");
-            panel.id = "health2-panel";
-            if (typeof section.insertBefore === "function") section.insertBefore(panel, section.firstChild || null);
-            else section.appendChild(panel);
+            if (!panel) {
+                panel = d.createElement("div");
+                panel.id = "health2-panel";
+                if (typeof section.insertBefore === "function") section.insertBefore(panel, section.firstChild || null);
+                else if (typeof section.appendChild === "function") section.appendChild(panel);
+            }
             DOM.panel = panel;
             bindListeners();
             return true;
-        } catch (e) {
-            try { window.__H2DBG = { err: String(e && e.message) }; } catch (e2) {}
-            return false;
-        }
+        } catch (e) { return false; }
+    }
+
+    function injectCss() {
+        try {
+            var d = doc();
+            if (!d || !d.head) return;
+            var id = "health2-css";
+            if (d.getElementById && d.getElementById(id)) return;
+            var st = d.createElement("style");
+            st.id = id;
+            st.innerHTML = CSS + kbCss();
+            d.head.appendChild(st);
+        } catch (e) {}
     }
 
     function onEnter() {
-        try {
-            injectCss();
-            ensurePanel();
-            render();
-        } catch (e) { /* вкладка не должна ломаться */ }
+        try { injectCss(); ensurePanel(); DOM.lastHtml = ""; render(); } catch (e) {}
     }
 
-    /* Хук ровно как в arena.js: оборачиваем window.switchView и ловим
-       переход на «health». Оригинал всегда вызывается первым. */
     function hookSwitchView() {
         try {
-            if (typeof window.switchView !== "function") return false;
-            if (window.switchView.__health2Hooked) return true;
+            if (typeof window.switchView !== "function" || window.switchView.__health2Hooked) return false;
             var orig = window.switchView;
             var wrapped = function (name) {
-                var r;
-                try { r = orig.apply(this, arguments); } catch (e) { throw e; }
+                var r = orig.apply(this, arguments);
                 try { if (name === "health") onEnter(); } catch (e) {}
                 return r;
             };
             wrapped.__health2Hooked = true;
-            wrapped.__orig = orig;
-            try {
-                window.switchView = wrapped;
-                return true;
-            } catch (e) { return false; }
+            window.switchView = wrapped;
+            return true;
         } catch (e) { return false; }
-    }
-
-    /* Вкладку могут открыть и кликом по кнопке с data-view="health". */
-    function hookDockClick() {
-        try {
-            var d = doc();
-            if (!d || !d.addEventListener) return;
-            d.addEventListener("click", function (ev) {
-                try {
-                    var t = closestDataView(ev && ev.target);
-                    if (t && t.getAttribute("data-view") === "health") setTimeout(onEnter, 0);
-                } catch (e) {}
-            }, true);
-        } catch (e) {}
     }
 
     function closestDataView(el) {
@@ -2823,16 +3562,21 @@
         return null;
     }
 
-    /* =================================================================
-       17. ПУБЛИЧНЫЙ API И ИНИЦИАЛИЗАЦИЯ
-       ================================================================= */
+    function hookDockClick() {
+        try {
+            var d = doc();
+            if (!d || !d.addEventListener) return;
+            d.addEventListener("click", function (ev) {
+                try {
+                    var t = closestDataView(ev && (ev.target || ev.srcElement));
+                    if (t && t.getAttribute("data-view") === "health") setTimeout(onEnter, 0);
+                } catch (e) {}
+            }, true);
+        } catch (e) {}
+    }
 
     function publicRender() {
-        try {
-            injectCss();
-            if (!ensurePanel()) return;
-            render();
-        } catch (e) {}
+        try { injectCss(); if (!ensurePanel()) return; render(); } catch (e) {}
     }
 
     function init() {
@@ -2842,20 +3586,12 @@
         try { hookSwitchView(); } catch (e) {}
         try { hookDockClick(); } catch (e) {}
         try { publicRender(); } catch (e) {}
-        if (typeof window.switchView !== "function") {
-            try {
-                if (typeof window.addEventListener === "function") {
-                    window.addEventListener("load", function () {
-                        try { hookSwitchView(); onEnter(); } catch (e) {}
-                    });
-                }
-            } catch (e) {}
-        }
-        try {
-            if (typeof window.addEventListener === "function") {
-                window.addEventListener("load", function () { try { publicRender(); } catch (e) {} });
-            }
-        } catch (e) {}
+    }
+
+    function kbAllSymptoms() {
+        var out = [], i;
+        for (i = 0; i < SYMPTOMS.length; i++) out.push(SYMPTOMS[i]);
+        return out;
     }
 
     window.Health2Module = {
@@ -2869,37 +3605,34 @@
         GROUPS: GROUPS,
         FLAGS: FLAGS,
         DURATIONS: DURATIONS,
-        // инструменты для index.html и других модулей
         addRecord: function (rec) {
-            var st = normalizeState(getState());
-            var items = [], src = arrOf(rec && rec.items);
-            for (var i = 0; i < src.length; i++) {
-                var it = normItem(src[i]);
-                if (it) items.push(it);
-            }
+            var st = normalizeState(getState()), items = [], src = arrOf(rec && rec.items), i;
+            for (i = 0; i < src.length; i++) { var it = normItem(src[i]); if (it) items.push(it); }
             if (!items.length) return false;
-            st.symptoms.unshift(normRecord({
-                id: makeId("s"), date: (rec && rec.date) || todayStr(), items: items,
-                memo: (rec && rec.memo) || "", temp: rec ? rec.temp : null, at: now()
-            }));
-            var s2 = normalizeState({ symptoms: st.symptoms, coachTasks: st.coachTasks, firstSeen: st.firstSeen });
-            return commit(s2);
+            st.symptoms.unshift({ id: makeId("s"), date: (rec && rec.date) || todayStr(), items: items, memo: (rec && rec.memo) || "", temp: rec ? rec.temp : null, at: now() });
+            commit(st);
+            return true;
         },
         coachTasks: function () { return normalizeState(getState()).coachTasks.slice(); },
         openProblem: function () { openPick(); },
-        // Только для проверок: внутреннее состояние интерфейса.
+        ANALYZE_KB: kbAnalyze,
+        CONDITIONS: kbConditionList(),
+        KB_CONDITIONS: KB_CONDITIONS,
+        KB_SYMPTOMS: SYMPTOMS,
+        KB_SYM_GROUPS: KB_SYM_GROUPS,
+        KB_TEMPS: KB_TEMPS,
+        KB_PHONES: KB_PHONES,
+        TEXT_FEATURES: KB_TEXT_FEATURES,
         _ui: UI,
-        // Диагностика встраивания (используется в автотестах модуля).
+        _kbUi: KB_UI,
+        _kbHtml: kbHtml,
+        _kbRun: kbRunNow,
         _probePanel: function () {
-            var out = {}, d = doc();
-            if (!d || typeof d.getElementById !== "function") return { doc: false };
-            out.doc = true;
-            var section = d.getElementById("view-health");
-            var panel = d.getElementById("health2-panel");
+            var out = {}, d = doc(), section = byId("view-health"), panel = byId("health2-panel");
+            out.doc = !!d;
             out.hasSection = !!section;
             out.hasPanel = !!panel;
             out.mounted = !!(panel && section && panel.parentNode === section);
-            out.firstChild = (section && section.children && section.children[0]) ? (section.children[0].id || section.children[0].tagName) : null;
             return out;
         },
         _buildHtml: function () { return buildHtml(); },
@@ -2907,10 +3640,22 @@
         _getState: getState
     };
 
-    try { init(); } catch (e) {
-        try { if (window.console && window.console.warn) window.console.warn("[health2] инициализация не завершена", e); } catch (e2) {}
+    try {
+        buildSymptoms();
+        kbBuildSymptoms();
+        kbEnsureConditions();
+        init();
+    } catch (e) {
+        try { if (window.console && window.console.warn) window.console.warn("[health2] init", e); } catch (e2) {}
     }
 
     window.__MODULES = window.__MODULES || {};
     window.__MODULES["health2"] = true;
+    function analyze(input) {
+        return analyzeImpl(input);
+    }
+
+    function kbAnalyze(input, history, profile) {
+        return kbAnalyzeImpl(input, history, profile);
+    }
 })();
