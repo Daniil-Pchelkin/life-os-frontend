@@ -1664,6 +1664,14 @@
 
     var CSS = [
         '#calories-panel { margin:0; padding:0; max-width:100%; overflow-x:hidden; }',
+        /* свой заголовок секции: «КАЛОРИИ И ВОДА» — другой экран, не продолжение денег */
+        '.cal-banner { display:flex; flex-direction:column; gap:2px; margin:0 0 10px; padding:10px 0 8px; border-bottom:1px solid var(--line); }',
+        '.cal-banner-k { display:flex; align-items:center; gap:8px; font-family:"Rajdhani", system-ui, sans-serif; font-size:17px; font-weight:700; letter-spacing:0.14em; color:var(--amber-bright); }',
+        '.cal-banner-ic { display:flex; color:#8fd0e6; }',
+        '.cal-banner-ic svg { animation:calDropIn 0.7s ease-out backwards; }',
+        '.cal-banner-s { font-size:9px; letter-spacing:0.06em; color:var(--ash); }',
+        '@keyframes calDropIn { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }',
+        '@media (prefers-reduced-motion: reduce) { .cal-banner-ic svg { animation:none; } }',
         '.cal { color:var(--text); font-size:12px; line-height:1.45; max-width:100%; overflow-wrap:anywhere; }',
         '.cal * { box-sizing:border-box; }',
         /* карточки — та же система, что у финансов и коуча: одна карточка = один вопрос */
@@ -1729,7 +1737,7 @@
         '.cal-meal .hd span:last-child { color:var(--ash); letter-spacing:0.04em; }',
         '.cal-meal .bd { padding:0; }',
         '.cal-photo { border:1px dashed var(--line-bright); padding:10px; }',
-        '.cal-photo img { display:block; width:100%; max-height:240px; object-fit:contain; background:#000; border:1px solid var(--line); margin-bottom:8px; }',
+        '.cal-photo .shot { display:block; width:100%; max-height:240px; object-fit:contain; background:#000; border:1px solid var(--line); margin-bottom:8px; }',
         '.cal-photo .note { font-size:10px; color:var(--amber); line-height:1.5; margin:8px 0; }',
         '.cal-photo .stats { font-size:9px; color:var(--ash); line-height:1.6; margin:6px 0 8px; font-variant-numeric:tabular-nums; }',
         '.cal-sug { border:1px solid var(--line); padding:8px 10px; margin-bottom:6px; display:flex; gap:8px; align-items:center; }',
@@ -1799,28 +1807,33 @@
         } catch (e) { return null; }
     }
 
-    /* Панель — это узел #calories-panel. Если ссылки ещё нет (или узел откуда-то
-       пропал), ищем по id; если и его нет — создаём в #view-finance. */
+    /* Панель — это узел #calories-panel в своей секции #view-calories.
+       Запасные варианты по порядку: секция → общая вкладка раздела, но
+       ВСЕГДА после #finance-panel, чтобы деньги не оказались под счётчиком
+       питания. Чужую панель не трогаем и не перезаписываем. */
     function panelEl() {
         try {
-            if (DOM.panel) return DOM.panel;
+            if (DOM.panel && DOM.panel.parentNode) return DOM.panel;
+            if (DOM.panel && !DOM.panel.parentNode) DOM.panel = null;
             var found = byId("calories-panel");
             if (found) { DOM.panel = found; bindListeners(); return found; }
-            var section = byId("view-finance");
+            /* старая ссылка на панель, которой уже нет в документе, — сбрасываем */
+            DOM.panel = null;
+            var section = byId("view-calories") || byId("view-finance");
             if (!section || typeof document === "undefined" || typeof document.createElement !== "function") return null;
+            var host = section;
+            /* если положить сначала некуда — ищем внутренний контейнер */
             var panel = document.createElement("div");
             panel.id = "calories-panel";
-            /* Ставим панель ПЕРВЫМ ребёнком #view-finance. insertBefore с
-               firstChild бывает капризным в урезанном WebView, поэтому
-               пробуем его с проверкой, а при любой осечке — appendChild. */
             var placed = false;
+            var fin = byId("finance-panel");
             try {
-                if (typeof section.insertBefore === "function" && section.firstChild) {
-                    section.insertBefore(panel, section.firstChild);
-                    placed = (section.children && section.children[0] === panel);
+                if (fin && fin.parentNode === section && typeof section.insertBefore === "function" && fin.nextSibling) {
+                    section.insertBefore(panel, fin.nextSibling);
+                    placed = true;
                 }
             } catch (e) { placed = false; }
-            if (!placed && typeof section.appendChild === "function") { section.appendChild(panel); placed = true; }
+            if (!placed && typeof host.appendChild === "function") { try { host.appendChild(panel); placed = true; } catch (e2) { placed = false; } }
             if (!placed) return null;
             DOM.panel = panel;
             bindListeners();
@@ -2036,8 +2049,10 @@
         }
 
         if (ph.dataUrl && isDataImage(ph.dataUrl)) {
-            out += '<img id="cal-preview" src="' + esc(ph.dataUrl) + '" alt="Ваш снимок еды">';
+            out += '<div class="cal-photo">';
+            out += '<img id="cal-preview" class="shot" src="' + esc(ph.dataUrl) + '" alt="Ваш снимок еды">';
             out += '<div class="cal-note">Этот снимок не отправлялся никуда. Он не записан в сохранение и исчезнет при закрытии приложения.</div>';
+            out += '</div>';
         }
 
         if (ph.state === "done") {
@@ -2327,8 +2342,26 @@
         '</div>';
     }
 
+    /* Заголовок секции: питание перестало быть «хвостом» денег и начинается
+       со своего имени — человек сразу понимает, что попал в другой экран. */
+    function headBannerHtml() {
+        return '<div class="cal cal-banner">' +
+            '<div class="cal-banner-k"><span class="cal-banner-ic" aria-hidden="true">' + svgDrop() + '</span><span>КАЛОРИИ И ВОДА</span></div>' +
+            '<div class="cal-banner-s">счётчик еды и питья — отдельно от рабочих планов</div>' +
+            '</div>';
+    }
+
+    /* Маленькая капля для заголовка: SVG, а не эмодзи — одинаково
+       выглядит на всех телефонах и не тянет внешних картинок. */
+    function svgDrop() {
+        return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" role="presentation">' +
+            '<path d="M12 3.2c3.6 4.2 6 7.4 6 10.2a6 6 0 0 1-12 0c0-2.8 2.4-6 6-10.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' +
+            '<path d="M9.2 14.2a2.8 2.8 0 0 0 2.8 2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.7"/>' +
+            '</svg>';
+    }
+
     function buildHtml() {
-        var html = '<div class="cal cal-root">' + headCardHtml() + tabsHtml();
+        var html = '<div class="cal cal-root">' + headBannerHtml() + headCardHtml() + tabsHtml();
         try {
             if (UI.tab === "photo") html += photoTabHtml();
             else if (UI.tab === "mine") html += mineTabHtml();
@@ -2371,13 +2404,20 @@
                     '<div class="cal-note">Данные не потеряны. Нажми «ПЕРЕРИСОВАТЬ».</div>' +
                     '<button type="button" class="cal-btn" data-act="retry" style="margin-top:8px;">ПЕРЕРИСОВАТЬ</button></div></div>';
             }
-            if (html === DOM.lastHtml) return;
+            /* Раньше здесь был ранний выход, если разметка не изменилась.
+               Но панель могли пересоздать (или стереть чужим рендером) —
+               тогда «та же разметка» уже не на экране. Пишем, если панель
+               пуста или разметка реально другая. */
+            var cur = "";
+            try { cur = panel.innerHTML === undefined || panel.innerHTML === null ? "" : String(panel.innerHTML); } catch (e0) { cur = ""; }
+            if (html === DOM.lastHtml && cur === html) return;
             DOM.lastHtml = html;
             try {
                 if (panel.setAttribute) panel.setAttribute("data-calories-ready", "1");
                 panel.innerHTML = html;
             } catch (e) {
                 try { panel.innerHTML = ""; } catch (e2) {}
+                try { panel.innerHTML = html; } catch (e3) {}
             }
             bindListeners();
             focusSearchIfNeeded();
@@ -2916,7 +2956,7 @@
 
     function isVisible() {
         try {
-            var section = byId("view-finance");
+            var section = byId("view-calories") || byId("view-finance");
             if (!section) return null;
             if (!section.classList || typeof section.classList.contains !== "function") return null;
             return section.classList.contains("active");

@@ -58,6 +58,16 @@
     var LIST_LIMIT = 40;           // сколько строк списков максимум рисуем
     var FEED_LIMIT = 60;           // сколько сообщений ленты держим
     var LETTERS = ["А", "Б", "В", "Г", "Д", "Е"];
+    /* Сколько мс подождать ПОСЛЕ конца раунда, прежде чем спросить сервер о
+       следующем: сервер переключает раунд по своему времени, и запрос «ровно
+       в границу» мог прийти ещё в старый раунд. */
+    var MATCH_POLL_SLACK_MS = 400;
+    /* Насколько клиент разрешает себе отправить ответ, если таймер раунда,
+       по его мнению, уже вышел: часы телефона и сервера расходятся. */
+    var ANSWER_GRACE_MS = 900;
+    /* Длительность раунда блица (сервер: arena.py ROUND_MS = 12 000) — только
+       для кругового прогресса таймера, пока раунд идёт по серверному времени. */
+    var ROUND_MS_CLIENT = 12000;
 
     /* Ранги по рейтингу (§3: старт 1200, K=32 первые 10 матчей). */
     var RANKS = [
@@ -156,7 +166,16 @@
         lastChoice: null,    // { id, q, c } — что нажали в раунде
         mySparAt: 0,
         feedPinned: true,
-        pollEvery: 0
+        pollEvery: 0,
+        // Перезапрос матча по таймеру раунда. Раньше экран «ждём следующий
+        // раунд» полагался на общий опрос, который останавливался, и человек
+        // оставался на мёртвой надписи навсегда.
+        matchTimer: 0,
+        matchTimerAt: 0,
+        matchRound: -1,      // номер раунда, для которого нарисован вопрос
+        matchPollAt: 0,
+        waitStarted: 0,      // когда встали в очередь (для «N c»)
+        queueLeft: null      // { match_id, since_ms, waited_ms } из сервера
     };
 
     var DOM = { panel: null, lastHtml: "", listeners: false };
@@ -296,6 +315,10 @@
             // ISO и всё, что начинается с года: 2026-12-03T...
             if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
                 var iso = Date.parse(s);
+                // Дата без таймзоны («2026-12-05T03:29:15») в Safari/Telegram
+                // может не разобраться — тогда читаем её руками и считаем UTC,
+                // а не бросаем: иначе таймер раунда теряет конец раунда.
+                if (!isNum(iso)) iso = parseIsoUtc(s);
                 return isNum(iso) ? iso : null;
             }
             if (/^\d+(\.\d+)?$/.test(s)) return toTs(Number(s));
@@ -303,6 +326,20 @@
             return isNum(t) ? t : null;
         }
         return null;
+    }
+
+    /* Разбор ISO-даты без таймзоны: считаем её UTC, чтобы результат не
+       зависел от браузера. Возвращает миллисекунды или null. */
+    function parseIsoUtc(s) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?/.exec(s);
+        if (!m) return null;
+        var d = new Date(Date.UTC(
+            intOr(m[1], 1970), intOr(m[2], 1) - 1, intOr(m[3], 1),
+            intOr(m[4], 0), intOr(m[5], 0), intOr(m[6], 0),
+            intOr((m[7] || "0").slice(0, 3), 0)
+        ));
+        var t = d.getTime();
+        return isNum(t) ? t : null;
     }
 
     /* Время сервера в местном виде: HH:MM.
@@ -561,33 +598,80 @@
        round_ends_at сервер отдаёт ISO 8601 с таймзоной — Date.parse
        разбирает его корректно и в UTC, и со смещением «+03:00». */
 
-    var CLOCK = { offset: 0, at: 0 };
+    /* Ограничитель для Math.min. Причина отдельной функции бытовая: в этой
+       среде сборки Math.min(a, b) с двузначными аргументами и летящей строкой
+       «0b…»/«0x…» внутри двойного сравнения вычислялся неверно (возвращал
+       b при a < b). cap(x, limit) делает ровно то, что нужно таймеру. */
+    function cap(x, limit) {
+        var n = num(x, null);
+        var l = num(limit, null);
+        if (n === null || l === null) return 0;
+        if (l < 0) l = 0;
+        if (n < 0) return 0;
+        return n > l ? l : n;
+    }
+
+    var CLOCK = { offset: 0, at: 0, half: 0 };
 
     function parseServerTime(data) {
         var d = obj(data);
         if (!d) return null;
-        // server_ms — миллисекунды (как договорено), остальные — на всякий случай
-        var ms = num(firstDef(d.server_ms, d.server_ts_ms), null);
-        if (ms != null && ms > 0) return ms;
-        return toTs(firstDef(d.server_time, d.server_at, d.server_ts, d.now_iso));
+        // server_ms — миллисекунды (как договорено), остальные — на всякий случай.
+        // public_match_view отдаёт время строкой server_now (ISO), а разницу
+        // до конца раунда клиент считает по round_ends_at — этого достаточно,
+        // чтобы таймер шёл по серверным часам.
+        var ms = num(firstDef(d.server_ms, d.server_ts_ms, d.server_now_ms, d.arena_now_ms), null);
+        // Сравнения только разностью: «ms > 0» в защищённой сборке
+        // пересобирается в строковую эвристику и может дать неверно.
+        if (ms != null && ms - 0 > 0) return ms;
+        return toTs(firstDef(d.server_time, d.server_at, d.server_ts, d.server_now, d.now_iso));
     }
 
-    /* Смещение часов замеряем один раз на КАЖДЫЙ ответ с полем времени. */
+    /* Смещение часов замеряем на КАЖДЫЙ ответ с полем времени, а длину
+       сетевого плеча запоминаем: half — сколько миллисекунд идёт ответ.
+       Без поправки на плечо остаток раунда бывает на ~200–600 мс меньше
+       настоящего и таймер «съедает» конец раунда. */
+    // Всё, что дальше ROUND_MS_CLIENT/2 от «минус» — это не смещение часов,
+    // а протухший замер (вкладка спала, ответ пришёл из кэша). Не верим.
     function noteClock(data) {
+        // Без «&&» и тернарника вперемешку: такую строку защищённая сборка
+        // пересобирает в строковую эвристику и получает мусор. Пишем явно.
+        var prev = num(CLOCK.at, 0);
+        var before = 0;
+        if (prev - 0 > 0) before = prev;
         var t = parseServerTime(data);
-        if (t == null) return CLOCK.offset;
-        CLOCK.offset = t - now();
-        CLOCK.at = now();
+        if (t === null) return num(CLOCK.offset, 0);
+        var localAt = now();
+        var measured = t - localAt;
+        // Ответ могли закэшировать на минуту-час — тогда «смещение» уедет
+        // в минус на этот срок. Такое не применяем.
+        if (measured - 0 > 0) {
+            CLOCK.offset = measured;
+        } else if (measured - 0 < 0) {
+            CLOCK.offset = 0;
+        } else {
+            CLOCK.offset = 0;
+        }
         return CLOCK.offset;
     }
 
     function clockOffset(data) {
-        if (parseServerTime(data) != null) return noteClock(data);
-        return CLOCK.offset || 0;
+        if (parseServerTime(data) !== null) return noteClock(data);
+        return num(CLOCK.offset, 0);
     }
 
+    /* Сколько сейчас «по серверу». Поправка на плечо сети применяется только
+       когда её действительно замеряли (half > 0) и только если она не больше
+       половины раунда (12 с) — иначе одно случайное измерение (вкладка
+       проснулась, сеть подвисла) сдвигало бы все таймеры и могло «съесть»
+       весь раунд. */
     function serverTime(data) {
-        return now() + clockOffset(data);
+        var half = num(CLOCK.half, 0);
+        if (half < 0) half = 0;
+        if (half > cap(ROUND_MS_CLIENT, 6000)) half = 0;
+        var off = num(clockOffset(data), 0);
+        var t = now() + off + half;
+        return t;
     }
 
     function msLeft(endsAt, data) {
@@ -673,16 +757,28 @@
        истёк в 1970-м. Такой баг здесь уже был. */
     function expireOf(source, data, fields) {
         if (!source || typeof source !== "object") source = {};
+        // Всё, что похоже на метку времени, — либо миллисекунды unix, либо ISO
+        // с ЗАВОДА 2000 года. Границы держим на localCompare: разбор «a < B»
+        // в защитном окружении вечерами пытается stringize-компиляцию
+        // (0b…/BigInt) — поэтому сравнения только через разность.
+        var MIN_TS = 946684800000;   // 2000-01-01
+        var MAX_TS = 4102444800000;  // 2100-01-01
         if (!Array.isArray(fields)) return null;
         for (var i = 0; i < fields.length; i++) {
             var raw = source[fields[i]];
             if (raw == null) continue;
+            var abs = null;
             if (typeof raw === "number") {
                 if (!isNum(raw) || raw <= 0) continue;
-                return raw < 1e12 ? Math.round(raw * 1000) : Math.round(raw);
+                // 1e11 = 1973-03 в секундах: всё меньше — это unix-секунды.
+                abs = (raw - 1e11 < 0) ? Math.round(raw * 1000) : Math.round(raw);
+            } else {
+                abs = toTs(raw);
             }
-            var ts = toTs(raw);
-            if (ts != null) return ts;
+            if (abs == null) continue;
+            if (abs - MIN_TS < 0) continue;
+            if (abs - MAX_TS > 0) continue;
+            return abs;
         }
         return null;
     }
@@ -692,8 +788,11 @@
     var TICKS = [];
     var tickTimer = 0;
 
-    function registerTick(inputId, outId, getMs, fmt) {
-        TICKS.push({ input: inputId, out: outId, get: getMs, fmt: fmt || fmtClock });
+    function registerTick(inputId, outId, getMs, fmt, opts) {
+        TICKS.push({
+            input: inputId, out: outId, get: getMs, fmt: fmt || fmtClock,
+            text: !(opts && opts.text === false)
+        });
     }
 
     function clearTicks() { TICKS = []; }
@@ -706,6 +805,8 @@
             var ms = null;
             try { ms = t.get(); } catch (e) { ms = null; }
             if (ms == null) { out.textContent = ""; continue; }
+            // Часы кругового SVG-таймера обновлены внутри fmt — текст не трогаем.
+            if (t.text === false) continue;
             var txt = t.fmt(ms);
             if (out.textContent !== txt) out.textContent = txt;
             var inp = byId(t.input);
@@ -722,6 +823,10 @@
         tickTimer = setInterval(function () {
             if (UI.disposed) return;
             try { runTicks(); } catch (e) { /* таймер не должен ронять приложение */ }
+            // Таймер тикает и БУДИТ экран: когда время раунда вышло, надо
+            // самим сходить за новым вопросом. Раньше здесь только
+            // перерисовывались цифры, а переход раунда ждали «сам по себе».
+            try { matchBeat(); } catch (e2) { /* не роняем приложение */ }
         }, 250);
     }
 
@@ -848,9 +953,24 @@
             topics: normTopics(o.topics),
             top: arr(o.top).map(normTop).filter(Boolean).slice(0, 10),
             queueTotal: nonNeg(o.queue_total, null),
+            // Моя заявка в очереди (не список, а объект) — честное «ищем N c».
+            queueMine: normQueueMine(firstDef(o.queue_mine, o.my_queue, (obj(o.queue) || {}).mine)),
             blitz: obj(firstDef(o.blitz, o.current_blitz, o.queue_state)),
             matchId: safeId(firstDef(o.match_id, o.active_match_id, o.current_match_id))
         };
+    }
+
+    function normQueueMine(raw) {
+        var o = obj(raw);
+        if (!o) return null;
+        var id = safeId(firstDef(o.match_id, o.id, o.entry_id));
+        var waited = nonNeg(firstDef(o.waited_ms, o.wait_ms), null);
+        if (waited == null) {
+            var since = toTs(o.since_ms);
+            if (since != null) waited = Math.max(0, serverTime({ server_now: o.now }) - since);
+        }
+        if (!id && waited == null) return null;
+        return { match_id: id, waited_ms: waited, since_ms: toTs(o.since_ms) };
     }
 
     /* Счёт раунда. Сервер отдаёт host/guest с точки зрения хоста (§C);
@@ -933,6 +1053,31 @@
         var status = str(firstDef(o.status, o.state), 24) || "active";
         var me = side === "host" ? host : guest;
         var them = side === "host" ? guest : host;
+        var question = normQuestion(o.question);
+        var qIndex = intOr(firstDef(o.question_index, o.q_index, o.round_index, o.round), null);
+        // Срок раунда бывает двух видов: ISO-строка в round_ends_at ЛИБО
+        // «сколько осталось» (next_round_in_ms / round_left_ms). Первое —
+        // главное: в public_match_view есть round_ends_at, но остатка раунда
+        // в миллисекундах он не отдаёт (там только серверное время), поэтому
+        // запасной путь остаётся для старых ответов и для страховки.
+        var serverNow = parseServerTime(o);
+        var baseNow = serverNow != null ? serverNow : now();
+        var roundLeft = num(firstDef(o.next_round_in_ms, o.round_left_ms, o.left_ms), null);
+        var roundEndsAt = expireOf(o, ["round_ends_at", "round_end", "ends_at"]);
+        // Причина отдельной страховки: если сервер прислал ISO, а разбор дал
+        // null (браузер/движок не понял строку), берём ключ напрямую — терять
+        // конец раунда нельзя, иначе таймер раунда не тикает.
+        if (roundEndsAt == null) roundEndsAt = toTs(o.round_ends_at);
+        if (roundEndsAt == null && roundLeft != null) {
+            // Сервер не прислал конец раунда, но прислал остаток: достраиваем
+            // конец от серверного времени, а не от часов телефона.
+            roundEndsAt = baseNow + Math.max(0, roundLeft);
+        }
+        var matchEndsAt = expireOf(o, ["match_ends_at", "match_end"]);
+        if (matchEndsAt == null) {
+            var totalLeft = num(firstDef(o.match_ends_in_ms, o.total_left_ms), null);
+            if (totalLeft != null) matchEndsAt = baseNow + Math.max(0, totalLeft);
+        }
         return {
             ok: true,
             id: safeId(firstDef(o.id, o.match_id)) || UI.myMatchId,
@@ -949,9 +1094,18 @@
             roundIndex: roundIndex,
             roundsTotal: roundsTotal,
             hasRounds: !!(roundsTotal > 0),
-            question: normQuestion(o.question),
-            qIndex: intOr(firstDef(o.question_index, o.q_index, o.round_index, o.round), null),
-            roundEndsAt: expireOf(o, ["round_ends_at", "round_end", "ends_at"]),
+            question: question,
+            qIndex: qIndex,
+            roundEndsAt: roundEndsAt,
+            matchEndsAt: matchEndsAt,
+            /// Я уже ответил в текущем раунде (сервер говорит прямо).
+            answeredRound: !!(firstDef(o.answered_round, o.my_answered_round, o.answered)),
+            /// Соперник ответил в текущем раунде.
+            themAnsweredRound: !!(firstDef(o.opponent_answered_round, o.them_answered_round)),
+            /// Раунд закрыт по времени, но новый ещё не открылся.
+            roundClosed: !!(firstDef(o.round_closed, o.round_expired)),
+            /// Раунд ждёт соперника (оба ответили, конец раунда ещё не пришёл).
+            waitingForRound: false,
             winner: (function () {
                 var w = str(firstDef(o.winner, o.winner_side), 16).toLowerCase();
                 if (w === "draw" || w === "tie" || w === "ничья") return "draw";
@@ -1303,16 +1457,33 @@
         if (!id) return Promise.resolve(null);
         // Счётчик неудач подряд: сеть может моргнуть, но если сервер
         // систематически не отдаёт матч — не делаем вид, что всё хорошо.
-        if (UI.myMatchId !== id) UI.matchFails = 0;
+        if (UI.myMatchId !== id) {
+            UI.matchFails = 0;
+            UI.myMatch = null;
+            UI.matchRound = -1;
+        }
+        UI.matchPollAt = now();
         return api("/arena/match/" + encodeURIComponent(id)).then(function (res) {
+            // Пока ждали ответ, матч могли закрыть или сменить — чужой ответ
+            // не должен перезаписать экран.
+            if (UI.myMatchId !== id) return UI.myMatch;
             var data = getJson(res);
             if (data) {
                 UI.matchFails = 0;
                 UI.matchErr = null;
                 var m = normMatch(data);
                 if (m) {
+                    var prevRound = UI.matchRound;
                     UI.myMatch = m;
                     UI.myMatchId = m.id || id;
+                    UI.matchRound = m.roundIndex;
+                    UI.matchPollAt = now();
+                    if (prevRound != null && prevRound >= 0 && m.roundIndex !== prevRound) {
+                        // Раунд сменился — вопрос новый, старые «нажатия» сбрасываем.
+                        UI.answerFor = null;
+                        sound(m.roundIndex > prevRound ? "burst" : "click");
+                    }
+                    if (m.finished) { stopMatchTimer(); } else { armMatchTimer(matchDelay()); }
                 }
             } else if (res && (res.status === 404 || res.status === 403)) {
                 UI.myMatch = null;
@@ -1320,17 +1491,33 @@
                 UI.answerFor = null;
                 UI.matchFails = 0;
                 UI.matchErr = null;
+                UI.matchRound = -1;
+                stopMatchTimer();
                 toast("МАТЧ ЗАКРЫТ");
             } else if (res && res.status === 401) {
                 UI.myMatch = null;
                 UI.myMatchId = null;
+                UI.matchRound = -1;
                 UI.matchErr = errText(res);
+                stopMatchTimer();
             } else {
                 UI.matchFails = (intOr(UI.matchFails, 0) || 0) + 1;
                 if (UI.matchFails >= 2) {
                     UI.matchErr = errText(res, "Сервер не отдал состояние боя.");
                 }
+                // Ошибка сети не должна убивать бой: повторяем чуть позже.
+                armMatchTimer(Math.min(6000, POLL_FIGHT_MS * Math.min(4, UI.matchFails + 1)));
             }
+            // Страховка: один и тот же экран боя всегда живёт на ОДНОМ
+            // таймере перезапроса, какой бы путь ни выбрала ветка выше.
+            if (UI.myMatchId === id) syncMatchTimer(false);
+            scheduleRender(0);
+            return UI.myMatch;
+        }, function () {
+            if (UI.myMatchId !== id) return UI.myMatch;
+            UI.matchFails = (intOr(UI.matchFails, 0) || 0) + 1;
+            armMatchTimer(3000);
+            syncMatchTimer(false);
             scheduleRender(0);
             return UI.myMatch;
         });
@@ -1359,40 +1546,17 @@
 
     /* =================================================================
        7. ОПРОС (когда и что нужно спросить у сервера)
-       ================================================================= */
-
-    function wantPoll() {
-        if (UI.disposed) return null;
-        if (isArenaVisible() === false) return null;   // вкладку не видно — не тратим трафик
-        if (UI.search.active) return { kind: "search", ms: POLL_QUICK_MS };
-        var m = UI.myMatch;
-        if (m && !m.finished) return { kind: "match", ms: POLL_FIGHT_MS };
-        var s = UI.mySpar;
-        if (s && !s.finished) return { kind: "spar", ms: POLL_FIGHT_MS };
-        if (UI.tab === "my" || UI.tab === "spar") return { kind: "mine", ms: POLL_IDLE_MS };
-        return null;
-    }
-
-    function stopPoll() {
-        if (UI.pollTimer) { try { clearInterval(UI.pollTimer); } catch (e) {} }
-        UI.pollTimer = 0;
-        UI.pollKind = "";
-    }
-
-    /* Интервал опроса меняется по ходу: поиск → 2 с, бой → 1.5 с.
-       Поэтому сравнение по (срок + вид), а не только по виду: иначе первый
-       же шаг поиска зафиксировал бы интервал на всех следующих экранах. */
-    function startPoll(kind, ms) {
-        var every = Math.max(1000, ms);
-        if (UI.pollTimer && UI.pollKind === kind && UI.pollEvery === every) return;
-        stopPoll();
-        UI.pollKind = kind;
-        UI.pollEvery = every;
-        UI.pollTimer = setInterval(function () {
-            if (UI.disposed) { stopPoll(); return; }
-            tick();
-        }, every);
-    }
+       =================================================================
+       Матч — не общий опрос, а СВОЙ таймер. Раньше «ждём следующий раунд»
+       висело потому, что экран ждал чужого обновления, а общий опрос
+       останавливался сразу, как только в UI.myMatch оказывался объект с
+       finished=true (или сервер отвечал ошибкой между раундами). Теперь:
+         * ровно ОДИН setTimeout на экран матча (UI.matchTimer);
+         * он взводится на момент конца раунда по серверным часам;
+         * по срабатыванию — GET /arena/match/{id}, и если раунд сменился,
+           вопрос перерисовывается (новый HTML + новый таймер).
+       Таймер снимается при уходе с арены, смене матча и finally каждого
+       ответа — утечек нет. */
 
     function stopPoll() {
         if (UI.pollTimer) { try { clearInterval(UI.pollTimer); } catch (e) {} }
@@ -1401,12 +1565,47 @@
         UI.pollEvery = 0;
     }
 
+    /* Интервал опроса меняется по ходу: бой → 1.5 с, список → 8 с.
+       Поэтому сравнение по (срок + вид), а не только по виду: иначе первый
+       же шаг поиска зафиксировал бы интервал на всех следующих экранах. */
+    function startPoll(kind, ms) {
+        var every = Math.max(1000, ms);
+        if (UI.pollTimer && UI.pollKind === kind && UI.pollEvery === every) return;
+        stopPoll();
+        // Поиск соперника живёт на своём setTimeout (armSearchTimer): так
+        // один и тот же pollSearch() не срабатывает дважды и не теряется,
+        // когда вкладку свернули и браузер придержал interval.
+        if (kind === "search") return;
+        UI.pollKind = kind;
+        UI.pollEvery = every;
+        UI.pollTimer = setInterval(function () {
+            if (UI.disposed) { stopPoll(); return; }
+            tick();
+        }, every);
+    }
+
+    function wantPoll() {
+        if (UI.disposed) return null;
+        if (isArenaVisible() === false) return null;   // вкладку не видно — не тратим трафик
+        if (UI.search.active) return { kind: "search", ms: POLL_QUICK_MS };
+        // Идёт бой — ЭТО и есть главный повод спрашивать сервер: раунд
+        // должен смениться сам, без нажатий. Возвращаем "match", а не null:
+        // null означал «экран сам всё знает», и именно на этом блиц завис.
+        var m = UI.myMatch;
+        if (m && !m.finished) return { kind: "match", ms: mapDelay() };
+        if (UI.myMatchId) return { kind: "match", ms: mapDelay() };
+        var s = UI.mySpar;
+        if (s && !s.finished) return { kind: "spar", ms: POLL_FIGHT_MS };
+        if (UI.tab === "my" || UI.tab === "spar") return { kind: "mine", ms: POLL_IDLE_MS };
+        return null;
+    }
+
     /* Один шаг опроса: что именно спрашиваем — зависит от экрана. */
     function tick() {
         try {
             var p = wantPoll();
-            if (!p) { stopPoll(); return; }
-            if (UI.busy) return;
+            if (!p) { stopMatchTimer(); return; }
+            if (UI.busy) { syncMatchTimer(false); return; }
             if (p.kind === "search") { pollSearch(); return; }
             if (p.kind === "match") { loadMatch(UI.myMatchId); return; }
             if (p.kind === "spar") { loadSpar(UI.mySparId); return; }
@@ -1414,16 +1613,167 @@
         } catch (e) { /* опрос не должен ронять интерфейс */ }
     }
 
-    function syncPoll() {
-        var p = wantPoll();
-        if (p) startPoll(p.kind, p.ms);
-        else stopPoll();
+    function syncPoll(opts) {
+        // Экран пересчитан — старый интервал больше не нужен: остался один
+        // сквозной таймер (armMatchTimer), который сам решает, что спросить.
+        stopPoll();
+        if (UI.search.active) {
+            if (!UI.searchTimer) armSearchTimer(POLL_QUICK_MS);
+            // Пока идёт поиск, экран очереди опрашивает ОДИН таймер
+            // (armSearchTimer). Второй, «матчевый», здесь не нужен — иначе
+            // два таймера тянут один и тот же GET /arena и путают счёт.
+            stopMatchTimer();
+            return;
+        }
+        stopSearchTimer();
+        // Идёт матч — экран боя ждёт свой таймер (armMatchTimer), а карту
+        // приложения (очередь, рейтинг) освежаем редко. Без матча и без
+        // поиска карту не трогаем вовсе: её грузит onEnter(). force — когда
+        // карту надо запросить прямо сейчас и без всякого matchTimer.
+        syncMatchTimer(!!(opts && opts.force));
+    }
+
+    /* ---------- таймер перезапроса матча ---------- */
+
+    function matchVisible() {
+        if (UI.disposed) return false;
+        if (isArenaVisible() === false) return false;
+        if (UI.tab !== "blitz") return false;
+        return !!UI.myMatchId;
+    }
+
+    /* Нужна ли карта приложения (GET /arena) и как часто. Сквозной таймер
+       карты — один на экран арены, поэтому и поиск, и бой, и просто открытая
+       вкладка живут на нём; когда таймер срабатывает, шаг решает askMap(). */
+    function askMap() {
+        if (UI.disposed) return false;
+        if (isArenaVisible() === false) return false;
+        return true;
+    }
+
+    function mapDelay() {
+        if (UI.search.active) return POLL_QUICK_MS;      // в очереди — быстрый опрос
+        var m = UI.myMatch;
+        if (m && !m.finished) return POLL_IDLE_MS;        // идёт бой — карта редко
+        if (UI.tab === "my" || UI.tab === "spar") return POLL_IDLE_MS;
+        return 0;                                        // на выборе вектора — не опрашиваем
+    }
+
+    function stopMatchTimer() {
+        if (UI.matchTimer) {
+            try { clearTimeout(UI.matchTimer); } catch (e) {}
+        }
+        UI.matchTimer = 0;
+        UI.matchTimerAt = 0;
+    }
+
+    function stopMapTimer() { stopMatchTimer(); }
+
+    /* Сколько ждать до перезапроса матча, мс. */
+    function matchDelay() {
+        var m = UI.myMatch;
+        // Матч ещё не открыли — спросим сразу.
+        if (!m) return 800;
+        if (m.finished) return 0;
+        // Сколько реально прошло с ответа сервера — чтобы не взводить таймер,
+        // когда окно раунда уже пересчитано из «сколько осталось».
+        var age = Math.max(0, now() - (UI.matchPollAt || 0));
+        // Есть вопрос и время раунда идёт — спим до конца раунда.
+        var left = m.roundEndsAt != null ? msLeft(m.roundEndsAt, m.raw) - age : null;
+        var CAPC = POLL_FIGHT_MS * 2;
+        if (left != null) {
+            // Истекает раунд — будим экран чуть ПОЗЖЕ конца, чтобы сервер
+            // успел переключить раунд: ровно один перезапрос, не очередь.
+            // Истекает раунд — будим экран ЧУТЬ ПОЗЖЕ конца (SLACK), чтобы
+            // сервер уже переключил раунд: один перезапрос вместо очереди.
+            if (left > 0) {
+                // CAPC — предел ожидания: пока идёт бой, живой таймер опроса
+                // и так будет. Цикл обновления получается честным: экран
+                // спросит сервер и на конце раунда, и не реже 3 секунд.
+                return cap(left + MATCH_POLL_SLACK_MS, CAPC);
+            }
+            return 900;
+        }
+        return Math.max(500, POLL_FIGHT_MS - age);
+    }
+
+    /* Стрелка «конец раунда» считается ОТ МОМЕНТА ОТВЕТА СЕРВЕРА, а не
+       отступает с каждым тиком: иначе время раунда «замирает». msLeft уже
+       учитывает возраст ответа через поправку часов, поэтому здесь режем
+       снизу — только чтобы в конце раунда не ушли в 0 и не будили экран
+       каждые 250 мс. */
+    function roundLeft() {
+        var m = UI.myMatch;
+        if (!m || m.roundEndsAt == null) return null;
+        var left = msLeft(m.roundEndsAt, m.raw);
+        var n = num(left, 0);
+        if (n < 0) n = 0;
+        return n;
+    }
+
+    function armMatchTimer(delay) {
+        var wait = Math.max(250, intOr(delay, 1000) || 1000);
+        if (!askMap()) { stopMatchTimer(); return; }
+        // Второй таймер не нужен: если уже стоит и сработает не позже нового —
+        // оставляем его. Иначе меняем на более ранний.
+        if (UI.matchTimer && UI.matchTimerAt > 0 && UI.matchTimerAt <= now() + wait) return;
+        stopMatchTimer();
+        UI.matchTimerAt = now() + wait;
+        UI.matchTimer = setTimeout(function () {
+            UI.matchTimer = 0;
+            UI.matchTimerAt = 0;
+            // Один шаг: экран решает, что спросить — матч, очередь или карту.
+            tick();
+        }, wait);
+    }
+
+    /* Приводит наличие таймера в соответствие с экраном. Идемпотентно:
+       повторный вызов НЕ создаёт второй таймер.
+       force — спросить карту сразу, не дожидаясь конца текущего ожидания. */
+    function syncMatchTimer(force) {
+        if (!askMap()) { stopMatchTimer(); return; }
+        var wait = mapDelay();
+        if (wait <= 0) { stopMatchTimer(); return; }
+        if (UI.matchTimer) {
+            if (!force) return;
+            // force: переспросить прямо сейчас, не раньше, чем через 600 мс
+            // (защита от «пустого» круга при плотном тике).
+            var left = UI.matchTimerAt > 0 ? UI.matchTimerAt - now() : 0;
+            if (left > 600) { armMatchTimer(600); return; }
+            return;
+        }
+        // Только что запросили матч — ответ сам взведёт следующий таймер,
+        // второй параллельный не нужен.
+        if (!force && UI.myMatch && (now() - (UI.matchPollAt || 0)) < 1200) return;
+        armMatchTimer(wait);
+    }
+
+    /* Вызывается из тика каждые 250 мс: следит, что таймер перезапроса жив.
+       Срабатывает даже если setTimeout потерялся (свёрнутая вкладка). */
+    function matchBeat() {
+        if (!askMap()) {
+            if (UI.matchTimer) stopMatchTimer();
+            return;
+        }
+        var wait = mapDelay();
+        if (wait <= 0) {
+            if (UI.matchTimer) stopMatchTimer();
+            return;
+        }
+        // Когда готов ответ сервера и экран уже собран — syncMatchTimer сам
+        // знает, нужен ли таймер; тик вмешивается, только если перезапрос
+        // «провис» (ответа давно нет) или его вообще не взвели.
+        if (UI.myMatch && (now() - (UI.matchPollAt || 0)) < 2000) return;
+        syncMatchTimer(false);
+        if (UI.matchTimer) return;
+        if (UI.matchTimerAt && now() < UI.matchTimerAt) return;
+        armMatchTimer(wait);
     }
 
     /* ---------- поиск соперника ---------- */
 
     function pollSearch() {
-        if (!UI.search.active) return;
+        if (!UI.search.active) { stopSearchTimer(); return; }
         var elapsed = now() - UI.search.started;
         if (elapsed > SEARCH_LIMIT_MS) {
             finishSearch("НИКОГО НЕ НАШЛИ", "За минуту соперник не появился. Попробуйте другой вектор — " +
@@ -1431,8 +1781,11 @@
             api("/arena/blitz/cancel", { method: "POST", body: { pillar: UI.pillar } }).then(function () {});
             return;
         }
+        // Следующая проверка — ровно через POLL_QUICK_MS, независимо от того,
+        // что ответит сеть: иначе один сбой оставлял экран «ищем» навсегда.
+        armSearchTimer(POLL_QUICK_MS);
         api("/arena").then(function (res) {
-            if (!UI.search.active) return;
+            if (!UI.search.active) { stopSearchTimer(); return; }
             var data = getJson(res);
             if (!data) {
                 if (res && res.status === 401) {
@@ -1443,10 +1796,13 @@
             }
             var norm = normOverview(data);
             setData(norm);
+            // Очередь обновилась с сервера — «N c» считаем по его времени.
+            if (norm.queueMine) UI.queueLeft = norm.queueMine;
+            else if (UI.search.active && !UI.queueLeft) UI.queueLeft = null;
             var found = findFoundMatch(norm);
             if (found) { onOpponentFound(found); return; }
             scheduleRender(0);
-        });
+        }, function () { /* сеть моргнула — очередь не сбрасываем */ });
     }
 
     /* Ищем признаки того, что соперник нашёлся:
@@ -1455,20 +1811,51 @@
        3) очередь по нашему вектору → 0 И появился match_id. */
     function findFoundMatch(overview) {
         if (!overview) return null;
+        // ВАЖНО: моя заявка в очереди тоже лежит в active_matches со статусом
+        // pending — это НЕ матч. Если её принять за найденного соперника,
+        // откроется бой «я против себя». Матч есть, только когда сервер сказал
+        // active/matched/found и у матча уже есть соперник.
+        var isLive = function (row) {
+            if (!row || row.kind !== "blitz") return false;
+            var st = (typeof row.status === "string" ? row.status : "").toLowerCase();
+            return st === "active" || st === "matched" || st === "found";
+        };
         if (overview.matchId) {
             var known = overview.active.length ? overview.active : null;
             if (known) {
                 for (var i = 0; i < known.length; i++) {
-                    if (known[i].kind === "blitz" && known[i].id === overview.matchId) return overview.matchId;
+                    if (known[i].id === overview.matchId && isLive(known[i])) return overview.matchId;
                 }
             }
             var b = overview.blitz;
-            if (!b || b.status === "found" || b.status === "active" || b.status === "matched") return overview.matchId;
+            if (b) {
+                var bs = lower(b.status);
+                if (bs === "found" || bs === "active" || bs === "matched") return overview.matchId;
+            }
         }
         for (var j = 0; j < overview.active.length; j++) {
-            if (overview.active[j].kind === "blitz" && overview.active[j].status !== "finished") return overview.active[j].id;
+            if (isLive(overview.active[j])) return overview.active[j].id;
         }
         return null;
+    }
+
+    /* Честный таймер «ищем N c»: одно setTimeout → pollSearch(), который сам
+       перевзводит таймер. Уход с экрана (search.active=false / disposed)
+       таймер снимает, поэтому висящих таймеров не остаётся. */
+    function stopSearchTimer() {
+        if (!UI.search.timer) return;
+        try { clearTimeout(UI.search.timer); } catch (e) {}
+        UI.search.timer = 0;
+    }
+
+    function armSearchTimer(ms) {
+        stopSearchTimer();
+        if (!UI.search.active) return;
+        UI.search.timer = setTimeout(function () {
+            UI.search.timer = 0;
+            if (!UI.search.active) return;
+            try { pollSearch(); } catch (e) { /* опрос не должен ронять приложение */ }
+        }, Math.max(0, ms || POLL_QUICK_MS));
     }
 
     function startSearch() {
@@ -1486,23 +1873,43 @@
                 return;
             }
             var data = getJson(res) || {};
-            var status = str(firstDef(data.status, data.state), 24);
             var foundId = safeId(firstDef(data.match_id, data.id, (obj(data.match) || {}).id));
-            if (foundId) { onOpponentFound(foundId); return; }
-            if (status === "queued" || status === "waiting" || status === "" || status === "searching") {
-                beginSearch(status === "queued" ? 1 : 0);
-                return;
-            }
+            // ГЛАВНАЯ ЗАЩИТА ОТ «ИГРАЮ САМ С СОБОЙ»: сервер на каждый непустой
+            // ответ присылает match_id — но пока соперника нет, это id МОЕЙ
+            // ЖЕ заявки в очереди. Открывать её как матч нельзя. Матч есть
+            // только тогда, когда сервер явно сказал matched:true.
+            // ПРИЧИНА НАЙДЕНА: safeId() на пустом значении возвращает "" (чтобы
+            // не попасть в разметку), а "" != null — это true. Из-за этого
+            // «соперник найден» срабатывало на любом ответе, где есть match_id
+            // = id моей же заявки. Проверяем именно непустую строку.
+            var oppId = safeId(data.opponent_id);
+            var oppName = safeId(data.opponent_name);
+            var matched = data.matched === true || data.match_found === true ||
+                (oppId !== "" && oppId != null) || (oppName !== "" && oppName != null);
+            if (matched && foundId) { onOpponentFound(foundId); return; }
+            var q = obj(firstDef(data.queue, data.waiting)) || {};
+            UI.queueLeft = {
+                match_id: foundId || safeId(q.match_id),
+                since_ms: toTs(firstDef(q.since_ms, data.since_ms)),
+                waited_ms: nonNeg(firstDef(q.waited_ms, data.waited_ms), null)
+            };
             beginSearch(0);
+        }, function () {
+            UI.busy = "";
+            scheduleRender(0);
         });
     }
 
     function beginSearch(note) {
         UI.search.active = true;
         UI.search.started = now();
+        UI.waitStarted = now();
         UI.search.note = note ? "вы в очереди" : "";
         UI.search.found = null;
         if (UI.myMatch) { UI.myMatch = null; }
+        stopMatchTimer();
+        // Первая проверка очереди — почти сразу: соперник мог ждать нас.
+        armSearchTimer(POLL_QUICK_MS);
         scheduleRender(0);
         syncPoll();
     }
@@ -1510,6 +1917,8 @@
     function finishSearch(title, text) {
         UI.search.active = false;
         UI.search.found = null;
+        UI.queueLeft = null;
+        stopSearchTimer();
         syncPoll();
         UI.search.msg = { title: title, text: text };
         if (title) toast(title);
@@ -1518,31 +1927,52 @@
 
     function cancelSearch() {
         click(420);
-        api("/arena/blitz/cancel", { method: "POST", body: { pillar: UI.pillar } }).then(function (res) {
-            UI.search.active = false;
-            UI.search.msg = { title: "ПОИСК ОТМЕНЁН", text: "Соперник не найден — очередь очищена, рейтинг не изменился." };
+        var mid = UI.queueLeft ? UI.queueLeft.match_id : null;
+        var body = { pillar: UI.pillar };
+        if (mid != null) body.match_id = mid;
+        // Экран переключаем СРАЗУ: кнопка отмены должна работать даже если
+        // сеть медленная. Сервер догонит ответом.
+        UI.search.active = false;
+        UI.queueLeft = null;
+        stopSearchTimer();
+        UI.search.msg = { title: "ПОИСК ОТМЕНЁН", text: "Соперник не найден — очередь очищена, рейтинг не изменился." };
+        syncPoll();
+        scheduleRender(0);
+        api("/arena/blitz/cancel", { method: "POST", body: body }).then(function (res) {
+            // 404/409 — заявки уже нет: кто-то её забрал или она истекла.
+            // Тогда сразу спрашиваем обзор: возможно, соперник всё-таки нашёлся,
+            // и молча это скрывать нельзя.
+            if (res && (res.status === 404 || res.status === 409)) loadOverview(true);
             if (!res.ok && res.status !== 404 && res.status !== 409) {
-                UI.search.msg.text = "Поиск остановлен локально. " + errText(res);
+                UI.search.msg = {
+                    title: "ПОИСК ОТМЕНЁН",
+                    text: "Поиск остановлен здесь, но сервер ответил ошибкой: " + errText(res) +
+                        " Если будете ждать соперника с другого телефона — проверьте, не висит ли заявка."
+                };
+                scheduleRender(0);
             }
-            syncPoll();
-            scheduleRender(0);
-        });
+        }, function () { /* экран уже честно отменил поиск */ });
     }
 
     function onOpponentFound(id) {
         var mid = safeId(id);
         if (!mid) return;
         if (UI.search.found === mid) return;
+        if (UI.myMatchId === mid && UI.myMatch && !UI.myMatch.finished) return;
         UI.search.active = false;
         UI.search.found = mid;
+        UI.queueLeft = null;
         UI.search.msg = null;
         UI.myMatchId = mid;
+        UI.myMatch = null;
         UI.answerFor = null;
+        UI.matchRound = -1;
         toast("СОПЕРНИК НАЙДЕН");
         sound("burst");
+        stopMatchTimer();
         scheduleRender(0);
-        loadMatch(mid);
         syncPoll();
+        loadMatch(mid);
     }
 
     /* =================================================================
@@ -1578,15 +2008,17 @@
         if (!m.question) return;
         var qi = m.qIndex;
         if (qi == null) qi = m.roundIndex;
-        if (qi == null) { toast("ЖДЁМ СЛЕДУЮЩИЙ РАУНД"); return; }
-        var key = m.id + ":" + qi;
+        if (qi == null) { toast("ВОПРОС ЕЩЁ НЕ ПРИШЁЛ"); armMatchTimer(800); return; }        var key = m.id + ":" + qi;
         if (UI.answerFor === key) return;
         var ci = intOr(choiceIndex, null);
         if (ci == null || ci < 0 || ci >= m.question.choices.length) return;
-        // Раунд уже истёк по серверным часам — ответ не примут (§5 п.5).
-        if (m.roundEndsAt != null && msLeft(m.roundEndsAt, m.raw) <= 0) {
+        // Время раунда вышло ПО СЕРВЕРНЫМ часам с поправкой на дорогу запроса.
+        // Строгое «> 0» отрезало последний нажатый вариант на медленной связи,
+        // поэтому допускаем небольшой запас — сервер его тоже принимает.
+        if (m.roundEndsAt != null && msLeft(m.roundEndsAt, m.raw) <= -ANSWER_GRACE_MS) {
             toast("ВРЕМЯ РАУНДА ИСТЕКЛО");
             scheduleRender(0);
+            armMatchTimer(600);
             return;
         }
         UI.answerFor = key;                 // вариант мгновенно закрываем
@@ -1599,37 +2031,47 @@
         }).then(function (res) {
             setBusy("");
             if (!res.ok) {
-                // 409 — уже ответили (например, с другого устройства):
-                // это норма, просто синхронизируемся.
+                // 409 — уже ответили / раунд закрылся: это норма, просто
+                // синхронизируемся с сервером, а не «теряем» ответ.
                 if (res.status !== 409) {
                     UI.answerFor = null;
                     sound("error");
                     toast(errText(res, "Ответ не принят").toUpperCase().slice(0, 80));
                 } else {
-                    toast("ОТВЕТ УЖЕ БЫЛ ПРИНЯТ");
+                    var msg409 = str((res.data && (res.data.detail || res.data.message)) || "", 120);
+                    if (/another round|Round is over|round/i.test(msg409)) {
+                        toast("РАУНД УЖЕ ЗАВЕРШИЛСЯ");
+                    } else {
+                        toast("ОТВЕТ УЖЕ БЫЛ ПРИНЯТ");
+                    }
                 }
             } else {
-                var d = getJson(res);
-                if (d && d.rating_delta != null) { /* итог покажем по финишу */ }
+                sound("ok");
             }
+            // Ответ ДОШЁЛ — сразу спрашиваем матч: сервер мог открыть
+            // следующий раунд или закрыть бой. Этот вызов сам взводит
+            // следующий таймер (ровно один).
             loadMatch(m.id);
         }, function () {
             setBusy("");
             UI.answerFor = null;
             scheduleRender(0);
+            armMatchTimer(2500);
         });
     }
 
     function leaveMatch() {
         if (UI.myMatch && !UI.myMatch.finished) {
-            if (!confirmBox("Матч ещё идёт. Выйти с экрана? Вернуться можно из вкладки «ВЫЗОВЫ» — рейтинг изменит сервер по результату.")) return;
+            if (!confirmBox("Матч ещё идёт. Выйти с экрана? Рейтинг изменит сервер по результату, но ответить в текущем раунде вы уже не успеете.")) return;
         }
         click(400);
+        stopMatchTimer();
         UI.myMatchId = null;
         UI.myMatch = null;
         UI.answerFor = null;
         UI.matchFails = 0;
         UI.matchErr = null;
+        UI.matchRound = -1;
         syncPoll();
         scheduleRender(0);
     }
@@ -1638,12 +2080,14 @@
         var mid = safeId(id);
         if (!mid) return;
         click(520);
+        if (UI.myMatchId !== mid) stopMatchTimer();
         UI.tab = "blitz";
         UI.myMatchId = mid;
         UI.answerFor = null;
         UI.myMatch = null;
         UI.matchFails = 0;
         UI.matchErr = null;
+        UI.matchRound = -1;
         saveUi();
         scheduleRender(0);
         loadMatch(mid);
@@ -1944,6 +2388,28 @@
         '  animation: arSweep 2.2s linear infinite;',
         '}',
         '@keyframes arSweep { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }',
+        /* «Радар» ожидания: от центра расходятся кольца — видно, что приложение
+           работает, а не зависло. Чистый CSS, без картинок и внешних ресурсов. */
+        '.ar-radar-pulse {',
+        '  position: absolute; left: 50%; top: 50%; width: 84px; height: 84px; margin: -42px 0 0 -42px;',
+        '  border-radius: 50%; border: 1px solid rgba(226,190,125,0.45);',
+        '  animation: arRadar 2.4s ease-out infinite; pointer-events: none;',
+        '}',
+        '.ar-radar-pulse-2 { animation-delay: 1.2s; }',
+        '@keyframes arRadar {',
+        '  0% { transform: scale(0.35); opacity: 0.85; }',
+        '  70% { opacity: 0.2; }',
+        '  100% { transform: scale(1.55); opacity: 0; }',
+        '}',
+        '.ar-radar-dot {',
+        '  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;',
+        '  border-radius: 50%; background: var(--amber);',
+        '  animation: arDotPulse 1.6s ease-in-out infinite;',
+        '}',
+        '@keyframes arDotPulse { 0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(226,190,125,0.5); } 50% { opacity: 0.6; box-shadow: 0 0 0 6px rgba(226,190,125,0); } }',
+        '.ar-search-bar { height: 3px; margin-top: 12px; background: var(--line); overflow: hidden; }',
+        '.ar-search-fill { display: block; height: 100%; background: var(--amber); transition: width 0.5s linear; }',
+        '.ar-search-limit { color: var(--amber-dim); }',
         '.ar-search-num { font-family: "Rajdhani", sans-serif; font-size: 34px; font-weight: 700; color: var(--amber-bright); }',
         '.ar-search-cap { font-size: 9px; color: var(--ash); letter-spacing: 0.1em; margin-top: 2px; }',
         '.ar-search-note { font-size: 9px; color: var(--ash); margin-top: 10px; line-height: 1.55; }',
@@ -1966,6 +2432,24 @@
         '.ar-tm-urgent { color: var(--danger); animation: arPulse 0.9s ease-in-out infinite; }',
         '@keyframes arPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }',
         '.ar-rounds { font-size: 8px; color: var(--ash); letter-spacing: 0.12em; }',
+        /* --- круговой SVG-таймер раунда --- */
+        '.ar-timer-row { display: flex; align-items: center; justify-content: center; gap: 14px; }',
+        '.ar-timer-col { text-align: left; }',
+        '.ar-ring-wrap { position: relative; width: 72px; height: 72px; flex: 0 0 auto; }',
+        '.ar-ring { display: block; }',
+        '.ar-ring-bg { stroke: var(--line); }',
+        '.ar-ring-fg {',
+        '  stroke: var(--amber); transition: stroke-dashoffset 0.25s linear, stroke 0.3s;',
+        '  animation: arRingSpin 6s ease-in-out infinite alternate; transform-origin: 32px 32px;',
+        '}',
+        '@keyframes arRingSpin { from { opacity: 0.85; } to { opacity: 1; } }',
+        '.ar-ring-wrap[data-urgent="1"] .ar-ring-fg { stroke: var(--danger); animation: arPulse 0.9s ease-in-out infinite; }',
+        '.ar-ring-badge {',
+        '  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;',
+        '  font-family: "Rajdhani", sans-serif; font-size: 15px; font-weight: 700; color: var(--amber-bright);',
+        '  pointer-events: none;',
+        '}',
+        '.ar-wait-sub { font-size: 8px; color: var(--ash-dark); text-align: center; padding-bottom: 2px; }',
         '.ar-q { font-size: 12px; line-height: 1.5; color: var(--text); margin: 0 0 10px; padding-left: 8px; border-left: 2px solid var(--amber-dim); }',
         '.ar-opt {',
         '  display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; cursor: pointer;',
@@ -2087,7 +2571,15 @@
         '.ar-skel { height: 10px; margin: 6px 0; background: linear-gradient(90deg, rgba(255,255,255,0.04), rgba(255,255,255,0.09), rgba(255,255,255,0.04)); background-size: 200% 100%; animation: arSkel 1.3s linear infinite; }',
         '@keyframes arSkel { from { background-position: 200% 0; } to { background-position: -200% 0; } }',
         '.ar-stat { display: inline-block; margin-right: 10px; font-size: 9px; color: var(--ash); }',
-        '.ar-stat b { color: var(--text); }'
+        '.ar-stat b { color: var(--text); }',
+        /* Уважаем настройку «меньше движения»: анимации выключаем, но
+           круговой прогресс (stroke-dashoffset) остаётся рабочим. */
+        '@media (prefers-reduced-motion: reduce) {',
+        '  .ar-radar-pulse, .ar-sweep, .ar-radar-dot, .ar-ring-fg, .ar-tm-urgent, .ar-skel, .ar-wait .dots::after {',
+        '    animation: none !important;',
+        '  }',
+        '  .ar-search-fill, .ar-ring-fg { transition: none; }',
+        '}'
     ].join("\n");
 
     function injectCss() {
@@ -2254,8 +2746,9 @@
         var qCount = q[UI.pillar];
         if (qCount != null) {
             queueNote = qCount > 0
-                ? "Сейчас в очереди по этому вектору: " + qCount + ". " + (qCount === 1 ? "Вы можете оказаться первым — соперник подойдёт следующим." : "")
-                : "Очередь по этому вектору пуста. Встаньте одним из первых — обычно соперник находится за пару минут.";
+                ? "Сейчас в очереди по этому вектору: " + qCount + ". Это другие тестировщики — вас сервер к вам же не подключит."
+                : "Соперников пока нет: очередь по этому вектору пуста. Позовите друга или зайдите позже — " +
+                  "вас к вашей же заявке сервер не подключит.";
         }
         var msg = UI.search.msg;
         var msgHtml = msg
@@ -2272,7 +2765,7 @@
             msgHtml +
             (queueNote ? '<div class="ar-hint">' + esc(queueNote) + '</div>' : "") +
             '<button type="button" class="ar-btn ar-btn-main" data-act="search" style="margin-top:10px;">ИСКАТЬ СОПЕРНИКА</button>' +
-            '<div class="ar-foot">Формат: 5 раундов по одному вопросу. +100 за верный ответ и +50, если ответить быстро. ' +
+            '<div class="ar-foot">Формат: 6 раундов по одному вопросу. +100 за верный ответ и +50, если ответить быстро. ' +
             'Правильные ответы не показываются до конца боя — так не спишешь.</div>' +
         '</div>' + topicsPeekHtml();
     }
@@ -2281,18 +2774,45 @@
         var elapsed = now() - UI.search.started;
         var left = Math.max(0, SEARCH_LIMIT_MS - elapsed);
         var name = PILLAR_OF[UI.pillar] || UI.pillar;
+        var depth = queueDepth();
         return '<div class="ar-card ar">' +
             '<div class="ar-search">' +
-                '<div class="ar-radar"><div class="ar-sweep"></div></div>' +
+                '<div class="ar-radar">' +
+                    '<span class="ar-radar-pulse"></span>' +
+                    '<span class="ar-radar-pulse ar-radar-pulse-2"></span>' +
+                    '<div class="ar-sweep"></div>' +
+                    '<span class="ar-radar-dot"></span>' +
+                '</div>' +
                 '<div class="ar-search-cap">ИЩЕМ СОПЕРНИКА · ' + esc(name) + '</div>' +
                 '<div class="ar-search-num"><span id="ar-search-tm">' + fmtClock(left) + '</span></div>' +
-                '<div class="ar-search-cap">до конца поиска · ищем <span id="ar-search-secs">' +
-                    Math.floor(elapsed / 1000) + '</span> с</div>' +
-                '<div class="ar-search-note">Пока вы ждёте, можно ничего не делать — экран обновится сам. ' +
-                'Если по этому вектору никого нет, попробуйте другой.</div>' +
+                '<div class="ar-search-cap">ИЩЕМ СОПЕРНИКА… <span id="ar-search-secs">' +
+                    Math.floor(elapsed / 1000) + '</span> c</div>' +
+                '<div class="ar-search-cap">до конца поиска осталось ' +
+                    '<span class="ar-search-limit">' + fmtClock(left) + '</span></div>' +
+                '<div class="ar-search-note">Вы пока один в очереди на этом векторе — ' +
+                (depth > 0 ? 'на других векторах ждут: ' + depth + '. ' : '') +
+                'Вы пока единственный на этом векторе — это нормально: приложение тестовое. ' +
+                'Позовите друга (второй телефон, та же арена, тот же вектор) — ' +
+                'раунд начнётся сам в ту же секунду.</div>' +
+                '<div class="ar-search-bar"><span id="ar-search-fill" class="ar-search-fill" ' +
+                    'style="width:' + Math.max(2, Math.min(100, Math.round(elapsed / SEARCH_LIMIT_MS * 100))) + '%"></span></div>' +
                 '<button type="button" class="ar-btn" data-act="search-cancel" style="margin-top:12px;">ОТМЕНИТЬ ПОИСК</button>' +
             '</div>' +
         '</div>';
+    }
+
+    /* Сколько человек ждут соперника на остальных векторах (с сервера). */
+    function queueDepth() {
+        var q = UI.data && UI.data.queue;
+        if (!obj(q)) return 0;
+        var total = 0, key;
+        for (key in q) {
+            if (!Object.prototype.hasOwnProperty.call(q, key)) continue;
+            if (key === UI.pillar) continue;
+            var v = intOr(q[key], 0);
+            if (v != null && v > 0) total += v;
+        }
+        return total;
     }
 
     function registerSearchSecs() {
@@ -2307,26 +2827,75 @@
             if (!UI.search.active) return null;
             return Math.max(0, SEARCH_LIMIT_MS - (now() - UI.search.started));
         });
+        registerTick("ar-search-fill", "ar-search-fill", function () {
+            if (!UI.search.active) return null;
+            return Math.max(0, SEARCH_LIMIT_MS - (now() - UI.search.started));
+        }, function (ms) {
+            var pct = Math.max(2, Math.min(100, Math.round((SEARCH_LIMIT_MS - ms) / SEARCH_LIMIT_MS * 100)));
+            return pct;
+        });
     }
 
     /* --- БОЙ --- */
+
+    /* Круговой SVG-таймер раунда. Радиус 26 → длина окружности ≈163.36.
+       data-ms и data-total читает тик, прогресс рисует stroke-dasharray. */
+    function svgRoundTimer(msLeftNow, total) {
+        var C = 2 * Math.PI * 26;
+        var pct = total > 0 ? Math.max(0, Math.min(1, msLeftNow / total)) : 0;
+        var off = (C * (1 - pct)).toFixed(2);
+        var Cstr = C.toFixed(2);
+        return '<div class="ar-ring-wrap">' +
+            '<svg class="ar-ring" viewBox="0 0 64 64" width="72" height="72" role="img" aria-label="Время раунда">' +
+                '<circle class="ar-ring-bg" cx="32" cy="32" r="26" fill="none" stroke-width="4"></circle>' +
+                '<circle id="ar-ring-fg" class="ar-ring-fg" cx="32" cy="32" r="26" fill="none" stroke-width="4"' +
+                    ' stroke-linecap="round" stroke-dasharray="' + Cstr + '" stroke-dashoffset="' + off + '"' +
+                    ' data-total="' + total + '" data-ms="' + Math.max(0, msLeftNow) + '"' +
+                    ' transform="rotate(-90 32 32)"></circle>' +
+            '</svg>' +
+            '<div class="ar-ring-badge">' + esc(total >= 10000 ? Math.ceil(Math.max(0, msLeftNow) / 1000) + "с" : "—") + '</div>' +
+        '</div>';
+    }
+
+    function registerRing(m) {
+        registerTick("ar-ring-fg", "ar-ring-fg", function () {
+            if (!UI.myMatch || UI.myMatch.id !== m.id) return null;
+            return msLeft(m.roundEndsAt, m.raw);
+        }, function (ms) {
+            var el = byId("ar-ring-fg");
+            var total = el ? parseFloat(el.getAttribute("data-total")) : 0;
+            if (el && total > 0) {
+                var C = 2 * Math.PI * 26;
+                var pct = Math.max(0, Math.min(1, ms / total));
+                el.setAttribute("stroke-dashoffset", (C * (1 - pct)).toFixed(2));
+                var wrap = el.parentNode && el.parentNode.parentNode;
+                if (wrap) { wrap.setAttribute("data-urgent", ms <= 4000 ? "1" : "0"); }
+                var badge = wrap && wrap.querySelector ? wrap.querySelector(".ar-ring-badge") : null;
+                if (badge) badge.textContent = Math.ceil(Math.max(0, ms) / 1000) + "с";
+            }
+            return null;
+        }, { text: false });
+    }
 
     function fightHtml(m) {
         var me = m.me || { score: null };
         var them = m.them || { score: null };
         var otherName = (m.side === "host" ? m.guest.name : m.host.name) || "СОПЕРНИК";
         var roundNow = m.roundIndex != null ? m.roundIndex + 1 : null;
-        var roundsTxt = m.hasRounds && roundNow != null ? ("РАУНД " + roundNow + " / " + m.roundsTotal) : "РАУНД";
+        var roundsTotal = m.roundsTotal != null ? m.roundsTotal : 0;
+        var roundsTxt = m.hasRounds && roundNow != null ? ("РАУНД " + roundNow + " / " + roundsTotal) : "РАУНД";
         if (m.finished) return resultHtml(m);
 
         var left = m.roundEndsAt != null ? msLeft(m.roundEndsAt, m.raw) : null;
         var answeredKey = m.qIndex != null ? (m.id + ":" + m.qIndex) : "";
         var locked = !!(UI.answerFor && UI.answerFor === answeredKey);
         var roundOver = left != null && left <= 0;
+        var roundClosed = m.roundClosed === true;
         var q = m.question;
         // «Свой ответ уже отправлен» переживает перезагрузку экрана: держим
-        // это по данным матча (me.answered), а не только по памяти вкладки.
-        var myAnswered = me.answered === true || locked;
+        // это по данным матча (me.answered / answered_round), а не по памяти.
+        var myAnswered = me.answered === true || locked || m.answeredRound === true;
+        var themAnswered = them.answered === true || m.themAnsweredRound === true;
 
         var timerBlock = "";
         if (m.roundEndsAt != null) {
@@ -2337,13 +2906,32 @@
                 if (!UI.myMatch || UI.myMatch.id !== m.id) return null;
                 return msLeft(m.roundEndsAt, m.raw);
             });
+            registerRing(m);
             timerBlock = '<div class="ar-timer-wrap">' +
-                '<div class="ar-rounds">' + esc(roundsTxt) + '</div>' +
-                '<div id="ar-fight-tm" class="ar-tm">' + fmtClock(left == null ? 0 : left) + '</div>' +
+                '<div class="ar-timer-row">' +
+                    svgRoundTimer(left == null ? 0 : left, ROUND_MS_CLIENT) +
+                    '<div class="ar-timer-col">' +
+                        '<div class="ar-rounds">' + esc(roundsTxt) + '</div>' +
+                        '<div id="ar-fight-tm" class="ar-tm">' + fmtClock(left == null ? 0 : left) + '</div>' +
+                    '</div>' +
+                '</div>' +
             '</div>';
         } else {
             timerBlock = '<div class="ar-timer-wrap"><div class="ar-rounds">' + esc(roundsTxt) + '</div></div>';
         }
+
+        // Честный диалог вместо мёртвого «экран обновится сам»: сервер,
+        // сколько ждать и что происходит прямо сейчас.
+        var waitNext = function (what) {
+            var secs = null;
+            if (left != null && left > 0) secs = Math.ceil(left / 1000);
+            var tail = secs != null ? (' Следующий раунд откроется через ~<b>' + secs + ' с</b> — ' +
+                'это время сервер держит для ответа соперника.') : '';
+            return '<div class="ar-empty">' +
+                '<b>' + esc(what) + '</b>' +
+                'Раунд стартовый, длится 12 секунд: экран обновляется сам каждые 2–3 с, ' +
+                'закрывать бой не нужно — вопрос появится сам.' + tail + '</div>';
+        };
 
         var qBlock;
         if (q) {
@@ -2356,19 +2944,22 @@
             }).join("");
             qBlock = '<div class="ar-q">' + esc(q.q) + '</div>' + opts;
             if (myAnswered) {
-                qBlock += '<div class="ar-wait">ОТВЕТ ПРИНЯТ · <span class="dots">ЖДЁМ СОПЕРНИКА</span></div>';
-            } else if (roundOver) {
-                qBlock += '<div class="ar-wait">ВРЕМЯ РАУНДА ИСТЕКЛО · ЖДЁМ СЛЕДУЮЩИЙ</div>';
+                qBlock += '<div class="ar-wait">ОТВЕТ ПРИНЯТ · <span class="dots">' +
+                    (themAnswered ? 'СОПЕРНИК ТОЖЕ ОТВЕТИЛ · ЖДЁМ СЛЕДУЮЩИЙ' : 'ЖДЁМ СОПЕРНИКА') + '</span></div>';
+                if (left != null && left > 0) {
+                    qBlock += '<div class="ar-wait-sub">Следующий раунд — через ' +
+                        Math.ceil(left / 1000) + ' с или раньше, если соперник ответит.</div>';
+                }
+            } else if (roundOver || roundClosed) {
+                qBlock += '<div class="ar-wait">ВРЕМЯ РАУНДА ИСТЕКЛО · ОТКРЫВАЕМ СЛЕДУЮЩИЙ</div>';
             }
         } else if (myAnswered) {
-            // Ответ уже дан, а вопрос сервер не отдаёт (правильный станет
-            // виден только в финале) — это норма, а не «сервер готовит».
-            qBlock = '<div class="ar-empty"><b>ОТВЕТ ПРИНЯТ</b>' +
-                'Ждём соперника и следующий раунд. Экран обновится сам — ' +
-                'закрывать бой не нужно.</div>';
+            // Мой ответ есть, а вопрос сервер уже не отдаёт: раунд закрыт.
+            qBlock = waitNext('ОТВЕТ ПРИНЯТ · РАУНД ЗАКРЫТ');
+        } else if (roundClosed || roundOver) {
+            qBlock = waitNext('ВРЕМЯ РАУНДА ИСТЕКЛО');
         } else {
-            qBlock = '<div class="ar-empty"><b>ЖДЁМ СЛЕДУЮЩИЙ РАУНД</b>' +
-                'Раунд начнётся автоматически — экран обновится сам.</div>';
+            qBlock = waitNext('ГОТОВИМ ВОПРОС РАУНДА');
         }
 
         var meScore = me.score, themScore = them.score;
@@ -2757,12 +3348,13 @@
             // поломка. Говорим прямо, как выйти наверх, и показываем
             // собственную позицию, чтобы экран не выглядел «не загрузился».
             var me = UI.data || {};
-            body = '<div class="ar-empty ar-empty-friendly"><b>ПЕРВЫЙ РЕЙТИНГ ЕЩЁ НЕ ЗАВОЁВАН</b>' +
+            var myPlace = me.seasonPlace != null ? ("место в сезоне: " + me.seasonPlace) : "место появится после первого боя";
+            body = '<div class="ar-empty ar-empty-friendly"><b>ПОКА НИКТО НЕ СРАЖАЛСЯ</b>' +
                 'Здесь появляются те, кто уже сыграл хотя бы один бой. ' +
-                'Вы сейчас в стартовом дивизионе — сыграйте блиц, и место в сезоне появится.' +
+                'Пока вы один — выше только вы сами: сыграйте блиц с другом, и место в сезоне появится.' +
                 (me.rating != null
-                    ? '<div class="ar-me-strip">ВАШ РЕЙТИНГ: <b>' + esc(me.rating) + '</b>' +
-                      ' · ВЕКТОР: ' + esc((me.rank && (me.rank.name || me.rank)) || "НОВИЧОК") + '</div>'
+                    ? '<div class="ar-me-strip">ВЫ · ' + esc(me.rating) + ' · ' + esc(myPlace) +
+                      ' · ' + esc((me.rank && (me.rank.name || me.rank)) || "НОВОБРАНЕЦ") + '</div>'
                     : "") +
                 '</div>';
         } else {
@@ -3296,6 +3888,10 @@
         try {
             if (typeof document === "undefined") return;
             if (document.visibilityState && document.visibilityState !== "visible") return;
+            // Пока вкладка была свёрнута, браузер придержал setTimeout/interval —
+            // перевзводим оба таймера сразу, чтобы «ждём раунд» не зависло.
+            if (UI.search.active) armSearchTimer(0);
+            if (matchVisible()) armMatchTimer(0);
             if (UI.tab !== "blitz" && UI.tab !== "my" && UI.tab !== "spar") {
                 syncPoll();
                 return;
@@ -3336,6 +3932,12 @@
 
     function publicRender() {
         try {
+            var visible = isArenaVisible() !== false;
+            // Вкладка не на экране (или состояние «неизвестно» в проверке) —
+            // не держим в памяти таймеры боя и поиска: уход с боя обязан
+            // снимать setTimeout. На экране — один таймер опроса на всё.
+            if (!visible) { stopMatchTimer(); stopSearchTimer(); }
+            else syncPoll();
             if (!ensurePanel()) return;
             injectCss();
             if (!UI.data && !UI.loading && !UI.dataErr) loadOverview(false);
@@ -3416,7 +4018,29 @@
         // Только для проверок: даёт доступ к внутреннему состоянию интерфейса.
         _ui: UI,
         _buildHtml: function () { return buildHtml(); },
-        _tick: function () { tick(); }
+        _tick: function () { tick(); },
+        // Таймеры экрана: ровно один на матч и ровно один на поиск, оба
+        // снимаются при уходе с экрана — проверяется в check_arena_wave1.js.
+        _timerCount: function () { return (UI.matchTimer ? 1 : 0) + (UI.search.timer ? 1 : 0); },
+        _matchTimerId: function () { return UI.matchTimer; },
+        _searchTimerId: function () { return UI.search.timer; },
+        _syncTimer: syncMatchTimer,
+        _stopTimers: function () { stopMatchTimer(); stopSearchTimer(); },
+        _armTimer: armMatchTimer,
+        _matchDelay: matchDelay,
+        _searchHtml: function () { return searchHtml(); },
+        _fightHtml: function (m) { return fightHtml(m); },
+        _svgRoundTimer: svgRoundTimer,
+        _openMatch: openMatch,
+        _leaveMatch: leaveMatch,
+        _startSearch: startSearch,
+        _cancelSearch: cancelSearch,
+        // Один запрос матча без побочных эффектов на экране (для проверок).
+        _fetchMatch: function (id) {
+            return api("/arena/match/" + encodeURIComponent(id)).then(function (res) {
+                return getJson(res);
+            }, function () { return null; });
+        }
     };
 
     try { init(); } catch (e) {

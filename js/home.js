@@ -7,16 +7,25 @@
    renderAll(). Значения let/const/function из index.html — НЕ свойства window,
    поэтому берём их через typeof, а не через window.X.
 
-   Панель #home-panel вставляется ПЕРВОЙ в #view-home — перед панелью
-   голосового помощника (#assistant-panel), которую модуль не трогает.
+   ПОРЯДОК НА ЭКРАНЕ (требование пользователя):
+     1. СКЕЛЕТ загрузки — серые плейсхолдеры блоков с shimmer-анимацией,
+        стоит САМЫМ ПЕРВЫМ в #view-home;
+     2. панель голосового помощника #assistant-panel (живёт в index.html —
+        модуль её только читает и НИКОГДА не создаёт, не двигает, не удаляет);
+     3. панель #home-panel — «всё остальное»: ставится СРАЗУ ПОСЛЕ помощника.
+   Если помощника на странице нет — #home-panel вставляется первой.
 
-   Одна панель, шесть секций:
-     1. СЕГОДНЯ       — строка-статус и три главных действия дня;
-     2. БАЛАНС        — три кольца (ТЕЛО / РАЗУМ / ДУХ) по реальным данным;
-     3. СИЛА ДНЯ      — одна фраза, детерминированно меняется раз в сутки;
-     4. ПУЛЬС         — 7 столбиков по дням недели: сколько действий сделано;
-     5. СЛЕДУЮЩИЙ ШАГ — ровно одна рекомендация с кнопкой;
-     6. БЫСТРЫЕ ДЕЙСТВИЯ — ряд плиток-переходов в разделы.
+   Одна панель, пять секций (после чистки от расширений):
+     1. ПУЛЬС / ФОКУС НЕДЕЛИ — 7 столбиков по дням недели, вокруг
+        сегодняшнего столбика вращается SVG-кольцо;
+     2. СЕГОДНЯ         — строка состояния и три главных действия дня;
+     3. БАЛАНС          — три кольца (ТЕЛО / РАЗУМ / ДУХ) по реальным данным;
+     4. СИЛА ДНЯ        — одна фраза, детерминированно меняется раз в сутки;
+     5. СЛЕДУЮЩИЙ ШАГ   — ровно одна рекомендация с кнопкой.
+
+   ЧЕГО ЗДЕСЬ БОЛЬШЕ НЕТ (убрано по просьбе пользователя):
+     * секция плиток-переходов из главной (быстрый доступ к разделам);
+     * строка связи с сервером и любые подобные индикаторы состояния сети.
 
    ГЛАВНЫЕ ПРАВИЛА:
      * render() не бросает исключение ни при каком state: {}, null,
@@ -28,7 +37,8 @@
        попадает в innerHTML ТОЛЬКО через esc();
      * никаких внешних ресурсов, eval, new Function, document.write и
        бесконечных setInterval — анимации только в CSS;
-     * интерактив — через addEventListener (делегирование на панели).
+     * интерактив — через addEventListener (делегирование на панели);
+     * все анимации отключаются при prefers-reduced-motion: reduce.
    ========================================================================== */
 (function () {
     "use strict";
@@ -37,6 +47,8 @@
 
     var PANEL_ID = "home-panel";
     var STYLE_ID = "home-css";
+    var SKELETON_ID = "home-skeleton";
+    var ASSISTANT_ID = "assistant-panel";
 
     /* =================================================================
        0. ХЕЛПЕРЫ
@@ -102,7 +114,12 @@
         return (Math.round(arc * 100) / 100) + " " + (Math.round(c * 100) / 100);
     }
 
-    /* plural(3, "день", "дня", "дней") → "3 дня" (число не входит). */
+    /* Длина всей окружности — для анимации «заливки» кольца. */
+    function ringCirc(r) {
+        return Math.round(2 * Math.PI * r * 100) / 100;
+    }
+
+    /* plural(3, "день", "дня", "дней") → "дня" (число не входит). */
     function plural(n, one, few, many) {
         var k = Math.abs(Number(n) || 0) % 100;
         var k1 = k % 10;
@@ -182,6 +199,16 @@
         "Четверг", "Пятница", "Суббота"];
     /* Столбики «ПУЛЬСА» — понедельник … воскресенье. */
     var DAYS_SHORT = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"];
+
+    function reduceMotion() {
+        try {
+            if (typeof window.matchMedia === "function") {
+                var mm = window.matchMedia("(prefers-reduced-motion: reduce)");
+                return !!(mm && mm.matches);
+            }
+        } catch (e) { /* среда без matchMedia */ }
+        return false;
+    }
 
     /* =================================================================
        1. ДАННЫЕ ИЗ STATE (только читаем, ничего не пишем)
@@ -424,7 +451,7 @@
         var goals = goalList(st);
 
         /* --- серия привычек: подряд идущие дни с хотя бы одной отметкой --- */
-        var markedDays = 0, habitCounts = {};
+        var habitCounts = {};
         for (var k in hIdx) {
             if (!Object.prototype.hasOwnProperty.call(hIdx, k)) continue;
             var tot = 0;
@@ -432,21 +459,19 @@
                 if (!Object.prototype.hasOwnProperty.call(hIdx[k], hid)) continue;
                 tot += hIdx[k][hid];
             }
-            if (tot > 0) { markedDays++; habitCounts[k] = tot; }
+            if (tot > 0) habitCounts[k] = tot;
         }
         var streak = int(st ? st.streak : null, 0, 100000);
         if (streak === null) streak = 0;
         var dayStreak = 0;
-        if (markedDays > 0) {
-            for (var back = 0; back < 400; back++) {
-                var dk = isoFromTs(todayTs - back * 86400000);
-                if (!habitCounts[dk]) {
-                    /* сегодня ещё не отмечено — серия считается от вчера */
-                    if (back === 0) continue;
-                    break;
-                }
-                dayStreak++;
+        for (var back = 0; back < 400; back++) {
+            var dk = isoFromTs(todayTs - back * 86400000);
+            if (!habitCounts[dk]) {
+                /* сегодня ещё не отмечено — серия считается от вчера */
+                if (back === 0) continue;
+                break;
             }
+            dayStreak++;
         }
         var shownStreak = Math.max(streak, dayStreak);
 
@@ -508,11 +533,21 @@
         var courses = coursesInProgress(st);
         var next = nextCourse(st);
 
+        /* --- пульс: фокус дня недели (главный показатель каждого столбика) --- */
+        var pulseMax = 1, pulseOk = 0;
+        for (var pi = 0; pi < week.length; pi++) {
+            if (week[pi].marks > pulseMax) pulseMax = week[pi].marks;
+            if (week[pi].marks > 0) pulseOk++;
+        }
+        var before = 0;
+        for (var pj = 0; pj <= todayIndex; pj++) before += week[pj].marks;
+
         return {
             st: st,
             today: today,
             dow: dow,
             week: week,
+            weekIndex: todayIndex,
             todayMarks: todayMarks,
             streak: shownStreak,
             dayStreak: dayStreak,
@@ -536,7 +571,13 @@
             monthDone: monthDone,
             courses: courses,
             nextCourse: next,
-            todayTs: todayTs
+            todayTs: todayTs,
+            pulse: {
+                step: Math.ceil(pulseMax / 4) || 1,
+                max: pulseMax,
+                okDays: pulseOk,
+                sum: before
+            }
         };
     }
 
@@ -554,9 +595,7 @@
             var p = s.bp.pulseAvg;
             if (p !== null) parts.push({ v: p >= 50 && p <= 90 ? 1 : (p >= 40 && p <= 110 ? 0.6 : 0.25), note: "пульс " + p });
         }
-        var walks = 0;
-        for (var i = 0; i < s.week.length; i++) if (s.week[i].marks > 0) walks++;
-        if (walks > 0) parts.push({ v: clamp01(walks / 7), note: "активных дней " + walks });
+        if (s.week.length) parts.push({ v: clamp01(s.pulse.okDays / 7), note: "активных дней " + s.pulse.okDays });
         if (!parts.length) return { title: "ТЕЛО", pct: 0, note: "пока нет данных", parts: [] };
         var sum = 0;
         for (var j = 0; j < parts.length; j++) sum += parts[j].v;
@@ -572,14 +611,7 @@
         var parts = [];
         for (var i = 0; i < s.courses.length && i < 3; i++) {
             var c = s.courses[i];
-            var cs = "сейчас: ";
-            if (c.course && c.course.hasDayPlan && c.course.days && c.course.days.length) {
-                var dn = Math.min(c.done + 1, c.course.days.length);
-                var dt = c.course.days[dn - 1] && str(c.course.days[dn - 1].title);
-                if (dt) cs += "день " + dn + " · " + dt;
-            }
-            if (cs === "сейчас: ") cs += cut(c.title, 16);
-            parts.push({ v: clamp01(c.done / Math.max(1, c.total)), note: cs });
+            parts.push({ v: clamp01(c.done / Math.max(1, c.total)), note: "сейчас: " + cut(c.title, 16) });
         }
         if (!parts.length) {
             var next = s.nextCourse;
@@ -600,7 +632,7 @@
             var lastMood = s.moods[s.moods.length - 1];
             parts.push({ v: clamp01(lastMood.score / 10), note: "последнее настроение " + lastMood.score + "/10" });
         }
-        if (s.diaryDays > 0) parts.push({ v: clamp01(s.diaryDays / 7), note: "здоровье: записей за неделю " + s.diaryDays });
+        if (s.diaryDays > 0) parts.push({ v: clamp01(s.diaryDays / 7), note: "дневник: записей " + s.diaryDays });
         if (s.habitsMarked > 0) parts.push({ v: clamp01(s.habitsMarked / 5), note: "привычек отмечено " + s.habitsMarked });
         if (!parts.length) return { title: "ДУХ", pct: 0, note: "пока нет данных", parts: [] };
         var sum = 0;
@@ -608,17 +640,19 @@
         return { title: "ДУХ", pct: Math.round(clamp01(sum / parts.length) * 100), note: "", parts: parts };
     }
 
+    /* Кольцо: дуга «дорисовывается» от нуля к проценту (CSS-анимация по
+       stroke-dashoffset), при prefers-reduced-motion остаётся статичным. */
     function ringHtml(ring, r, x, y) {
-        var total = 3;                                       // всего три показателя
         var have = arr(ring.parts).length;
-        var cls = "hm-ring";
-        if (have === 0) cls += " empty";
+        var cls = "hm-ring" + (have === 0 ? " empty" : "");
+        var circ = ringCirc(r);
         return ""
             + '<div class="hm-ring-wrap">'
-            + '<svg class="' + cls + '" viewBox="0 0 72 72" width="72" height="72" aria-hidden="true">'
+            + '<svg class="' + cls + '" viewBox="0 0 72 72" width="72" height="72" role="img" aria-hidden="true">'
             + '<circle class="hm-ring-bg" cx="' + x + '" cy="' + y + '" r="' + r + '"></circle>'
             + '<circle class="hm-ring-val" cx="' + x + '" cy="' + y + '" r="' + r + '" '
-            + 'stroke-dasharray="' + ringDash(ring.pct, r) + '" stroke-dashoffset="0"></circle>'
+            + 'stroke-dasharray="' + ringDash(ring.pct, r) + '" '
+            + 'style="--hm-circ:' + circ + ';animation-delay:.05s"></circle>'
             + '<text class="hm-ring-txt" x="' + x + '" y="' + y + '" text-anchor="middle" dominant-baseline="central">'
             + ring.pct + '%</text>'
             + '</svg>'
@@ -747,7 +781,8 @@
             + '</div>';
     }
 
-    /* Строка статуса: «Вторник, 04.12 · серия 12 дней · 3 действия на сегодня». */
+    /* Строка состояния: «Вторник, 04.12 · серия 12 дней · 3 действия».
+       Это данные дня, а НЕ индикатор связи с сервером. */
     function statusLine(s) {
         var d = new Date(s.todayTs);
         var dayName = DAYS_FULL[d.getUTCDay()] || "Сегодня";
@@ -847,7 +882,7 @@
                 'switchView("health")', "СОН");
         }
 
-        /* 8. Заспаться не получилось: позаниматься. */
+        /* 8. Ещё нет привычек — начать с одной. */
         if (out.length < 3 && s.habits.length === 0) {
             push("Создать первую привычку", "одно повторяющееся действие каждый день",
                 'switchView("habits")', "ПРИВЫЧКИ");
@@ -882,28 +917,66 @@
         return m ? m[1] : "";
     }
 
+    /* -----------------------------------------------------------------
+       ПУЛЬС / ФОКУС НЕДЕЛИ
+       -----------------------------------------------------------------
+       7 столбиков понедельник…воскресенье. Вокруг сегодняшнего столбика
+       вращается SVG-кольцо (CSS-анимация), столбики появляются снизу вверх
+       с задержкой по дням. Нет отметок за всю неделю — честная подпись
+       «пока нет данных», пустых выдуманных столбиков не рисуем. */
     function pulseHtml(s) {
-        var max = 1, i;
-        for (i = 0; i < s.week.length; i++) if (s.week[i].marks > max) max = s.week[i].marks;
-        var out = '<div class="hm-pulse">';
-        for (i = 0; i < s.week.length; i++) {
-            var d = s.week[i];
-            var h = d.marks > 0 ? Math.max(8, Math.round((d.marks / max) * 100)) : 2;
+        var week = s.week;
+        var max = s.pulse.max || 1;
+        var i;
+        var sum = s.pulse.sum;
+        var todayMarks = s.todayMarks;
+
+        /* Кольцо вокруг сегодняшнего столбика: доля дня с учётом значения дня. */
+        var todayPct = max > 0 ? Math.round(clamp01(todayMarks / max) * 100) : 0;
+        if (todayMarks > 0 && todayPct < 25) todayPct = 25;   // видимая искра вместо точки
+
+        var out = '<div class="hm-pulse" role="img" aria-label="' +
+            esc("фокус недели: сегодня " + todayMarks + " из " + max) + '">';
+        for (i = 0; i < week.length; i++) {
+            var d = week[i];
+            var h = d.marks > 0 ? Math.max(12, Math.round((d.marks / max) * 100)) : 0;
             var cls = "hm-bar" + (d.isToday ? " today" : (d.marks > 0 ? " on" : " off"));
-            out += '<div class="hm-bar-col" title="' + esc(d.date + ": " + d.marks) + '">'
-                + '<span class="hm-bar-v">' + (d.marks > 0 ? d.marks : '·') + '</span>'
-                + '<span class="' + cls + '" style="height:' + h + '%;"></span>'
-                + '<span class="hm-bar-d">' + esc(DAYS_SHORT[i]) + '</span>'
-                + '</div>';
+
+            out += '<div class="hm-bar-col' + (d.isToday ? ' is-today' : '') + '" title="'
+                + esc(d.date + ": " + d.marks + " " + plural(d.marks, "отметка", "отметки", "отметок")) + '">';
+
+            if (d.isToday) {
+                /* Кольцо отдельными SVG: у столбика свой слой. */
+                out += '<svg class="hm-today-ring" viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">'
+                    + '<circle class="hm-tr-bg" cx="22" cy="22" r="18"></circle>'
+                    + '<circle class="hm-tr-val" cx="22" cy="22" r="18" stroke-dasharray="'
+                    + ringDash(todayPct, 18) + '"></circle>'
+                    + '</svg>';
+            }
+
+            out += '<span class="hm-bar-v' + (d.isToday ? ' cur' : '') + '">'
+                + esc(d.marks > 0 ? String(d.marks) : "·") + '</span>';
+            out += '<span class="' + cls + '" style="height:' + h + '%;animation-delay:'
+                + (i * 60) + 'ms;"></span>';
+            out += '<span class="hm-bar-d' + (d.isToday ? ' cur' : '') + '">' + esc(DAYS_SHORT[i]) + '</span>';
+            out += '</div>';
         }
         out += '</div>';
-        var sum = 0;
-        for (i = 0; i < s.week.length; i++) sum += s.week[i].marks;
-        var note = sum > 0
-            ? "за неделю " + sum + " " + plural(sum, "действие", "действия", "действий")
-            : "пока нет данных";
-        out += '<div class="hm-pulse-note">' + esc(note)
-            + (sum > 0 ? ' · сегодня ' + s.todayMarks + ' ' + plural(s.todayMarks, "действие", "действия", "действий") : "")
+
+        var note;
+        if (sum > 0) {
+            note = "за неделю " + sum + " " + plural(sum, "отметка", "отметки", "отметок")
+                + " · сегодня " + todayMarks;
+        } else {
+            note = "пока нет данных: отметь привычку, настроение или дневник — столбик оживёт";
+        }
+        out += '<div class="hm-pulse-note">' + esc(note) + '</div>';
+
+        /* Явная подпись «фокус недели» рядом с пульсом. */
+        out += '<div class="hm-pulse-focus">'
+            + '<span class="hm-pf-k">ФОКУС НЕДЕЛИ</span>'
+            + '<span class="hm-pf-v">' + esc(s.pulse.okDays + " из 7 " +
+                plural(s.pulse.okDays, "дня", "дней", "дней") + " с делом") + '</span>'
             + '</div>';
         return out;
     }
@@ -988,27 +1061,6 @@
             + '</div>';
     }
 
-    var QUICK = [
-        { label: "ЗАПИСАТЬ ТРАТУ", icon: "₽", view: "finance" },
-        { label: "НАСТРОЕНИЕ", icon: "☺", view: "health" },
-        { label: "НОВЫЙ ВЫЗОВ", icon: "⚔", view: "arena" },
-        { label: "СЛОВО ДНЯ", icon: "◍", view: "vocab" },
-        { label: "ДНЕВНИК", icon: "✎", view: "diary" },
-        { label: "КУРСЫ", icon: "▣", view: "courses" }
-    ];
-
-    function quickHtml() {
-        var out = '<div class="hm-quick">';
-        for (var i = 0; i < QUICK.length; i++) {
-            var q = QUICK[i];
-            out += '<button type="button" class="hm-q" data-act="go" data-view="' + esc(q.view) + '">'
-                + '<span class="hm-q-ico">' + esc(q.icon) + '</span>'
-                + '<span class="hm-q-l">' + esc(q.label) + '</span>'
-                + '</button>';
-        }
-        return out + '</div>';
-    }
-
     function balanceHtml(s) {
         var nums = [ringBody(s), ringMind(s), ringSpirit(s)];
         var sum = 0, n = 0, empty = 0;
@@ -1030,21 +1082,38 @@
         return body;
     }
 
+    /* СИЛА ДНЯ: иконка мягко пульсирует (CSS-анимация, 3 раза за вход). */
     function forceOfDayHtml(s) {
         var line = lineOfDay(s.todayTs);
         if (!line) return '<div class="hm-empty">пока нет данных</div>';
         return '<div class="hm-force">'
-            + '<div class="hm-force-t">' + esc(line.text) + '</div>'
-            + '<div class="hm-force-th">// ' + esc(line.theme) + '</div>'
+            + '<span class="hm-force-ico" aria-hidden="true">'
+            + '<svg viewBox="0 0 24 24" width="20" height="20">'
+            + '<circle class="hm-force-glow" cx="12" cy="12" r="9"></circle>'
+            + '<path class="hm-force-bolt" d="M13 3 6 13h5l-1 8 8-11h-5z"></path>'
+            + '</svg>'
+            + '</span>'
+            + '<span class="hm-force-body">'
+            + '<span class="hm-force-t">' + esc(line.text) + '</span>'
+            + '<span class="hm-force-th">// ' + esc(line.theme) + '</span>'
+            + '</span>'
             + '</div>';
     }
 
+    /* Порядок секций: сначала пульс-фокус (он красивый — ему верх), затем
+       всё остальное. «БЫСТРЫЕ ДЕЙСТВИЯ» больше не выводятся. */
     function buildHtml(s) {
         return ""
             + '<div class="hm-head">'
             + '<span class="hm-brand">ГЛАВНАЯ // ЦЕНТР ДНЯ</span>'
             + '<span class="hm-brand-r">' + esc(s.today) + '</span>'
             + '</div>'
+
+            + '<div class="hm-sec hm-sec-pulse">'
+            + secHead("ПУЛЬС", '<span>фокус недели</span>')
+            + pulseHtml(s)
+            + '</div>'
+
             + '<div class="hm-status">' + statusLine(s) + '</div>'
 
             + '<div class="hm-sec">'
@@ -1063,18 +1132,8 @@
             + '</div>'
 
             + '<div class="hm-sec">'
-            + secHead("ПУЛЬС НЕДЕЛИ")
-            + pulseHtml(s)
-            + '</div>'
-
-            + '<div class="hm-sec">'
             + secHead("СЛЕДУЮЩИЙ ШАГ")
             + nextStepHtml(s)
-            + '</div>'
-
-            + '<div class="hm-sec">'
-            + secHead("БЫСТРЫЕ ДЕЙСТВИЯ")
-            + quickHtml()
             + '</div>';
     }
 
@@ -1083,106 +1142,153 @@
        ================================================================= */
 
     function css() {
+        var P = "#" + PANEL_ID;
+        var S = "#" + SKELETON_ID;
         return "" +
-            "#" + PANEL_ID + "{font-family:'JetBrains Mono',monospace;}" +
-            "#" + PANEL_ID + " .hm-head{display:flex;justify-content:space-between;align-items:baseline;" +
+            P + "{font-family:'JetBrains Mono',monospace;}" +
+            P + " .hm-head{display:flex;justify-content:space-between;align-items:baseline;" +
             "gap:8px;font-size:9px;letter-spacing:.12em;color:var(--ash);text-transform:uppercase;margin-bottom:6px;}" +
-            "#" + PANEL_ID + " .hm-brand{color:var(--amber);} " +
-            "#" + PANEL_ID + " .hm-brand-r{color:var(--ash-dark);}" +
-            "#" + PANEL_ID + " .hm-status{font-size:10px;line-height:1.5;color:var(--text);" +
-            "letter-spacing:.02em;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:10px;}" +
-            "#" + PANEL_ID + " .hm-status b{font-weight:700;color:var(--text);}" +
-            "#" + PANEL_ID + " .hm-ok{color:#5ed685;}" +
-            "#" + PANEL_ID + " .hm-bad{color:#e05c5c;}" +
-            "#" + PANEL_ID + " .hm-amber{color:var(--amber);}" +
-            "#" + PANEL_ID + " .hm-dim{color:var(--ash);}" +
-            "#" + PANEL_ID + " .hm-sec{padding:9px 0;border-bottom:1px dashed var(--line);}" +
-            "#" + PANEL_ID + " .hm-sec:last-child{border-bottom:none;padding-bottom:0;}" +
-            "#" + PANEL_ID + " .hm-sec-h{display:flex;justify-content:space-between;align-items:baseline;" +
+            P + " .hm-brand{color:var(--amber);} " +
+            P + " .hm-brand-r{color:var(--ash-dark);}" +
+            P + " .hm-status{font-size:10px;line-height:1.5;color:var(--text);" +
+            "letter-spacing:.02em;padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:10px;}" +
+            P + " .hm-status b{font-weight:700;color:var(--text);}" +
+            P + " .hm-ok{color:#5ed685;}" +
+            P + " .hm-bad{color:#e05c5c;}" +
+            P + " .hm-amber{color:var(--amber);}" +
+            P + " .hm-dim{color:var(--ash);}" +
+            P + " .hm-sec{padding:9px 0;border-bottom:1px dashed var(--line);}" +
+            P + " .hm-sec:last-child{border-bottom:none;padding-bottom:0;}" +
+            P + " .hm-sec-h{display:flex;justify-content:space-between;align-items:baseline;" +
             "font-size:9px;font-weight:700;letter-spacing:.12em;color:var(--ash);text-transform:uppercase;" +
             "margin-bottom:7px;}" +
-            "#" + PANEL_ID + " .hm-sec-r{color:var(--ash-dark);font-weight:400;letter-spacing:.06em;}" +
-            "#" + PANEL_ID + " .hm-empty{font-size:9px;line-height:1.5;color:var(--ash);" +
+            P + " .hm-sec-r{color:var(--ash-dark);font-weight:400;letter-spacing:.06em;}" +
+            P + " .hm-empty{font-size:9px;line-height:1.5;color:var(--ash);" +
             "border-left:2px solid var(--line-bright);padding-left:8px;}" +
             /* --- главные действия --- */
-            "#" + PANEL_ID + " .hm-acts{display:flex;flex-direction:column;gap:5px;}" +
-            "#" + PANEL_ID + " .hm-act{display:flex;align-items:center;gap:9px;width:100%;text-align:left;" +
+            P + " .hm-acts{display:flex;flex-direction:column;gap:5px;}" +
+            P + " .hm-act{display:flex;align-items:center;gap:9px;width:100%;text-align:left;" +
             "background:var(--bg-panel-2);border:1px solid var(--line);border-left:2px solid var(--amber-dim);" +
             "padding:7px 9px;min-height:38px;cursor:pointer;color:var(--text);" +
             "font-family:'JetBrains Mono',monospace;transition:border-color .15s,background .15s;}" +
-            "#" + PANEL_ID + " .hm-act:active{background:rgba(226,190,125,.1);border-left-color:var(--amber);}" +
-            "#" + PANEL_ID + " .hm-act-n{flex:0 0 auto;font-size:9px;color:var(--amber-dim);letter-spacing:.06em;}" +
-            "#" + PANEL_ID + " .hm-act-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}" +
-            "#" + PANEL_ID + " .hm-act-t{font-size:11px;line-height:1.25;color:var(--text);overflow-wrap:anywhere;}" +
-            "#" + PANEL_ID + " .hm-act-h{font-size:9px;line-height:1.25;color:var(--ash);overflow-wrap:anywhere;}" +
-            "#" + PANEL_ID + " .hm-act-go{flex:0 0 auto;font-size:8px;letter-spacing:.08em;color:var(--amber);}" +
-            /* --- кольца --- */
-            "#" + PANEL_ID + " .hm-rings{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}" +
-            "#" + PANEL_ID + " .hm-ring-wrap{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;}" +
-            "#" + PANEL_ID + " .hm-ring{width:72px;height:72px;max-width:100%;}" +
-            "#" + PANEL_ID + " .hm-ring-bg{fill:none;stroke:var(--line);stroke-width:5;}" +
-            "#" + PANEL_ID + " .hm-ring-val{fill:none;stroke:var(--amber);stroke-width:5;stroke-linecap:butt;" +
+            P + " .hm-act:active{background:rgba(226,190,125,.1);border-left-color:var(--amber);}" +
+            P + " .hm-act-n{flex:0 0 auto;font-size:9px;color:var(--amber-dim);letter-spacing:.06em;}" +
+            P + " .hm-act-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}" +
+            P + " .hm-act-t{font-size:11px;line-height:1.25;color:var(--text);overflow-wrap:anywhere;}" +
+            P + " .hm-act-h{font-size:9px;line-height:1.25;color:var(--ash);overflow-wrap:anywhere;}" +
+            P + " .hm-act-go{flex:0 0 auto;font-size:8px;letter-spacing:.08em;color:var(--amber);}" +
+            /* --- кольца баланса --- */
+            P + " .hm-rings{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}" +
+            P + " .hm-ring-wrap{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;}" +
+            P + " .hm-ring{width:72px;height:72px;max-width:100%;overflow:visible;}" +
+            P + " .hm-ring-bg{fill:none;stroke:var(--line);stroke-width:5;}" +
+            P + " .hm-ring-val{fill:none;stroke:var(--amber);stroke-width:5;stroke-linecap:round;" +
             "transform:rotate(-90deg);transform-origin:36px 36px;" +
-            "transition:stroke-dasharray .45s ease;animation:hm-ring-in .6s ease both;}" +
-            "#" + PANEL_ID + " .hm-ring.empty .hm-ring-val{stroke:var(--line-bright);stroke-dasharray:0 999;}" +
-            "#" + PANEL_ID + " .hm-ring-txt{fill:var(--text);font-size:13px;font-weight:700;" +
+            "animation:hm-ring-fill 1s cubic-bezier(.22,.85,.3,1) both;}" +
+            P + " .hm-ring.empty .hm-ring-val{animation:none;stroke:var(--line-bright);stroke-dasharray:0 999;}" +
+            P + " .hm-ring-txt{fill:var(--text);font-size:13px;font-weight:700;" +
             "font-family:'JetBrains Mono',monospace;}" +
-            "#" + PANEL_ID + " .hm-ring.empty .hm-ring-txt{fill:var(--ash);}" +
-            "#" + PANEL_ID + " .hm-ring-cap{font-size:9px;font-weight:700;letter-spacing:.12em;color:var(--ash);}" +
-            "#" + PANEL_ID + " .hm-ring-note{font-size:8px;line-height:1.3;color:var(--ash-dark);text-align:center;" +
+            P + " .hm-ring.empty .hm-ring-txt{fill:var(--ash);}" +
+            P + " .hm-ring-cap{font-size:9px;font-weight:700;letter-spacing:.12em;color:var(--ash);}" +
+            P + " .hm-ring-note{font-size:8px;line-height:1.3;color:var(--ash-dark);text-align:center;" +
             "overflow-wrap:anywhere;}" +
-            "#" + PANEL_ID + " .hm-rings-note{font-size:9px;color:var(--ash);margin-top:6px;text-align:center;}" +
-            "#" + PANEL_ID + " .hm-ring-parts{margin-top:7px;display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--line);padding-top:6px;}" +
-            "#" + PANEL_ID + " .hm-ring-pitem{font-size:8.5px;line-height:1.5;color:var(--ash);display:flex;gap:5px;}" +
-            "#" + PANEL_ID + " .hm-ring-pname{flex:0 0 auto;color:var(--amber-dim);letter-spacing:.1em;}" +
+            P + " .hm-rings-note{font-size:9px;color:var(--ash);margin-top:6px;text-align:center;}" +
+            P + " .hm-ring-parts{margin-top:7px;display:flex;flex-direction:column;gap:3px;" +
+            "border-top:1px solid var(--line);padding-top:6px;}" +
+            P + " .hm-ring-pitem{font-size:8.5px;line-height:1.5;color:var(--ash);display:flex;gap:5px;}" +
+            P + " .hm-ring-pname{flex:0 0 auto;color:var(--amber-dim);letter-spacing:.1em;}" +
+            /* --- пульс / фокус недели --- */
+            P + " .hm-sec-pulse{border-bottom:1px solid var(--line-bright);" +
+            "background:linear-gradient(180deg,rgba(226,190,125,.06),transparent 70%);" +
+            "margin:-2px -4px 4px;padding:9px 4px 11px;}" +
+            P + " .hm-pulse{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;" +
+            "align-items:end;height:76px;padding-top:14px;}" +
+            P + " .hm-bar-col{position:relative;display:flex;flex-direction:column;align-items:center;" +
+            "justify-content:flex-end;height:100%;gap:2px;min-width:0;}" +
+            P + " .hm-bar-v{font-size:8px;color:var(--ash);line-height:1;}" +
+            P + " .hm-bar-v.cur{color:var(--amber-bright);font-weight:700;}" +
+            P + " .hm-bar{display:block;width:100%;max-width:18px;background:var(--line-bright);" +
+            "min-height:2px;border-radius:1px 1px 0 0;transform-origin:bottom center;" +
+            "animation:hm-bar-grow .55s cubic-bezier(.22,.85,.3,1) both;}" +
+            P + " .hm-bar.on{background:var(--amber-dim);}" +
+            P + " .hm-bar.off{background:var(--line);height:2px !important;}" +
+            P + " .hm-bar.today{background:var(--amber);box-shadow:0 0 8px rgba(226,190,125,.5);}" +
+            P + " .hm-bar-d{font-size:8px;color:var(--ash-dark);line-height:1;}" +
+            P + " .hm-bar-d.cur{color:var(--amber);font-weight:700;}" +
+            P + " .hm-today-ring{position:absolute;left:50%;bottom:-6px;margin-left:-22px;" +
+            "width:44px;height:44px;pointer-events:none;}" +
+            P + " .hm-tr-bg{fill:none;stroke:var(--line);stroke-width:2;stroke-dasharray:3 4;}" +
+            P + " .hm-tr-val{fill:none;stroke:var(--amber-bright);stroke-width:2.5;stroke-linecap:round;" +
+            "transform:rotate(-90deg);transform-origin:22px 22px;" +
+            "animation:hm-tr-spin 9s linear infinite, hm-ring-fill 1.1s ease both;}" +
+            P + " .hm-pulse-note{font-size:9px;color:var(--ash);margin-top:8px;line-height:1.4;}" +
+            P + " .hm-pulse-focus{display:flex;justify-content:space-between;align-items:baseline;" +
+            "gap:6px;margin-top:4px;font-size:8.5px;letter-spacing:.08em;}" +
+            P + " .hm-pf-k{color:var(--amber-dim);text-transform:uppercase;}" +
+            P + " .hm-pf-v{color:var(--text);}" +
             /* --- сила дня --- */
-            "#" + PANEL_ID + " .hm-force{border-left:2px solid var(--amber);padding:2px 0 2px 10px;}" +
-            "#" + PANEL_ID + " .hm-force-t{font-size:12px;line-height:1.45;color:var(--text);overflow-wrap:anywhere;}" +
-            "#" + PANEL_ID + " .hm-force-th{font-size:8px;letter-spacing:.12em;color:var(--ash);" +
+            P + " .hm-force{display:flex;gap:9px;align-items:flex-start;" +
+            "border-left:2px solid var(--amber);padding:2px 0 2px 10px;}" +
+            P + " .hm-force-ico{flex:0 0 auto;width:20px;height:20px;display:block;" +
+            "animation:hm-force-pulse 2.6s ease-in-out infinite;}" +
+            P + " .hm-force-glow{fill:rgba(226,190,125,.18);stroke:none;}" +
+            P + " .hm-force-bolt{fill:var(--amber);stroke:none;}" +
+            P + " .hm-force-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;}" +
+            P + " .hm-force-t{font-size:12px;line-height:1.45;color:var(--text);overflow-wrap:anywhere;}" +
+            P + " .hm-force-th{font-size:8px;letter-spacing:.12em;color:var(--ash);" +
             "text-transform:uppercase;margin-top:4px;}" +
-            /* --- пульс --- */
-            "#" + PANEL_ID + " .hm-pulse{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;" +
-            "align-items:end;height:64px;}" +
-            "#" + PANEL_ID + " .hm-bar-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;" +
-            "height:100%;gap:2px;min-width:0;}" +
-            "#" + PANEL_ID + " .hm-bar-v{font-size:8px;color:var(--ash);line-height:1;}" +
-            "#" + PANEL_ID + " .hm-bar{display:block;width:100%;max-width:18px;background:var(--line-bright);" +
-            "min-height:2px;transition:height .4s ease;}" +
-            "#" + PANEL_ID + " .hm-bar.on{background:var(--amber-dim);}" +
-            "#" + PANEL_ID + " .hm-bar.today{background:var(--amber);box-shadow:0 0 6px rgba(226,190,125,.45);}" +
-            "#" + PANEL_ID + " .hm-bar.off{background:var(--line);}" +
-            "#" + PANEL_ID + " .hm-bar-d{font-size:8px;color:var(--ash-dark);line-height:1;}" +
-            "#" + PANEL_ID + " .hm-pulse-note{font-size:9px;color:var(--ash);margin-top:5px;}" +
             /* --- следующий шаг --- */
-            "#" + PANEL_ID + " .hm-next{border:1px solid var(--line-bright);background:var(--bg-panel-2);" +
+            P + " .hm-next{border:1px solid var(--line-bright);background:var(--bg-panel-2);" +
             "padding:8px 9px;}" +
-            "#" + PANEL_ID + " .hm-next-why{font-size:8px;letter-spacing:.1em;color:var(--ash-dark);" +
+            P + " .hm-next-why{font-size:8px;letter-spacing:.1em;color:var(--ash-dark);" +
             "text-transform:uppercase;margin-bottom:3px;}" +
-            "#" + PANEL_ID + " .hm-next-t{font-size:12px;line-height:1.3;color:var(--amber-bright);" +
+            P + " .hm-next-t{font-size:12px;line-height:1.3;color:var(--amber-bright);" +
             "overflow-wrap:anywhere;margin-bottom:3px;}" +
-            "#" + PANEL_ID + " .hm-next-x{font-size:9px;line-height:1.45;color:var(--ash);" +
+            P + " .hm-next-x{font-size:9px;line-height:1.45;color:var(--ash);" +
             "overflow-wrap:anywhere;margin-bottom:7px;}" +
-            "#" + PANEL_ID + " .hm-next-btn{width:100%;min-height:32px;background:transparent;" +
+            P + " .hm-next-btn{width:100%;min-height:32px;background:transparent;" +
             "border:1px solid var(--amber);color:var(--amber);font-family:'JetBrains Mono',monospace;" +
             "font-size:9px;letter-spacing:.12em;cursor:pointer;transition:background .15s,color .15s;}" +
-            "#" + PANEL_ID + " .hm-next-btn:active{background:var(--amber);color:#0b0b0d;}" +
-            /* --- быстрые действия --- */
-            "#" + PANEL_ID + " .hm-quick{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}" +
-            "#" + PANEL_ID + " .hm-q{display:flex;flex-direction:column;align-items:center;justify-content:center;" +
-            "gap:2px;min-height:44px;padding:5px 2px;background:var(--bg-panel-2);" +
-            "border:1px solid var(--line);color:var(--ash);cursor:pointer;" +
-            "font-family:'JetBrains Mono',monospace;transition:border-color .15s,color .15s;" +
-            "overflow-wrap:anywhere;}" +
-            "#" + PANEL_ID + " .hm-q:active{border-color:var(--amber);color:var(--amber);}" +
-            "#" + PANEL_ID + " .hm-q-ico{font-size:13px;line-height:1;color:var(--amber-dim);}" +
-            "#" + PANEL_ID + " .hm-q-l{font-size:8px;line-height:1.2;letter-spacing:.06em;text-align:center;}" +
+            P + " .hm-next-btn:active{background:var(--amber);color:#0b0b0d;}" +
             "@media (min-width:720px){" +
-            "#" + PANEL_ID + " .hm-quick{grid-template-columns:repeat(6,1fr);}" +
-            "#" + PANEL_ID + " .hm-rings{max-width:420px;margin:0 auto;}" +
+            P + " .hm-rings{max-width:420px;margin:0 auto;}" +
+            P + " .hm-pulse{height:96px;}" +
             "}" +
-            "@keyframes hm-ring-in{from{stroke-dasharray:0 999;}to{}}" +
+            /* --- скелет загрузки --- */
+            S + "{display:block;margin:0 0 10px;font-family:'JetBrains Mono',monospace;}" +
+            S + "[hidden]{display:none !important;}" +
+            S + " .hm-sk-panel{background:var(--bg-panel);border:1px solid var(--line);" +
+            "padding:10px;display:flex;flex-direction:column;gap:9px;}" +
+            S + " .hm-sk-row{display:flex;gap:6px;align-items:flex-end;}" +
+            S + " .hm-sk-line{height:8px;border-radius:2px;background:var(--bg-panel-2);" +
+            "position:relative;overflow:hidden;}" +
+            S + " .hm-sk-line::after," + S + " .hm-sk-block::after{" +
+            "content:'';position:absolute;inset:0;" +
+            "background:linear-gradient(90deg,transparent,rgba(226,190,125,.13),transparent);" +
+            "transform:translateX(-100%);animation:hm-shimmer 1.4s ease-in-out infinite;}" +
+            S + " .hm-sk-line.s1{width:38%;}" +
+            S + " .hm-sk-line.s2{width:64%;}" +
+            S + " .hm-sk-line.s3{width:52%;}" +
+            S + " .hm-sk-block{height:34px;border-radius:2px;background:var(--bg-panel-2);" +
+            "position:relative;overflow:hidden;}" +
+            S + " .hm-sk-bars{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;height:56px;" +
+            "align-items:end;}" +
+            S + " .hm-sk-bars i{display:block;background:var(--bg-panel-2);border-radius:2px 2px 0 0;" +
+            "position:relative;overflow:hidden;}" +
+            S + " .hm-sk-bars i::after{content:'';position:absolute;inset:0;" +
+            "background:linear-gradient(90deg,transparent,rgba(226,190,125,.13),transparent);" +
+            "transform:translateX(-100%);animation:hm-shimmer 1.4s ease-in-out infinite;}" +
+            "@keyframes hm-shimmer{from{transform:translateX(-100%);}to{transform:translateX(100%);}}" +
+            "@keyframes hm-bar-grow{from{transform:scaleY(0);}to{transform:scaleY(1);}}" +
+            "@keyframes hm-ring-fill{from{stroke-dashoffset:var(--hm-circ,190);}to{stroke-dashoffset:0;}}" +
+            "@keyframes hm-tr-spin{from{rotate:0deg;}to{rotate:360deg;}}" +
+            "@keyframes hm-force-pulse{0%,100%{transform:scale(1);opacity:.85;}" +
+            "50%{transform:scale(1.12);opacity:1;}}" +
             "@media (prefers-reduced-motion:reduce){" +
-            "#" + PANEL_ID + " .hm-ring-val," + "#" + PANEL_ID + " .hm-bar{animation:none;transition:none;}" +
+            P + " .hm-ring-val," + P + " .hm-bar," + P + " .hm-tr-val," + P + " .hm-force-ico{" +
+            "animation:none !important;transition:none !important;}" +
+            S + " .hm-sk-line::after," + S + " .hm-sk-block::after," + S + " .hm-sk-bars i::after{" +
+            "animation:none !important;}" +
             "}";
     }
 
@@ -1199,30 +1305,134 @@
     }
 
     /* =================================================================
-       7. ПАНЕЛЬ: вставка, поиск, отрисовка
+       7. СКЕЛЕТ ЗАГРУЗКИ
+       =================================================================
+       Скелет рисуется первым, до данных. Скрывается сам после первого
+       render() с данными (тогда исчезает без шума) либо по таймауту, если
+       данных так и не появилось, — вечного экрана-заглушки быть не должно. */
+    var SKELETON_TIMEOUT = 6000;
+    var skeletonTimer = null;
+
+    function hostEl() {
+        try { return document.getElementById("view-home"); } catch (e) { return null; }
+    }
+
+    function assistantEl() {
+        try { return document.getElementById(ASSISTANT_ID); } catch (e) { return null; }
+    }
+
+    function skeletonEl() {
+        try { return document.getElementById(SKELETON_ID); } catch (e) { return null; }
+    }
+
+    function skeletonHtml() {
+        var bars = "";
+        var hs = [40, 62, 28, 80, 55, 34, 48];
+        for (var i = 0; i < 7; i++) bars += '<i style="height:' + hs[i] + '%"></i>';
+        return ''
+            + '<div class="hm-sk-panel" role="status" aria-label="Загружаем сводку">'
+            + '<div class="hm-sk-line s1"></div>'
+            + '<div class="hm-sk-bars">' + bars + '</div>'
+            + '<div class="hm-sk-line s2"></div>'
+            + '<div class="hm-sk-block"></div>'
+            + '<div class="hm-sk-block"></div>'
+            + '<div class="hm-sk-line s3"></div>'
+            + '</div>';
+    }
+
+    /* Показать (true) или скрыть (false) скелет. Возвращает фактическое
+       состояние: true — скелет на экране. */
+    function skeleton(show) {
+        var want = show !== false;
+        try {
+            var el = skeletonEl();
+            if (!want) {
+                if (el) {
+                    try { el.hidden = true; } catch (e1) { /* тихо */ }
+                    try { if (el.style) el.style.display = "none"; } catch (e2) { /* тихо */ }
+                    try { if (el.parentNode && el.parentNode.removeChild) el.parentNode.removeChild(el); } catch (e3) {}
+                    el = null;
+                }
+                if (skeletonTimer !== null) {
+                    try { clearTimeout(skeletonTimer); } catch (e4) { /* тихо */ }
+                    skeletonTimer = null;
+                }
+                return false;
+            }
+            if (el) {
+                try { el.hidden = false; } catch (e5) { /* тихо */ }
+                return true;
+            }
+            var host = hostEl();
+            if (!host || typeof document.createElement !== "function") return false;
+            el = document.createElement("div");
+            el.id = SKELETON_ID;
+            el.className = "hm-skeleton";
+            el.setAttribute("aria-hidden", "false");
+            el.innerHTML = skeletonHtml();
+            /* Скелет — самый первый блок экрана, поэтому ставим его первым. */
+            if (typeof host.insertBefore === "function") {
+                host.insertBefore(el, host.firstChild || null);
+            } else if (typeof host.appendChild === "function") {
+                host.appendChild(el);
+            } else {
+                return false;
+            }
+            if (skeletonTimer === null && typeof setTimeout === "function") {
+                try {
+                    skeletonTimer = setTimeout(function () { skeleton(false); }, SKELETON_TIMEOUT);
+                } catch (e6) { skeletonTimer = null; }
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /* =================================================================
+       8. ПАНЕЛЬ: вставка, поиск, отрисовка
        ================================================================= */
 
     function panelEl() {
         try { return document.getElementById(PANEL_ID); } catch (e) { return null; }
     }
 
+    /* Панель «всё остальное» ставится СРАЗУ ПОСЛЕ панели голосового
+       помощника. Модуль помощник не создаёт и не перемещает: берём её
+       текущее положение в #view-home и вставляем себя вслед за ней.
+       Нет помощника (или он внутри другого контейнера) — вставляемся
+       первым блоком: ниже скелета, если тот уже на экране. */
     function ensurePanel() {
         try {
             if (!document || typeof document.createElement !== "function") return false;
             var p = panelEl();
             if (p) return true;
-            var host = document.getElementById("view-home");
+            var host = hostEl();
             if (!host) return false;
             p = document.createElement("div");
             p.id = PANEL_ID;
             p.className = "t-panel hm-panel";
-            /* ПЕРВОЙ в #view-home — перед панелью помощника. */
-            if (typeof host.insertBefore === "function") {
-                host.insertBefore(p, host.firstChild || null);
-            } else if (typeof host.appendChild === "function") {
-                host.appendChild(p);
-            } else {
-                return false;
+
+            var a = assistantEl();
+            var inserted = false;
+            if (a && a.parentNode === host && typeof host.insertBefore === "function") {
+                /* ref = узел после помощника; null → appendChild, т.е. в конец */
+                var ref = a.nextSibling || null;
+                try {
+                    host.insertBefore(p, ref);
+                    inserted = true;
+                } catch (e1) { inserted = false; }
+            }
+            if (!inserted) {
+                var sk = skeletonEl();
+                var first = (sk && sk.parentNode === host) ? (sk.nextSibling || null) : (host.firstChild || null);
+                if (typeof host.insertBefore === "function") {
+                    host.insertBefore(p, first);
+                } else if (typeof host.appendChild === "function") {
+                    host.appendChild(p);
+                } else {
+                    return false;
+                }
             }
             bindDelegation(p);
             return true;
@@ -1277,8 +1487,8 @@
 
     /* Единственная точка отрисовки. Не бросает исключение никогда. */
     function render() {
+        var ok = false;
         try {
-            var st = rootState();
             var p = panelEl();
             if (!p) {
                 if (!ensurePanel()) return false;
@@ -1292,26 +1502,41 @@
             } catch (eBuild) {
                 /* Внутренняя ошибка сборки — показываем честную заглушку,
                    а не пустой экран и не мусор в разметке. */
+                try { if (window.console && console.warn) console.warn("[home] build:", eBuild && eBuild.message); } catch (eW) {}
                 html = '<div class="hm-head"><span class="hm-brand">ГЛАВНАЯ // ЦЕНТР ДНЯ</span>'
                     + '<span class="hm-brand-r">' + esc(s ? s.today : "") + '</span></div>'
                     + '<div class="hm-empty">Пока нет данных для сводки — отметь привычку, запиши настроение или открой курс.</div>';
             }
             /* Сравнение с прошлой разметкой: лишние перерисовки мигают
                анимацией колец и столбиков. */
-            if (p.__hmHtml === html) return true;
-            p.__hmHtml = html;
-            p.innerHTML = html;
-            return true;
+            if (p.__hmHtml !== html) {
+                p.__hmHtml = html;
+                p.innerHTML = html;
+            }
+            ok = true;
         } catch (e) {
+            ok = false;
             try { if (window.console && console.warn) console.warn("[home] render:", e && e.message); } catch (e2) {}
-            return false;
         }
+        /* Скелет снимаем только после ПЕРВОЙ удачной отрисовки с данными. */
+        if (ok) {
+            try { skeleton(false); } catch (e3) { /* тихо */ }
+        }
+        return ok;
     }
 
     /* Публичный API модуля. */
     window.HomeModule = {
         render: render,
         ensurePanel: ensurePanel,
+        /* Скелет загрузки: skeleton(true) — показать, skeleton(false) — убрать. */
+        skeleton: skeleton,
+        skeletonVisible: function () {
+            var el = skeletonEl();
+            if (!el) return false;
+            try { if (el.hidden) return false; } catch (e) { /* тихо */ }
+            return true;
+        },
         /* Диагностика для проверок: снимок без побочных эффектов. */
         snapshot: function () {
             try { return snapshot(); } catch (e) { return null; }
@@ -1320,16 +1545,19 @@
         nextStep: function () {
             try { return nextStep(snapshot()); } catch (e) { return null; }
         },
+        prefersReducedMotion: reduceMotion,
         LINES: LINES
     };
 
     /* =================================================================
-       8. ИНИЦИАЛИЗАЦИЯ
+       9. ИНИЦИАЛИЗАЦИЯ
        ================================================================= */
 
     function init() {
         try {
             injectCss();
+            /* Сначала скелет — самый верх экрана, пока данных не отрисовали. */
+            try { skeleton(true); } catch (eSk) { /* тихо */ }
             ensurePanel();
             render();
         } catch (e) {

@@ -1798,6 +1798,339 @@
         return "\u25B2";
     }
 
+    /* =================================================================
+       СОВЕТЫ: TEXTS + A/B-ЭКСПЕРИМЕНТ
+       ================================================================= */
+
+    /* Справочник типов совета. У каждого типа ровно два варианта (A и B):
+       вариант A — «цифра и причина», вариант B — «жёсткое одно действие».
+       Вариант выбирается по хэшу не нужно — см. advArm(). */
+    var ADVICE_BOOK = {
+        sleep_low: {
+            ru: "мало сна",
+            a: {
+                by: "A",
+                title: "Сон короче 6,5 ч — нагрузка вниз",
+                why: "Память закрепляется во сне: после короткой ночи новые уроки усваиваются хуже, а мотивация падает. Поэтому сегодня главное — не ещё одно усилие, а нормальный сон.",
+                act: "Перенеси последний блок на 20 минут раньше и выключи экран за час до сна."
+            },
+            b: {
+                by: "B",
+                title: "Один шаг вместо плана",
+                why: "Когда не выспался, длинный список только давит. Один маленький шаг сохраняет серию и возвращает контроль.",
+                act: "Выбери самый короткий блок плана (5–10 минут) и сделай только его."
+            }
+        },
+        sleep_irregular: {
+            ru: "сбитый режим",
+            a: {
+                by: "A",
+                title: "Время отхода гуляет — стабилизируй",
+                why: "Мозгу важна разница «каждую ночь +- час», она заметнее на самочувствие, чем общая длительность.",
+                act: "Поставь будильник на «начать собираться спать» и сдвинь его на 15 минут раньше."
+            },
+            b: {
+                by: "B",
+                title: "Один общий узел",
+                why: "Сложно ложиться раньше, если нет опоры. Одна постоянная отметка в дне заменяет силу воли.",
+                act: "Выбери одно время и запиши его в календарь подсказкой на неделю."
+            }
+        },
+        mood_low: {
+            ru: "настроение ниже обычного",
+            a: {
+                by: "A",
+                title: "Настроение падает два дня — начни с тела",
+                why: "Резкий спад настроения часто вторичен: плохой сон, мало движения, голод или давление. Сначала проверь тело, потом требуй от головы.",
+                act: "Сделай 10 минут ходьбы на улице или у окна и запиши настроение ещё раз вечером."
+            },
+            b: {
+                by: "B",
+                title: "Отмена проверки",
+                why: "Настроение колеблется — это норма. Один день не приговор; вывод делают по трём-четырём дням, а не по одному.",
+                act: "Сегодня ничего не меняй в плане, просто продолжи записи в дневнике."
+            }
+        },
+        bp_high: {
+            ru: "давление выше нормы",
+            a: {
+                by: "A",
+                title: "Давление повышено — нагрузку снижаем",
+                why: "Высокие цифры — не повод тренироваться «до упаду»: силовая и очень интенсивная нагрузка его ещё поднимут.",
+                act: "Замени силовые на спокойную ходьбу и перемерь давление через 2 часа."
+            },
+            b: {
+                by: "B",
+                title: "Сначала покой, потом план",
+                why: "Замер — это снимок в моменте. Важнее серия: высокие цифры повторяются или это разовая история после стресса?",
+                act: "Сядь, дыши ровно 5 минут, перемерь и запиши разницу между замерами."
+            }
+        },
+        habits_over: {
+            ru: "лимит привычки превышен",
+            a: {
+                by: "A",
+                title: "Лимит превышен — меняем место, а не силу воли",
+                why: "Срывы почти всегда привязаны к месту и ритуалу (кухня, перерыв, бессонница). Убрать триггер проще, чем бороться с желанием.",
+                act: "Убери предмет привычки из видного места на один день и отметь результат."
+            },
+            b: {
+                by: "B",
+                title: "Правило «плюс один день»",
+                why: "Цель — не «никогда», а «на день дольше предыдущего». Короткая цель ощущается выполнимой.",
+                act: "Сегодня держись до конца дня и завтра утром запиши честный счёт."
+            }
+        },
+        goal_overdue: {
+            ru: "просроченная цель",
+            a: {
+                by: "A",
+                title: "Цель висит дольше срока",
+                why: "Просроченная цель незаметно тратит внимание: каждый раз, видя её, ты испытываешь вину, но не движешься. Либо срок новый, либо цель вниз.",
+                act: "Открой цель и перенеси срок на конкретную дату — или разбей на шаг на 15 минут."
+            },
+            b: {
+                by: "B",
+                title: "Один шаг на 15 минут",
+                why: "Пока шаг не назван числом и временем, цель остаётся намерением.",
+                act: "Назови ближайший шаг, требующий 15 минут, и сразу впиши в план на сегодня."
+            }
+        },
+        vector_weak: {
+            ru: "просевший вектор",
+            a: {
+                by: "A",
+                title: "Все силы уходят в одну сферу",
+                why: "Один вектор растёт за счёт остальных и тянет общий баланс вниз.",
+                act: "Выбери один блок в самом слабом векторе и поставь его первым в дне."
+            },
+            b: {
+                by: "B",
+                title: "Пять минут на слабое звено",
+                why: "Минимальный шаг легче включается в день, чем полноценный — и через неделю их набирается достаточно.",
+                act: "Сделай 5 минут по слабому вектору прямо сейчас, пока помнишь."
+            }
+        },
+        course_next: {
+            ru: "следующий модуль курса",
+            a: {
+                by: "A",
+                title: "Курс стоит — верни ритм",
+                why: "Пройденные модули забываются: повторение через день дешевле, чем учить заново.",
+                act: "Открой следующий модуль курса и пройди первый экран (2–3 минуты)."
+            },
+            b: {
+                by: "B",
+                title: "Модуль — в расписание",
+                why: "Дело не в желании, а в месте в дне: если времени у модуля нет, его не будет и в жизни.",
+                act: "Поставь блок курса на то же время, что и вчерашний, и отметь его галочкой."
+            }
+        }
+    };
+
+    var ADVICE_TYPES = ["sleep_low", "sleep_irregular", "mood_low", "bp_high", "habits_over", "goal_overdue", "vector_weak", "course_next"];
+
+    /* FNV-1a на 32 бита: одинаковый вход всегда даёт одинаковый хэш —
+       значит, один и тот же человек стабильно видит свой вариант. */
+    function hash32(s) {
+        var h = 0x811c9dc5;
+        var str = String(s == null ? "" : s);
+        for (var i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+        }
+        return h >>> 0;
+    }
+
+    /* Пользовательский «соль»: username + столпы + число блоков. Без Math.random. */
+    function abUserSalt() {
+        var s = st();
+        var bits = [];
+        try {
+            if (typeof s.username === "string") bits.push(s.username.slice(0, 40));
+            var pl = obj(s.pillarXp);
+            Object.keys(pl).sort().forEach(function (k) { bits.push(k + ":" + String(num(pl[k], 0) || 0)); });
+            if (s.stats && typeof s.stats === "object") bits.push("streak:" + String(num(s.stats.streak, 0) || 0));
+        } catch (e) { /* пустой state — соль по умолчанию */ }
+        if (!bits.length) bits.push("default-user");
+        return bits.join("|");
+    }
+
+    /* Контейнер модуля в state — всегда объект, мусор игнорируем. */
+    function abBox() {
+        var s = st();
+        try {
+            if (!s.modules || typeof s.modules !== "object") s.modules = {};
+            var m = s.modules;
+            if (!m.coach2 || typeof m.coach2 !== "object" || Array.isArray(m.coach2)) m.coach2 = {};
+            var box = m.coach2;
+            if (!box.abArm || typeof box.abArm !== "object" || Array.isArray(box.abArm)) box.abArm = {};
+            if (!box.abStats || typeof box.abStats !== "object" || Array.isArray(box.abStats)) box.abStats = {};
+            return box;
+        } catch (e) { return null; }
+    }
+
+    /* Арм закрепляется в state при первом показе: если пользователь однажды
+       увидел вариант B, он остаётся с ним до конца эксперимента. */
+    function advArm(type) {
+        var t = String(type || "");
+        if (ADVICE_TYPES.indexOf(t) === -1) return "a";
+        var box = abBox();
+        if (!box) return (hash32(abUserSalt() + "|" + t) % 2 === 0) ? "a" : "b";
+        var cur = box.abArm[t];
+        if (cur === "a" || cur === "b") return cur;
+        var arm = (hash32(abUserSalt() + "|" + t + "|1") % 2 === 0) ? "a" : "b";
+        box.abArm[t] = arm;
+        return arm;
+    }
+
+    function advText(type, arm) {
+        var t = ADVICE_BOOK[type];
+        if (!t) return null;
+        return t[arm === "b" ? "b" : "a"] || t.a;
+    }
+
+    /* Статистика: show — сколько раз совет показан, done — сколько раз
+       после показа человек отметил его сделанным. Ключи строго
+       ^[a-z][a-z0-9_]*$, чтобы их можно было хранить и проверять автоматом. */
+    function abStat(type, field) {
+        var t = String(type || "");
+        if (!/^[a-z][a-z0-9_]*$/.test(t)) return null;
+        if (!/^[a-z][a-z0-9_]*$/.test(String(field || ""))) return null;
+        var box = abBox();
+        if (!box) return null;
+        var row = box.abStats[t];
+        if (!row || typeof row !== "object" || Array.isArray(row)) row = box.abStats[t] = {};
+        return row;
+    }
+
+    function abInc(type, arm, kind) {
+        var row = abStat(type, "x");
+        if (!row) return false;
+        var a = arm === "b" ? "b" : "a";
+        var key = a + "_" + (kind === "done" ? "done" : "show");
+        var v = num(row[key], 0, 1e6) || 0;
+        row[key] = v + 1;
+        try { var f = gv("saveState", null); if (typeof f === "function") f(); } catch (e) { /* без сохранения не критично */ }
+        return true;
+    }
+
+    function abShow(type, arm) { return abInc(type, arm, "show"); }
+    function abDone(type, arm) { return abInc(type, arm, "done"); }
+
+    /* Честная сводка: считаем только типы, где набралось достаточно показов. */
+    function abSummary() {
+        var box = abBox();
+        var out = { rows: [], total: 0, fresh: true, verdict: "" };
+        if (!box) return out;
+        ADVICE_TYPES.forEach(function (t) {
+            var row = box.abStats[t] || {};
+            var aS = num(row.a_show, 0, 1e9) || 0, aD = num(row.a_done, 0, 1e9) || 0;
+            var bS = num(row.b_show, 0, 1e9) || 0, bD = num(row.b_done, 0, 1e9) || 0;
+            if (!aS && !bS) return;
+            out.total += aS + bS;
+            out.rows.push({
+                type: t, ru: (ADVICE_BOOK[t] && ADVICE_BOOK[t].ru) || t,
+                a: { show: aS, done: aD }, b: { show: bS, done: bD }
+            });
+        });
+        var ready = out.rows.filter(function (r) { return r.a.show >= 10 && r.b.show >= 10; });
+        if (!ready.length) {
+            out.fresh = true;
+            out.verdict = "пока мало данных: нужно по 10 показов на вариант";
+            return out;
+        }
+        out.fresh = false;
+        var aS = 0, aD = 0, bS = 0, bD = 0;
+        ready.forEach(function (r) { aS += r.a.show; aD += r.a.done; bS += r.b.show; bD += r.b.done; });
+        var ra = aS ? aD / aS : 0, rb = bS ? bD / bS : 0;
+        if (Math.abs(ra - rb) < 0.05) out.verdict = "разницы почти нет (" + Math.round(ra * 100) + "% и " + Math.round(rb * 100) + "%)";
+        else if (ra > rb) out.verdict = "вариант A чаще приводит к действию (" + Math.round(ra * 100) + "% против " + Math.round(rb * 100) + "%)";
+        else out.verdict = "вариант B чаще приводит к действию (" + Math.round(rb * 100) + "% против " + Math.round(ra * 100) + "%)";
+        return out;
+    }
+
+    /* Какой совет уместен прямо сейчас. Возвращает до трёх — больше
+       человек всё равно не выполнит за день, а экран превращается в список. */
+    function pickAdvices(plan) {
+        var A = null;
+        try { A = (plan && plan.analysis) ? plan.analysis : analyze(nowMin()); } catch (e) { A = null; }
+        var types = [];
+        if (A) {
+            if (A.sleep && A.sleep.has && A.sleep.low) types.push("sleep_low");
+            else if (A.sleep && A.sleep.has && (A.sleep.irregular || A.sleep.soft)) types.push("sleep_irregular");
+            if (A.bp && A.bp.has && (A.bp.sysHigh || A.bp.crisis)) types.splice(0, 0, "bp_high");
+            if (A.mood && A.mood.has && (A.mood.low || A.mood.falling)) types.push("mood_low");
+            if (A.habits && A.habits.has && A.habits.broken.length) types.push("habits_over");
+            if (A.goals && A.goals.has && A.goals.overdue.length) types.push("goal_overdue");
+            if (A.vec && A.vec.weak && A.vec.allZero !== true && A.vec.allEven !== true && (num(A.vec.weakGap, 0) || 0) >= 1) types.push("vector_weak");
+            if (A.courses && A.courses.length) types.push("course_next");
+        }
+        var seen = {};
+        var out = [];
+        for (var i = 0; i < types.length && out.length < 3; i++) {
+            var t = types[i];
+            if (seen[t]) continue;
+            seen[t] = true;
+            var arm = advArm(t);
+            var txt = advText(t, arm);
+            if (!txt) continue;
+            abShow(t, arm);
+            out.push({ type: t, arm: arm, ru: ADVICE_BOOK[t].ru, title: txt.title, why: txt.why, act: txt.act });
+        }
+        return out;
+    }
+
+    function adviceBlockHtml(plan) {
+        var list = pickAdvices(plan);
+        if (!list.length) {
+            return `<div class="c2-card c2-adv">
+                <div class="c2-k">СОВЕТ</div>
+                <div class="c2-sub">Пока не за что зацепиться: заполняй сон, давление и привычки — и здесь появятся советы по твоим данным.</div>
+            </div>`;
+        }
+        var rows = list.map(function (it) {
+            return `<div class="c2-adv-item">
+                <div class="c2-adv-t">${esc(it.title)}<span class="c2-adv-a">${it.arm === "b" ? "B" : "A"}</span></div>
+                <div class="c2-adv-w"><b>почему</b> ${esc(it.why)}</div>
+                <div class="c2-adv-act"><b>одно действие</b> ${esc(it.act)}</div>
+                <button class="t-btn c2-adv-done" onclick="__coach2_adv_done('${esc(attrJs(it.type))}')">СДЕЛАЛ</button>
+            </div>`;
+        }).join("");
+        return `<div class="c2-card c2-adv">
+            <div class="c2-k">СОВЕТ · ${list.length} ИЗ 3</div>
+            ${rows}
+        </div>`;
+    }
+
+    function abBlockHtml() {
+        var s = abSummary();
+        if (!s.rows.length) return "";
+        var rows = s.rows.map(function (r) {
+            var pa = r.a.show ? Math.round(r.a.done / r.a.show * 100) : 0;
+            var pb = r.b.show ? Math.round(r.b.done / r.b.show * 100) : 0;
+            return `<div class="c2-ab-row"><span class="c2-ab-n">${esc(r.ru)}</span>` +
+                `<span class="c2-ab-v">A ${r.a.done}/${r.a.show} (${pa}%)</span>` +
+                `<span class="c2-ab-v">B ${r.b.done}/${r.b.show} (${pb}%)</span></div>`;
+        }).join("");
+        return `<div class="c2-card c2-ab">
+            <div class="c2-k">ЭКСПЕРИМЕНТ</div>
+            <div class="c2-sub">Советы бывают двух формулировок — A и B. Вариант закреплён за тобой и не меняется, чтобы сравнение было честным.</div>
+            ${rows}
+            <div class="c2-ab-v" style="margin-top:6px;">${esc(s.verdict)}</div>
+        </div>`;
+    }
+
+    window.__coach2_adv_done = function (type) {
+        click(520);
+        var t = String(type || "");
+        if (ADVICE_TYPES.indexOf(t) === -1) return;
+        var arm = advArm(t);
+        abDone(t, arm);
+        toast("УЧТЕНО: СОВЕТ ОТМЕЧЕН В ЭКСПЕРИМЕНТЕ");
+        renderPanel(false);
+    };
+
     function renderPanel(forceRebuild) {
         const host = document.getElementById("coach2-panel");
         if (!host) return;
@@ -1835,6 +2168,8 @@
                 </div>
 
                 ${warnHtml}
+
+                ${adviceBlockHtml(plan)}
 
                 ${planHtml(plan)}
 
@@ -1874,6 +2209,8 @@
                             ${feedHtml()}
                         </div>` : ""}
                 </div>
+
+                ${abBlockHtml()}
 
                 <div class="c2-prediction">Расчёт по вашим данным, без сети: одинаковые данные — одинаковый план.</div>
             </div>`;
@@ -2067,6 +2404,34 @@
         .c2-fb.on { color: #0b0b0d !important; background: var(--amber) !important; border-color: var(--amber-bright) !important; }
         .c2-feed-a { font-size: 9.5px; color: var(--text); line-height: 1.5; margin-top: 8px; }
         .c2-prediction { font-size: 8px; color: var(--ash); margin-top: 12px; line-height: 1.5; letter-spacing: 0.03em; }
+        /* советы и эксперимент: та же сетка колонки, что у остальных карточек */
+        .c2-adv { margin-top: 12px; }
+        .c2-adv-item { border-top: 1px solid var(--line); padding: 9px 0 2px; }
+        .c2-adv-item:first-of-type { border-top: 0; padding-top: 2px; }
+        .c2-adv-t {
+            display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+            font-size: 11px; color: var(--text); line-height: 1.4;
+        }
+        .c2-adv-a {
+            flex: none; font-size: 8px; letter-spacing: 0.1em; color: var(--amber);
+            border: 1px solid var(--line-bright); padding: 1px 5px;
+        }
+        .c2-adv-w, .c2-adv-act { font-size: 9px; color: var(--ash); line-height: 1.5; margin-top: 4px; }
+        .c2-adv-w b, .c2-adv-act b { color: var(--amber-dim); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; font-size: 8px; margin-right: 4px; }
+        .c2-adv-act { color: var(--text); }
+        .c2-adv-done {
+            margin-top: 7px; font-size: 8px !important; padding: 5px 9px !important;
+            letter-spacing: 0.1em;
+        }
+        .c2-ab { margin-top: 12px; }
+        .c2-ab-row {
+            display: grid; grid-template-columns: 1fr auto auto; gap: 6px;
+            font-size: 8.5px; color: var(--ash); padding: 3px 0;
+            border-top: 1px solid var(--line); font-variant-numeric: tabular-nums;
+        }
+        .c2-ab-row:first-of-type { border-top: 0; }
+        .c2-ab-n { color: var(--text); overflow-wrap: anywhere; }
+        .c2-ab-v { white-space: nowrap; font-variant-numeric: tabular-nums; }
         @keyframes c2In { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
         @keyframes c2BlockIn {
             from { opacity: 0; transform: translateX(-6px); }
@@ -2310,6 +2675,39 @@
         // для проверок на пустом state без DOM-панели
         const plan = buildDayPlan({ nowMin: nowMinOverride });
         return { plan, html: plan.blocks.map(blockHtml).join("") + factsHtml(plan) + rulesHtml(plan) };
+    };
+
+    /* Публичный API модуля советов: нужен и приложению (перерисовать
+       экран коуча), и проверкам (советы, статистика эксперимента). */
+    function normalizeState(v) {
+        // Советы живут производными от state, но контейнер эксперимента
+        // держим в форме — чужой мусор в modules.coach2 не должен ломать рендер.
+        try { abBox(); } catch (e) { /* пустой state — не повод падать */ }
+        return v;
+    }
+
+    window.Coach2Module = {
+        version: 2,
+        render: function () { try { injectCss(); } catch (e) {} try { ensurePanel(); } catch (e) {} renderPanel(false); },
+        onEnter: function () { window.Coach2Module.render(); },
+        buildPlan: function (nowMinOverride) { return buildDayPlan({ nowMin: nowMinOverride }); },
+        renderHtml: function (nowMinOverride) { return window.coach2RenderHtml(nowMinOverride); },
+        normalizeState: normalizeState,
+        advices: function (plan) {
+            var p = plan;
+            if (!p) { try { p = ensurePlan(false); } catch (e) { p = null; } }
+            return pickAdvices(p);
+        },
+        advTypes: function () { return ADVICE_TYPES.slice(); },
+        advBook: function () { return ADVICE_BOOK; },
+        abArm: function (t) { return advArm(t); },
+        abSummary: function () { return abSummary(); },
+        advShow: function (t, a) { return abShow(t, a); },
+        advDone: function (t, a) { return abDone(t, a); },
+        advHtml: function (plan) { return adviceBlockHtml(plan || ensurePlan(false)); },
+        abHtml: function () { return abBlockHtml(); },
+        hash: function (s) { return hash32(s); },
+        _ui: UI
     };
 
     if (document.readyState === "loading") {

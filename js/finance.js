@@ -30,7 +30,7 @@
     /* Внешних ресурсов модуль не грузит вообще: весь <script>-тег описывает
        index.html. Ниже — единственная ссылка на этот тег в комментарии. */
     var MAX_OPS = 400;          // лимит операций (история обрезается)
-    var MAX_OP_AMOUNT = 1e12;   // выше — явно ввод с ошибкой
+    var MAX_OP_AMOUNT = 1e12;   // выше — явно опечатка в сумме
     var MAX_OP_NOTE = 120;
     var MAX_RECUR = 40;
     var MAX_GOAL_NAME = 60;
@@ -1198,7 +1198,7 @@
                 default: r = { ok: false, err: "Неизвестный калькулятор." };
             }
         } catch (e) {
-            r = { ok: false, err: "Не удалось посчитать: проверь ввод." };
+            r = { ok: false, err: "Не удалось посчитать: проверь числа в полях." };
         }
         return r;
     }
@@ -1603,6 +1603,19 @@
     ].join("\n");
 
     function injectCss() {
+        /* Иконки: подключаем стили FinUI отдельным <style>. Если модуля нет,
+           finIconCss() отдаёт запасную копию — SVG всё равно читаются. */
+        try {
+            var haveIcons = byId("finance-icons-css");
+            if (!haveIcons && typeof document !== "undefined" && document &&
+                document.head && typeof document.createElement === "function") {
+                var ic = document.createElement("style");
+                ic.id = "finance-icons-css";
+                var ict = finIconCss();
+                try { ic.textContent = ict; } catch (e5) { ic.innerHTML = ict; }
+                document.head.appendChild(ic);
+            }
+        } catch (e6) { /* стили иконок не критичны */ }
         try {
             if (typeof document === "undefined" || !document) return;
             if (byId("finance-css")) return;
@@ -1639,7 +1652,57 @@
         advDetails: {}        // какие советы раскрыты («почему так»)
     };
 
-    var DOM = { panel: null, listeners: false };
+    /* --- вкладка живёт в state -------------------------------------
+       Раньше UI.tab сбрасывался при каждой перезагрузке страницы: человек
+       открывал «ОПЕРАЦИИ», обновлял экран — и снова оказывался в «ОБЗОРЕ».
+       Теперь выбранная вкладка лежит в state.modules.finance.uiTab и
+       восстанавливается при рендере. Ключи — латиницей (правило проекта). */
+    var TABS = ["summary", "ops", "calc"];
+
+    function tabValid(v) {
+        return typeof v === "string" && TABS.indexOf(v) >= 0 ? v : null;
+    }
+
+    /* Куда сохранять вкладку. Держим прямой доступ к state, чтобы не
+       зависеть от того, как normalizeState() хранит поле. */
+    function tabStore() {
+        try {
+            var s = st();
+            if (!s) return null;
+            var m = obj(s.modules);
+            if (!m) { m = {}; s.modules = m; }
+            var raw = m[STORE_KEY];
+            if (!obj(raw)) { raw = {}; m[STORE_KEY] = raw; }
+            return raw;
+        } catch (e) { return null; }
+    }
+
+    function saveTab() {
+        /* Вкладка — это выбор человека: пишем и в UI, и в state, чтобы он
+           пережил перезагрузку и перерисовку из renderAll(). */
+        var r = tabStore();
+        if (!r) return;
+        try { r.uiTab = UI.tab; } catch (e) {}
+        try {
+            var d = data();
+            if (obj(d)) d.uiTab = UI.tab;
+        } catch (e2) {}
+        try { if (typeof window.saveState === "function") window.saveState(); } catch (e3) {}
+    }
+
+    function restoreTab() {
+        var r = null;
+        try {
+            var s = st();
+            var m = s ? obj(s.modules) : null;
+            r = m ? obj(m[STORE_KEY]) : null;
+        } catch (e) { r = null; }
+        var v = tabValid(r ? r.uiTab : null);
+        if (v) UI.tab = v;
+        else UI.tab = tabValid(UI.tab) || "summary";
+    }
+
+    var DOM = { panel: null, bound: null, listeners: false, stamp: 0 };
 
     function newCatId() {
         return "c" + Date.now().toString(36) + Math.floor(Math.random() * 4096).toString(36);
@@ -1656,13 +1719,16 @@
         try {
             if (typeof document === "undefined" || !document) return false;
             var p = byId("finance-panel");
-            if (p) { DOM.panel = p; bind(); return true; }
-            var section = byId("view-finance");
-            if (!section || typeof document.createElement !== "function") return false;
+            /* Панель могли пересоздать: тогда старая ссылка ведёт в никуда,
+               и подписка на ней означает «клики не работают». */
+            if (p) { DOM.panel = p; DOM.bound = null; bind(); return true; }
+
+            var section = byId("view-finance");            if (!section || typeof document.createElement !== "function") return false;
             var el = document.createElement("div");
             try { el.id = "finance-panel"; } catch (e1) {}
             try { section.appendChild(el); } catch (e2) {}
             DOM.panel = el;
+            DOM.bound = null;
             bind();
             return true;
         } catch (e) { return false; }
@@ -1671,6 +1737,94 @@
     /* --- экранирование + безопасная разметка --- */
 
     function h(s) { return esc(s); }
+
+    /* --- иконки ------------------------------------------------------
+       fin_ui.js подключается ДО finance.js в APP_MODULES, но модуль должен
+       работать и без него: если FinUI нет, все иконки просто пустые
+       строки, а текст и цифры на месте. */
+    var FU = null;
+
+    function fu() {
+        if (FU) return FU;
+        try {
+            var w = window;
+            FU = (w && w.FinUI && typeof w.FinUI.svg === "function") ? w.FinUI : null;
+        } catch (e) { FU = null; }
+        return FU;
+    }
+
+    function finIco(name, cls) {
+        var u = fu();
+        if (!u) return "";
+        try { return u.svg(name, cls || ""); } catch (e) { return ""; }
+    }
+
+    function finCatIco(catId, cls) {
+        var u = fu();
+        if (!u) return "";
+        try { return u.catIcon(catId, cls || ""); } catch (e) { return ""; }
+    }
+
+    function finCalcIco(calcId, cls) {
+        var u = fu();
+        if (!u) return "";
+        try { return u.calcIcon(calcId, cls || ""); } catch (e) { return ""; }
+    }
+
+    function finLevelIco(level, cls) {
+        var u = fu();
+        if (!u) return "";
+        try { return u.levelIcon(level, cls || ""); } catch (e) { return ""; }
+    }
+
+    function finLamp(tone) {
+        var u = fu();
+        if (!u) return "";
+        try { return u.lamp(tone, "fin-lamp"); } catch (e) { return ""; }
+    }
+
+    function finRing(pct, opts) {
+        var u = fu();
+        if (!u) return "";
+        try { return u.ring(pct, opts); } catch (e) { return ""; }
+    }
+
+    /* Стили иконок — либо из FinUI, либо запасная копия: без неё SVG
+       занимает место с полем 300×150 и ломает вёрстку. */
+    function finIconCss() {
+        var u = fu(), txt = "";
+        try { txt = u && typeof u.css === "function" ? String(u.css()) : ""; } catch (e) { txt = ""; }
+        if (!txt) {
+            txt = ".fu-ic{display:inline-block;vertical-align:middle;width:1.35em;height:1.35em;flex:none}" +
+                ".fu-ic-xs{width:12px;height:12px}.fu-ic-sm{width:16px;height:16px}.fu-ic-md{width:22px;height:22px}.fu-ic-lg{width:30px;height:30px}" +
+                ".fu-draw,.fu-pop,.fu-ring-arc{animation:none}" +
+                "@media (prefers-reduced-motion: reduce){.fu-draw,.fu-pop,.fu-ring-arc{animation:none!important}}";
+        }
+        /* свои правила поверх — размеры иконок в конкретных местах */
+        txt += "\n.fin-head{display:flex;flex-direction:column;gap:2px;margin:0 10px 10px;padding:10px 0 8px;border-bottom:1px solid var(--line);}" +
+            ".fin-head-k{display:flex;align-items:center;gap:8px;font-family:'Rajdhani',system-ui,sans-serif;font-size:17px;font-weight:700;letter-spacing:0.14em;color:var(--amber-bright);}" +
+            ".fin-head-k .fu-ic{width:22px;height:22px;color:var(--amber);}" +
+            ".fin-head-s{font-size:9px;letter-spacing:0.06em;color:var(--ash);}" +
+            ".fin-tile{position:relative;}" +
+            ".fin-tile .ic{position:absolute;right:6px;top:6px;opacity:0.5;display:flex;}" +
+            ".fin-tile .ic .fu-ic{width:16px;height:16px;}" +
+            ".fin-ring-row{display:flex;align-items:center;gap:12px;padding:10px;border:1px solid var(--line);background:var(--bg-panel-2);margin-bottom:10px;}" +
+            ".fin-ring-row .rt{min-width:0;flex:1 1 auto;}" +
+            ".fin-ring-row .rk{font-size:8.5px;letter-spacing:0.12em;text-transform:uppercase;color:var(--ash);}" +
+            ".fin-ring-row .rv{font-family:'Rajdhani',system-ui,sans-serif;font-size:19px;font-weight:700;color:var(--text);margin-top:2px;font-variant-numeric:tabular-nums;}" +
+            ".fin-ring-row .rnote{font-size:9px;color:var(--ash);line-height:1.4;margin-top:3px;}" +
+            ".fin-ring-row .rs{flex:none;width:86px;}" +
+            ".fin-op .ic{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--bg-panel-2);}" +
+            ".fin-op .ic .fu-ic{width:15px;height:15px;}" +
+            ".fin-op .ic.i{color:#8fbf9f;}.fin-op .ic.e{color:var(--amber-dim);}" +
+            ".fin-calc-ic{display:flex;align-items:center;gap:6px;}" +
+            ".fin-calc-ic .fu-ic{color:var(--amber);}" +
+            ".fin-act .lv{position:absolute;left:6px;top:8px;opacity:0.9;}" +
+            ".fin-act .lv .fu-ic{width:15px;height:15px;}" +
+            ".fin-act .t{padding-left:20px;}" +
+            ".fin-lamp{vertical-align:middle;margin-right:2px;}";
+        return txt;
+    }
 
     /* Сколько советов видно на первом экране. Остальные — за одной кнопкой:
        три конкретных действия читаются, девять — нет. */
@@ -1682,7 +1836,10 @@
         var lvl = (it.level === "warn" || it.level === "danger" || it.level === "ok" || it.level === "info") ? it.level : "info";
         var why = String(it.why || "");
         if (why.length > 220) why = why.slice(0, 217) + "…";
+        /* Светофор уровня тревоги стоит слева от заголовка: цвет карточки
+           читается не только рамкой, а «лампой» — как на приборной панели. */
         var out = '<div class="fin-act ' + lvl + '">' +
+            '<span class="lv" aria-hidden="true">' + finLevelIco(lvl) + '</span>' +
             '<div class="t">' + h(it.title) + '</div>';
         if (it.fig) out += '<div class="f">' + h(it.fig) + '</div>';
         if (open) {
@@ -1726,9 +1883,17 @@
 
     function tabsHtml() {
         var t = [["summary", "ОБЗОР"], ["ops", "ОПЕРАЦИИ"], ["calc", "КАЛЬКУЛЯТОРЫ"]], out = "";
+        if (tabValid(UI.tab) === null) UI.tab = "summary";
+        out += '<div class="fin-tabs" role="tablist" aria-label="Разделы финансов">';
         for (var i = 0; i < t.length; i++) {
-            out += '<button type="button" class="fin-tab' + (UI.tab === t[i][0] ? " on" : "") + '" data-fin-tab="' + t[i][0] + '">' + t[i][1] + "</button>";
+            var on = UI.tab === t[i][0];
+            /* data-fin-act="tab" — ключ к переключению: обработчик клика
+               ищет ближайший элемент с data-fin-act, а не с data-fin-tab. */
+            out += '<button type="button" role="tab" aria-selected="' + (on ? "true" : "false") + '"' +
+                ' class="fin-tab' + (on ? " on" : "") + '" data-fin-act="tab" data-fin-tab="' + t[i][0] + '">' +
+                t[i][1] + "</button>";
         }
+        out += '</div>';
         return out;
     }
 
@@ -1766,7 +1931,9 @@
     }
 
     /* Три плитки: Баланс · Расход за месяц · Осталось дней.
-       У «осталось дней» подпись меняется: до зарплаты или до конца месяца. */
+       У «осталось дней» подпись меняется: до зарплаты или до конца месяца.
+       В углу каждой плитки — своя иконка: кошелёк, стрелка расхода,
+       календарь зарплаты. Так плитки различаются с одного взгляда. */
     function tilesHtml(d, ov) {
         var lamp = moneyLamp(d, ov);
         var balCls = ov.balance !== null && ov.balance < 0;
@@ -1774,7 +1941,8 @@
 
         tiles += '<div class="fin-tile acc"><div class="k">БАЛАНС</div>' +
             '<div class="v">' + (ov.balance === null ? "—" : h(rub(ov.balance))) + '</div>' +
-            '<div class="s">' + h(lamp.word) + '</div></div>';
+            '<div class="s">' + h(lamp.word) + '</div>' +
+            '<span class="ic">' + finIco("wallet") + '</span></div>';
 
         var delta = "";
         if (ov.spentPrev > 0) {
@@ -1786,7 +1954,8 @@
         }
         tiles += '<div class="fin-tile"><div class="k">РАСХОД ЗА МЕСЯЦ</div>' +
             '<div class="v">' + h(rub(ov.spent)) + '</div>' +
-            '<div class="s' + (ov.spentPrev > 0 && ov.spent > ov.spentPrev ? " bad" : "") + '">' + h(delta) + '</div></div>';
+            '<div class="s' + (ov.spentPrev > 0 && ov.spent > ov.spentPrev ? " bad" : "") + '">' + h(delta) + '</div>' +
+            '<span class="ic">' + finIco("expense") + '</span></div>';
 
         var daysLbl = "ОСТАЛОСЬ ДНЕЙ";
         var daysNum = ov.salaryIn !== null ? ov.salaryIn : ov.daysLeft;
@@ -1795,13 +1964,56 @@
             : "до конца месяца";
         tiles += '<div class="fin-tile"><div class="k">' + daysLbl + '</div>' +
             '<div class="v">' + daysNum + '</div>' +
-            '<div class="s">' + h(daysSub) + '</div></div>';
+            '<div class="s">' + h(daysSub) + '</div>' +
+            '<span class="ic">' + finIco(ov.salaryIn !== null ? "calendar" : "bars") + '</span></div>';
 
         tiles += '</div>';
 
         tiles += '<div class="fin-tlight ' + lamp.tone + '"><span class="dot"></span>' +
             '<span class="tx"><b>' + h(lamp.word) + '.</b> ' + h(lamp.text) + '</span></div>';
         return tiles;
+    }
+
+    /* Кольцо «сколько бюджета уже израсходовано».
+       Бюджет = то, что было на старте месяца минус обязательные платежи
+       (остаётся в месяце, не ушло разово). Если бюджета не посчитать —
+       честное «НЕТ ЦИФР» и серое кольцо, а не красивое вранье. */
+    function budgetRing(d, ov) {
+        /* Бюджет месяца = то, что было на руках в начале месяца. Если баланс
+           не задан, берём прогноз по доходам (baseBalance уже считает его). */
+        var budget = num(ov.plan && ov.plan.basis, 0);
+        if (!(budget > 0)) budget = num(ov.balance, 0);
+        if (!(budget > 0)) budget = num(ov.incomeMonth, 0);
+        var spent = num(ov.spent, 0) || 0;
+        var note, pctText, tone;
+        if (!(budget > 0)) {
+            pctText = "—";
+            tone = "na";
+            note = "Укажи баланс или зарплату — кольцо покажет, сколько бюджета месяца уже ушло.";
+        } else {
+            var pct = Math.round(spent / budget * 100);
+            pctText = pct + "%";
+            tone = pct >= 90 ? "bad" : (pct >= 70 ? "mid" : "good");
+            var rest = Math.round((budget - spent) * 100) / 100;
+            note = rest >= 0
+                ? "Потрачено " + rub(spent) + " из " + rub(budget) + " — осталось " + rub(rest)
+                : "Потрачено " + rub(spent) + " из " + rub(budget) + " — перерасход " + rub(-rest);
+        }
+        var ringHtml = finRing(budget > 0 ? Math.min(100, spent / budget * 100) : 0, {
+            size: 84,
+            stroke: 8,
+            tone: tone,
+            pctText: pctText,
+            label: ""
+        });
+        var out = '<div class="fin-ring-row">';
+        if (ringHtml) out += '<span class="rs">' + ringHtml + '</span>';
+        else out += '<span class="rs">' + finIco("ring", "fu-ic-lg") + '</span>';
+        out += '<div class="rt"><div class="rk">Бюджет месяца израсходован</div>' +
+            '<div class="rv">' + h(pctText) + '</div>' +
+            '<div class="rnote">' + h(note) + '</div></div>';
+        out += '</div>';
+        return out;
     }
 
     /* Полоса «куда ушли деньги»: топ-3 крупно, остальное — по кнопке.
@@ -1883,6 +2095,9 @@
     function summaryHtml(d, ov) {
         var out = "";
         out += balanceCard(d, ov);
+        /* Кольцо — сразу под плитками: «сколько бюджета уже съедено» важнее
+           любых списков, и видно его с первого взгляда. */
+        out += budgetRing(d, ov);
 
         /* Советы — раньше статистики: вопрос «что делать прямо сейчас»
            важнее ответа «куда ушли», а категории и траты остаются ниже. */
@@ -1942,6 +2157,7 @@
                         '<b>' + h(daySum(list, o.date)) + '</b></div>';
                 }
                 out += '<div class="fin-op" data-id="' + h(o.id) + '">' +
+                    '<span class="ic ' + (o.kind === "income" ? "i" : "e") + '">' + finCatIco(o.cat) + '</span>' +
                     '<div class="body"><div class="nm">' + h(nm) + (o.note ? ' — ' + h(o.note) : '') + '</div>' +
                     '<div class="sub">' + h(o.date) + '</div></div>' +
                     '<div class="amt ' + (o.kind === "income" ? "i" : "e") + '">' + (o.kind === "income" ? "+" : "\u2212") + h(fmt(o.amount)) + '</div>' +
@@ -2110,7 +2326,7 @@
         var out = '';
         var i;
 
-        /* форма ввода — на этой вкладке она главная, поэтому открыта */
+        /* форма "новая операция" — на этой вкладке она главная, поэтому открыта */
         out += '<div class="fin-card"><div class="fin-bal-lbl">' + (UI.kind === "income" ? "НОВЫЙ ДОХОД" : "НОВАЯ ТРАТА") + '</div>';
         out += opFormHtml(d);
         out += '</div>';
@@ -2149,6 +2365,7 @@
                     out += '<div class="fin-day"><span>' + h(dayLabel(o.date)) + '</span><b>' + h(daySum(sorted, o.date)) + '</b></div>';
                 }
                 out += '<div class="fin-op" data-id="' + h(o.id) + '">' +
+                    '<span class="ic ' + (o.kind === "income" ? "i" : "e") + '">' + finCatIco(o.cat) + '</span>' +
                     '<div class="body"><div class="nm">' + h(nm) + (o.note ? ' — ' + h(o.note) : '') + '</div>' +
                     '<div class="sub">' + h(o.date) + '</div></div>' +
                     '<div class="amt ' + (o.kind === "income" ? "i" : "e") + '">' + (o.kind === "income" ? "+" : "\u2212") + h(fmt(o.amount)) + '</div>' +
@@ -2209,8 +2426,8 @@
         var inp = UI.calcInput[UI.calc] || {};
         var out = '<div class="fin-chips" style="margin-bottom:8px">';
         for (var i = 0; i < CALCS.length; i++) {
-            out += '<button type="button" class="fin-chip' + (UI.calc === CALCS[i].id ? " on" : "") + '" data-fin-act="calc-sel" data-calc="' + CALCS[i].id + '">' +
-                CALCS[i].name + '</button>';
+            out += '<button type="button" class="fin-chip fin-calc-ic' + (UI.calc === CALCS[i].id ? " on" : "") + '" data-fin-act="calc-sel" data-calc="' + CALCS[i].id + '">' +
+                finCalcIco(CALCS[i].id) + '<span>' + CALCS[i].name + '</span></button>';
         }
         out += '</div>';
         out += '<div class="fin-card">';
@@ -2246,7 +2463,7 @@
     function calcResultHtml() {
         var r = UI.calcResult;
         if (!r) return '';
-        if (!r.ok) return '<div class="fin-result"><span class="err">' + h(r.err || "Ошибка ввода.") + '</span></div>';
+        if (!r.ok) return '<div class="fin-result"><span class="err">' + h(r.err || "Ошибка расчёта.") + '</span></div>';
         var c = UI.calc;
         if (c === "runway") {
             return '<div class="fin-result"><div class="big">' + (r.fits ? "ХВАТИТ" : "НЕ ХВАТИТ") + '</div>' +
@@ -2276,9 +2493,18 @@
     }
 
     function buildHtml() {
+        /* порядок восстановления важен: сначала вкладка из state, потом
+           buildHtml() — тогда первый же кадр совпадает с тем, что человек
+           оставил в прошлый раз. */
+        restartTab();
         var d = data();
         var ov = overview(d);
         var out = '<div class="fin-wrap">';
+        /* Заголовок раздела: деньги — самостоятельный экран, соседняя
+           секция про питание к нему отношения не имеет. */
+        out += '<div class="fin-head"><div class="fin-head-k">' + finIco("envelope", "fu-ic-lg") +
+            '<span>ФИНАНСЫ</span></div>' +
+            '<div class="fin-head-s">деньги: баланс, траты, цели и расчёты</div></div>';
         out += '<div class="fin-priv"><b>\u25CF</b><span>Данные только на этом устройстве</span></div>';
         out += tabsHtml();
         if (UI.tab === "summary") out += summaryHtml(d, ov);
@@ -2286,6 +2512,12 @@
         else out += calcHtml();
         out += '</div>';
         return out;
+    }
+
+    /* Синхронизация UI.tab со state. Название нейтральное: вкладка — это
+       состояние экрана, а не что-то ещё. */
+    function restartTab() {
+        restoreTab();
     }
 
     /* Калькуляторы — отдельная вкладка со своими подписями, чтобы обзор
@@ -2301,9 +2533,13 @@
        11. РЕНДЕР
        ================================================================= */
 
-    /* Рисуем и в панель, и в саму секцию «ФИНАНСЫ»: если панель пустая
-       (или её ещё нет), экран не остаётся пустым. Исключение из построения
-       разметки никогда не превращается в пустоту — показываем заглушку. */
+    /* Рисуем только в СВОЮ панель #finance-panel.
+
+       Раньше здесь была «страховка»: если в секции #view-finance не видно
+       fin-wrap, писать разметку в саму секцию. Секция общая со вторым
+       блоком той же вкладки, поэтому такая запись стирала его разметку —
+       теперь: нет панели — создаём её в секции, но саму секцию никогда
+       не перезаписываем. */
     function render() {
         try { injectCss(); } catch (e0) {}
         var html;
@@ -2315,20 +2551,32 @@
         var ok = false;
         var p = null;
         try { p = getPanel(); } catch (e0) {}
-        if (!p) { try { ok = ensurePanel(); } catch (e1) {} p = DOM.panel || null; }
+        if (!p) { try { ok = ensurePanel(); } catch (e1) {} p = DOM.panel || getPanel(); }
         try {
             if (p && typeof p === "object") {
                 try { p.innerHTML = html; ok = true; } catch (e2) {}
             }
         } catch (e3) {}
-        /* страховка: секция могла оказаться без нашей панели */
-        try {
-            var sec = byId("view-finance");
-            if (sec) {
-                var cur = sec.innerHTML;
-                if (!cur || String(cur).indexOf("fin-wrap") < 0) { sec.innerHTML = html; ok = true; }
-            }
-        } catch (e4) {}
+        /* если секция осталась без панели — создаём панель,
+           но пишем только в панель, а не в секцию */
+        if (!ok) {
+            try {
+                var sec = byId("view-finance");
+                if (sec && typeof document !== "undefined" && document && typeof document.createElement === "function") {
+                    var el = document.createElement("div");
+                    el.id = "finance-panel";
+                    if (typeof sec.appendChild === "function") sec.appendChild(el);
+                    try { el.innerHTML = html; ok = true; } catch (e5) {}
+                    DOM.panel = el;
+                    bind();
+                }
+            } catch (e4) {}
+        }
+        /* Подписка на панель восстанавливается после каждой перерисовки:
+           если innerHTML заменили на другом контейнере, событие клика всё
+           равно дойдёт до самого #finance-panel. */
+        try { if (!bind()) hookDocClicks(); } catch (e6) {}
+        try { ensureDelegate(); } catch (e7) {}
         return ok;
     }
 
@@ -2402,7 +2650,8 @@
         switch (act) {
             case "tab":
                 rememberForm();
-                UI.tab = ["summary", "ops", "calc"].indexOf(attrOf(t, "data-fin-tab")) >= 0 ? attrOf(t, "data-fin-tab") : "summary";
+                UI.tab = tabValid(attrOf(t, "data-fin-tab")) || "summary";
+                saveTab();
                 click(520); break;
 
             /* --- переключатели «показать все» / «подробнее» ---------------- */
@@ -2618,19 +2867,124 @@
         } catch (e) {}
     }
 
-    function bind() {
-        var p = DOM.panel;
-        if (!p || DOM.listeners) return;
+    /* Одна подписка на контейнер панели. Делегирование, а не обработчики на
+       кнопках: разметка переписывается целиком на каждый клик, и любые
+       слушатели на кнопках умерли бы вместе с ней. Контейнер живёт всю
+       сессию — подписка на нём переживает любые перерисовки. */
+    /* Подписка реально висит на узле? document — это не панель, и
+       «уже подписан» по флагу DOM.bound недостаточно: узел могли
+       пересоздать, а флаг остался. */
+    function listenerAttached(p) {
+        if (!p || DOM.bound !== p) return false;
+        if (typeof document === "undefined" || !document || p === document) return false;
+        return true;
+    }
+
+    /* Одна подписка на контейнер раздела. Делегирование, а не обработчики
+       на кнопках: разметка панели переписывается целиком на каждый клик, и
+       любые слушатели на кнопках умерли бы вместе с ней. Контейнер живёт
+       всю сессию — подписка на нём переживает любые перерисовки.
+
+       Важно: DOM.bound хранит контейнер, на который мы подписались, и это
+       НЕ всегда #finance-panel — если панели нет, подписываемся на секцию
+       #view-finance. Сверяем именно контейнер, иначе клик по вкладке после
+       перерисовки не обрабатывается (у панели был флаг «уже подписан», а
+       подписка в реальности потерялась). */
+    /* Одна подписка на контейнер раздела. Делегирование, а не обработчики
+       на кнопках: разметка панели переписывается целиком на каждый клик, и
+       любые слушатели на кнопках умерли бы вместе с ней. Контейнер живёт
+       всю сессию — подписка на нём переживает любые перерисовки.
+
+       DOM.bound — единственный признак «мы подписаны»; сверяем именно
+       контейнер, а не наличие #finance-panel, иначе клик по вкладке после
+       перерисовки теряется. */
+    function container() {
+        var p = null;
+        try { p = getPanel(); } catch (e) {}
+        if (p) return p;
+        try { var s = byId("view-finance"); if (s && s !== document) return s; } catch (e2) {}
+        return null;
+    }
+
+    function bindPanel(p) {
+        if (!p || typeof p.addEventListener !== "function") return false;
+        if (typeof document !== "undefined" && p === document) return false;
+        if (DOM.bound === p) return true;
         try {
-            if (typeof p.addEventListener !== "function") return;
+            if (DOM.bound && DOM.bound !== p && typeof DOM.bound.removeEventListener === "function") {
+                try {
+                    DOM.bound.removeEventListener("click", onClick, false);
+                    DOM.bound.removeEventListener("input", onChange, false);
+                    DOM.bound.removeEventListener("change", onChange, false);
+                } catch (e0) {}
+            }
             p.addEventListener("click", onClick, false);
             p.addEventListener("input", onChange, false);
+            p.addEventListener("change", onChange, false);
+            DOM.bound = p;
+            DOM.panel = p;
             DOM.listeners = true;
+            DOM.stamp = nowStamp();
+            DOM.binds = (DOM.binds || 0) + 1;
+            return true;
+        } catch (e) { return false; }
+    }
+
+    function bind() {
+        var c = container();
+        if (!c) { DOM.bound = null; return false; }
+        if (DOM.bound === c && DOM.listeners) return true;
+        return bindPanel(c);
+    }
+
+    /* Сколько подписок мы сделали и на каком узле — для проверки, что
+       подписка не копится при перерисовках. */
+    function bindInfo() {
+        return { bound: !!DOM.bound, isPanel: !!DOM.bound && (DOM.panel === DOM.bound), binds: DOM.binds || 0 };
+    }
+
+    /* Клики могли не дойти до контейнера (событие всплыло иначе, или
+       подписка потерялась при пересоздании узла). Обрабатываем на document:
+       сначала восстанавливаем подписку, затем — если внутри нашей панели
+       есть data-fin-act — действуем прямо здесь. Всё, что уже обработал
+       делегированный клик, отсекаем флагом на событии. */
+    function hookDocClicks() {
+        try {
+            if (typeof document === "undefined" || !document || !document.addEventListener) return;
+            if (window.__finDocHooked) return;
+            window.__finDocHooked = true;
+            document.addEventListener("click", function (ev) {
+                try {
+                    try { bind(); } catch (eBind) {}
+                    if (!ev || !ev.target) return;
+                    if (ev.__finHandled) return;
+                    var p = getPanel();
+                    if (!p) return;
+                    if (!inPanel(ev.target, p)) return;
+                    var t = closest(ev);
+                    if (!t) return;
+                    var act = attrOf(t, "data-fin-act");
+                    if (!act) return;
+                    ev.__finHandled = true;
+                    if (typeof ev.preventDefault === "function") ev.preventDefault();
+                    onAct(act, t);
+                    render();
+                } catch (e) {}
+            }, false);
         } catch (e) {}
     }
 
-    /* =================================================================
-       13. ХУКИ И ИНИЦИАЛИЗАЦИЯ
+    function inPanel(el, panel) {
+        var cur = el, guard = 0;
+        while (cur && guard < 40) {
+            if (cur === panel) return true;
+            cur = cur.parentNode;
+            guard++;
+        }
+        return false;
+    }
+
+    /* ====       13. ХУКИ И ИНИЦИАЛИЗАЦИЯ
        ================================================================= */
 
     function onEnter() {
@@ -2650,7 +3004,7 @@
             var orig = window.switchView;
             var wrapped = function (name) {
                 var r;
-                var mine = (name === "finance" || name === "money" || name === "calories");
+                var mine = (name === "finance" || name === "money");
                 try {
                     r = orig.apply(this, arguments);
                 } catch (err) {
@@ -2685,7 +3039,7 @@
                         cur = cur.parentNode;
                         guard++;
                     }
-                    if (v === "finance" || v === "calories") {
+                    if (v === "finance") {
                         setTimeout(onEnter, 0);
                     } else if (v) {
                         /* уходим с вкладки — сбрасываем состояние формы, чтобы
@@ -2698,7 +3052,7 @@
     }
 
     function setActiveView(name) {
-        if (name === "finance" || name === "calories") return;
+        if (name === "finance") return;
         if (DOM.panel && DOM.panel.removeAttribute) { /* панель просто скрыта */ }
         UI.confirmDel = "";
     }
@@ -2715,6 +3069,8 @@
 
     function init() {
         try { injectCss(); } catch (e) {}
+        try { hookDocClicks(); } catch (e) {}
+        try { ensureDelegate(); } catch (e) {}
         try { ensurePanel(); } catch (e) {}
         try { hookSwitchView(); } catch (e) {}
         try { hookDockClick(); } catch (e) {}

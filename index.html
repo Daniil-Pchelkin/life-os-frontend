@@ -1524,7 +1524,7 @@
 
         <div class="top-substrip">
             <span>ОБЪЕКТ: <b style="color:var(--amber-bright)" id="ui-username">АЛЕКСАНДР</b> // УР. <b id="ui-core-lvl">4</b></span>
-            <span>ОПЫТ: <b style="color:var(--amber)" id="ui-total-xp">920</b> XP // СЕРИЯ: <b id="ui-streak">7 ДН</b></span>
+            <span>ОПЫТ: <b style="color:var(--amber)" id="ui-total-xp">920</b> XP // СЕРИЯ: <b id="ui-streak">7 ДН</b><span id="ui-streak-badge"></span></span>
             <span id="sync-indicator" title="Статус сохранения прогресса"
                   style="font-size:9px; letter-spacing:0.05em; color:var(--ash);">ЛОКАЛЬНО</span>
         </div>
@@ -1603,7 +1603,6 @@
                             </div>
                         </div>
 
-                        <div class="big-status">СИСТЕМА В СЕТИ</div>
                         <div class="stripe-bar"></div>
 
                         <div class="micro-row" style="margin-bottom:4px;">
@@ -1629,32 +1628,6 @@
                             <path class="ecg-path" d="M0,26 L40,26 L48,26 L54,10 L60,38 L66,18 L72,26 L120,26 L128,26 L134,8 L140,40 L146,16 L152,26 L210,26 L218,26 L224,10 L230,38 L236,18 L242,26 L320,26"
                                   fill="none" stroke="#e2be7d" stroke-width="1.5"/>
                         </svg>
-                    </div>
-
-                    <!-- ПРЕВЬЮ НОВЫХ ИДЕЙ -->
-                    <div class="t-panel">
-                        <div class="micro-row">
-                            <span>МОДУЛИ РАСШИРЕНИЯ</span>
-                            <span>В РАЗРАБОТКЕ</span>
-                        </div>
-                        <div class="idea-grid">
-                            <div class="idea-tile" onclick="previewIdea('Видео-модерация тренировок')">
-                                <div style="color:var(--amber); font-weight:700;">[01] ВИДЕО-ЗАЧЁТ</div>
-                                <div style="color:var(--ash); font-size:9px; margin-top:2px;">Проверка подходов</div>
-                            </div>
-                            <div class="idea-tile" onclick="previewIdea('ИИ-наставник')">
-                                <div style="color:var(--amber); font-weight:700;">[02] ИИ-КОУЧ</div>
-                                <div style="color:var(--ash); font-size:9px; margin-top:2px;">План дня и разбор</div>
-                            </div>
-                            <div class="idea-tile" onclick="previewIdea('Трекер сна и ритуалов')">
-                                <div style="color:var(--amber); font-weight:700;">[03] СОН И РЕЖИМ</div>
-                                <div style="color:var(--ash); font-size:9px; margin-top:2px;">Циркадные ритмы</div>
-                            </div>
-                            <div class="idea-tile" onclick="previewIdea('Кланы и гильдии')">
-                                <div style="color:var(--amber); font-weight:700;">[04] ГИЛЬДИИ</div>
-                                <div style="color:var(--ash); font-size:9px; margin-top:2px;">Командные лиги</div>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -1752,6 +1725,18 @@
         <!-- ВКЛАДКА: ФИНАНСЫ И КАЛОРИИ -->
         <section id="view-finance" class="view">
             <div id="finance-panel"></div>
+            <!-- КАЛОРИИ И ВОДА: отдельная самостоятельная секция -->
+            <div id="calories-panel"></div>
+        </section>
+
+        <!-- ВКЛАДКА: ОТЧЁТЫ ЗА ДЕНЬ / МЕСЯЦ / ГОД -->
+        <section id="view-reports" class="view">
+            <div id="reports-panel"></div>
+        </section>
+
+        <!-- ВКЛАДКА: ОКНА ЭНЕРГИИ -->
+        <section id="view-energy" class="view">
+            <div id="energy-panel"></div>
         </section>
 
         <!-- ВКЛАДКА 5: ЗДОРОВЬЕ (БИОМЕТРИЯ) -->
@@ -1971,6 +1956,8 @@
         <button class="dock-btn" data-view="records" onclick="switchView('records')"><span class="dock-num">07</span>РЕКОРДЫ</button>
         <button class="dock-btn" data-view="coach" onclick="switchView('coach')"><span class="dock-num">08</span>КОУЧ</button>
         <button class="dock-btn" data-view="finance" onclick="switchView('finance')"><span class="dock-num">09</span>ФИНАНСЫ</button>
+        <button class="dock-btn" data-view="reports" onclick="switchView('reports')"><span class="dock-num">10</span>ОТЧЁТЫ</button>
+        <button class="dock-btn" data-view="energy" onclick="switchView('energy')"><span class="dock-num">11</span>ЭНЕРГИЯ</button>
 
     </nav>
 
@@ -1991,6 +1978,12 @@
             <div class="micro-row" style="border-bottom:1px solid var(--line); padding-bottom:8px;">
                 <span style="color:var(--amber-bright); font-weight:700;">НАСТРОЙКИ СИСТЕМЫ</span>
                 <button class="t-btn" onclick="closeModals()">ГОТОВО</button>
+            </div>
+
+            <div style="padding:8px 0; border-bottom:1px solid var(--line);">
+                <div style="font-size:10px; color:var(--ash); margin-bottom:6px;">ТЕМА ОФОРМЛЕНИЯ</div>
+                <div id="theme-toggle-mount"></div>
+                <div style="font-size:9px; color:var(--ash); margin-top:6px;">Светлая тема для дневного света, тёмная — для вечера.</div>
             </div>
 
             <div class="setting-row">
@@ -6790,6 +6783,17 @@
            вариант, поэтому слияние безопасно при добавлении новых курсов.
            ===================================================================== */
         function enrichCourses() {
+            /* План модулей: разное число модулей у разных курсов
+               (английский 30, медитация/психоанализ/биомеханика по 20,
+               остальные — раскрыты по-своему). Применяется ДО глубокого
+               контента, чтобы DEEP_CONTENT лёг уже на новые уроки. */
+            try {
+                if (window.COURSE_PLAN_API && typeof window.COURSE_PLAN_API.applyPlan === "function") {
+                    window.COURSE_PLAN_API.applyPlan(COURSES);
+                }
+            } catch (e) {
+                if (typeof console !== "undefined" && console.warn) console.warn("course_plan:", e);
+            }
             if (typeof DEEP_CONTENT === "object" && DEEP_CONTENT) {
                 COURSES.forEach(c => {
                     const deep = DEEP_CONTENT[c.id];
@@ -7923,7 +7927,7 @@
         }
 
         function switchView(name) {
-            const order = ["home", "courses", "arena", "vocab", "finance", "profile", "health", "records", "coach"];
+            const order = ["home", "courses", "arena", "vocab", "finance", "reports", "energy", "profile", "health", "records", "coach"];
             const cur = (document.querySelector(".dock-btn.active") || {}).dataset;
             const dir = cur && order.indexOf(name) > order.indexOf(cur.view) ? "right" : "left";
             playTabSwitch(dir);
@@ -8040,6 +8044,17 @@
             _lastHeaderXp = total;
 
             document.getElementById("ui-streak").innerText = `${state.streak} ДН`;
+            /* Единая серия дней: чип появляется рядом с сериёй, если модуль загружен. */
+            try {
+                const streakHost = document.getElementById("ui-streak-badge");
+                if (streakHost && window.StreakModule && typeof window.StreakModule.badge === "function") {
+                    const b = window.StreakModule.badge();
+                    if (typeof b === "string" && b !== streakHost.__html) {
+                        streakHost.innerHTML = b;
+                        streakHost.__html = b;
+                    }
+                }
+            } catch (e) { /* чип серии не должен ломать шапку */ }
             document.getElementById("kpi-courses").innerText = `${state.completedCourses.length}/${COURSES.length}`;
             /* Когда всё пройдено — счётчик курсов горит зелёным (как и карточки). */
             const kpiEl = document.getElementById("kpi-courses");
@@ -8158,10 +8173,10 @@
                                     <span>${p.code} // ${p.short}${c.duration ? ' // ' + c.duration : ''}</span>
                                     <span class="${isDone ? 'course-done-tag' : ''}">${isDone ? '[ПРОЙДЕНО]' : `+${c.xp} XP`}</span>
                                 </div>
-                                <div class="course-title" style="font-size:13px; font-weight:700; color:var(--amber-bright); margin-bottom:4px;">${escHtml(c.title)}</div>
+                                <div class="course-title" style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:var(--amber-bright); margin-bottom:4px;">${(window.CourseIcons && CourseIcons.forCourse) ? CourseIcons.forCourse(c.id) : ""}${escHtml(c.title)}</div>
                                 <div style="font-size:10px; color:var(--ash); line-height:1.4;">${escHtml(c.desc)}</div>
                                 ${totalLessons ? `<div class="course-mini-bar" title="Модулей пройдено: ${doneLessons} из ${totalLessons}"><i style="width:${pct}%;"></i></div>
-                                <div style="font-size:9px; color:${isDone ? '#5ed685' : 'var(--ash)'}; margin-top:3px;">МОДУЛИ ${doneLessons}/${totalLessons}${isDone ? ' // КУРС ЗАВЕРШЁН' : ''}</div>` : ''}
+                                <div style="display:flex; align-items:center; gap:6px; font-size:9px; color:${isDone ? '#5ed685' : 'var(--ash)'}; margin-top:3px;">${(window.CourseIcons && CourseIcons.progressRing) ? CourseIcons.progressRing(pct) : ""}<span>МОДУЛИ ${doneLessons}/${totalLessons}${isDone ? ' // КУРС ЗАВЕРШЁН' : ''}</span></div>` : ''}
                             </div>
                             <button class="t-btn ${isDone ? 't-btn-done' : 't-btn-amber'}" onclick="openCourse('${c.id}')">
                                 ${isDone ? '✓ ПОВТОРИТЬ МАТЕРИАЛ' : 'ИЗУЧИТЬ И СДАТЬ ТЕСТ'}
@@ -8328,7 +8343,7 @@
 
             document.getElementById("mc-body").innerHTML = `
                 <div class="mod-lock-bar ${allDone ? 'open' : (unlocked ? 'open' : '')}" style="${allDone ? 'border-color:rgba(94,214,133,.6); background:rgba(94,214,133,.08); color:#8ce0a8;' : ''}">
-                    <span style="font-size:15px;">${allDone ? "✓" : "▣"}</span>
+                    <span style="font-size:15px;">${(window.CourseIcons && CourseIcons.forStatus) ? CourseIcons.forStatus(allDone ? 'done' : (unlocked ? 'current' : 'locked')) : (allDone ? "✓" : "▣")}</span>
                     <span style="flex:1;">${allDone ? "КУРС ЗАВЕРШЁН // ВСЕ " + total + " МОДУЛЕЙ" : "МОДУЛЬ " + (cur + 1) + " ИЗ " + total + " // ПРОЙДЕНО " + done}</span>
                     <span style="color:${allDone ? '#5ed685' : 'var(--amber)'};">${Math.round((done / total) * 100)}%</span>
                 </div>
@@ -8355,6 +8370,9 @@
                             ? `<button class="t-btn" style="width:100%; opacity:0.7;" onclick="moduleNext(${cur})">${cur + 1 < total ? "СЛЕДУЮЩИЙ МОДУЛЬ →" : "К ТЕСТУ →"}</button>`
                             : `<button class="t-btn t-btn-amber" style="width:100%;" onclick="completeModule(${cur})">Я ВЫПОЛНИЛ — ОТКРЫТЬ МОДУЛЬ ${cur + 2 <= total ? cur + 2 : "ТЕСТ"}</button>`}
                     </div>
+                    ${(window.ExplainModule && ExplainModule.render)
+                        ? `<div id="explain-slot" data-course="${escHtml(c.id)}" data-lesson="${cur}" style="margin-top:10px;"></div>`
+                        : ""}
                 </div>
                 ${c.hasBreathingWidget ? `
                     <div class="lesson-box" style="text-align:center;">
@@ -8372,6 +8390,15 @@
                 const slot = document.querySelector('[data-module-slot="' + cur + '"] .video-slot');
                 if (slot) slot.dataset.duration = String(Number(l.videoDuration));
             }
+            // «Объясни как ребёнку»: модуль сам ставит тему и рисуется в слот
+            try {
+                if (window.ExplainModule && typeof window.ExplainModule.render === "function") {
+                    if (typeof window.ExplainModule.setTopic === "function") {
+                        window.ExplainModule.setTopic({ courseId: c.id, lessonId: cur + 1, title: l.title || "" });
+                    }
+                    window.ExplainModule.render();
+                }
+            } catch (e) { }
         }
 
         function moduleNext(cur) {
@@ -9350,6 +9377,12 @@
         function openSettings() {
             playOpenModal();
             syncSettingsUI();
+            /* Светлая/тёмная тема: переключатель живёт в модуле theme.js. */
+            try {
+                if (window.ThemeModule && typeof window.ThemeModule.mount === "function") {
+                    window.ThemeModule.mount("theme-toggle-mount");
+                }
+            } catch (e) { }
             document.getElementById("modal-settings").classList.add("open");
         }
 
@@ -9416,6 +9449,17 @@
             renderInterests();
             renderDuelList();
             try { if (window.HomeModule && typeof window.HomeModule.render === "function") window.HomeModule.render(); } catch (e) { }
+            try { if (window.ThemeModule && typeof window.ThemeModule.render === "function") window.ThemeModule.render(); } catch (e) { }
+            try { if (window.EnergyModule && typeof window.EnergyModule.render === "function") window.EnergyModule.render(); } catch (e) { }
+            try { if (window.ReportsModule && typeof window.ReportsModule.render === "function") window.ReportsModule.render(); } catch (e) { }
+            try { if (window.ExplainModule && typeof window.ExplainModule.render === "function") window.ExplainModule.render(); } catch (e) { }
+            try { if (window.OnboardingModule && typeof window.OnboardingModule.render === "function") window.OnboardingModule.render(); } catch (e) { }
+            try {
+                if (window.ThemeModule && typeof window.ThemeModule.mount === "function") {
+                    const themeMount = document.getElementById("theme-toggle-mount");
+                    if (themeMount && !document.getElementById("theme-switch")) window.ThemeModule.mount("theme-toggle-mount");
+                }
+            } catch (e) { }
             syncSettingsUI();
         }
 
@@ -10786,6 +10830,9 @@
            остальные продолжают работать.
            ===================================================================== */
         const APP_MODULES = [
+            "theme",       // тема оформления: тёмная / светлая (грузится первой)
+            "fin_ui",      // общие SVG-иконки финансов
+            "streak",      // единая серия дней
             "goals",       // цели: год / месяц / день
             "diary",       // личный дневник
             "mood",        // настроение: график и анализ
@@ -10795,12 +10842,17 @@
             "nav",         // навигация: 4 главных вкладки + меню «ЕЩЁ»
             "home",        // главная: командный центр дня (блоки на #view-home)
             "arena",       // арена: блиц, споры, рейтинг
+            "course_icons",// SVG-иконки курсов
             "vocab_data",  // речь: базовый материал (данные, грузится первым)
             "vocab_extra", // речь: дополнительный материал (данные)
             "vocab",       // речь: словарь, ситуации, скороговорки, дикция
             "health2",     // здоровье: журнал симптомов и анализ организма
+            "energy",      // окна энергии: карта пиков и провалов
+            "explain",     // «объясни как ребёнку»: проверка понимания
             "finance",     // финансы: учёт трат, статистика, советник
-            "calories",    // калории: счётчик по фото и вручную
+            "calories",    // калории и вода: счётчик по фото и вручную
+            "reports",     // отчёты за день, месяц, год + экспорт в PDF
+            "onboarding",  // онбординг за 90 секунд
         ];
         window.__MODULES = window.__MODULES || {};
 

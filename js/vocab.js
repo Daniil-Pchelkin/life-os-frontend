@@ -54,6 +54,121 @@
 
     var CSS = ".vx-wrap{display:flex;flex-direction:column;gap:12px;padding:2px 0 18px} .vx-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px} .vx-title{font-size:15px;letter-spacing:.22em;color:var(--amber);text-transform:uppercase} .vx-sub{font-size:11px;color:var(--ash);line-height:1.45;margin-top:4px;max-width:640px} .vx-day{flex:0 0 auto;border:1px solid var(--line-bright);padding:8px 10px;min-width:120px;max-width:190px;background:var(--bg-panel-2)} .vx-day-l{font-size:9px;letter-spacing:.2em;color:var(--amber-dim);text-transform:uppercase} .vx-day-w{font-size:14px;color:var(--text);margin-top:3px;word-break:break-word} .vx-day-m{font-size:10px;color:var(--ash);margin-top:3px;line-height:1.35} .vx-tabs{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:0;z-index:3;padding:6px 0;background:var(--bg)} .vx-tab{flex:1 1 auto;min-height:40px;min-width:78px;padding:8px 10px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ash);background:var(--bg-panel);border:1px solid var(--line);cursor:pointer;font-family:inherit;transition:color .15s,border-color .15s} .vx-tab:hover{color:var(--amber-bright);border-color:var(--line-bright)} .vx-tab.on{color:var(--amber);border-color:var(--amber-dim);background:var(--bg-panel-2)} .vx-tab .vx-n{color:var(--amber-dim);margin-left:4px;font-size:10px} .vx-body{display:flex;flex-direction:column;gap:12px} .vx-card{border:1px solid var(--line);background:var(--bg-panel);padding:14px 16px;position:relative} .vx-card-t{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--amber);margin-bottom:10px;display:flex;justify-content:space-between;gap:8px;align-items:center} .vx-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center} .vx-row.between{justify-content:space-between} .vx-lbl{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--amber-dim)} .vx-muted{font-size:11px;color:var(--ash);line-height:1.5} .vx-sep{height:1px;background:var(--line);margin:10px 0} .vx-btn{min-height:40px;padding:9px 14px;font-family:inherit;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber);background:transparent;border:1px solid var(--line-bright);cursor:pointer;transition:background .15s,color .15s,border-color .15s} .vx-btn:hover{background:var(--bg-panel-2);border-color:var(--amber-dim)} .vx-btn.on,.vx-btn.sel{background:var(--amber);color:var(--bg);border-color:var(--amber)} .vx-btn.soft{color:var(--ash)} .vx-btn.warn{color:var(--danger);border-color:var(--danger)} .vx-btn[disabled]{opacity:.35;cursor:not-allowed} .vx-btn.sm{min-height:34px;padding:6px 10px;font-size:10px} .vx-chips{display:flex;gap:6px;flex-wrap:wrap} .vx-chips.scroll{max-height:132px;overflow:auto;padding-right:2px} .vx-chip{min-height:40px;padding:8px 12px;font-family:inherit;font-size:11px;color:var(--ash);background:var(--bg-panel-2);border:1px solid var(--line);cursor:pointer;white-space:nowrap} .vx-chip:hover{color:var(--amber-bright);border-color:var(--line-bright)} .vx-chip.on{color:var(--amber);border-color:var(--amber-dim);background:var(--bg)} .vx-chip .vx-cn{color:var(--amber-dim);margin-left:5px;font-size:10px} .vx-list{display:flex;flex-direction:column;gap:6px;max-height:62vh;overflow:auto;padding-right:2px} .vx-item{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;border:1px solid var(--line);background:var(--bg-panel);padding:10px 12px} .vx-item-main{min-width:0;flex:1 1 auto} .vx-word{font-size:15px;color:var(--text);word-break:break-word} .vx-word small{font-size:10px;color:var(--ash);margin-left:6px;letter-spacing:.06em} .vx-mean{font-size:12px;color:var(--text);line-height:1.45;margin-top:4px} .vx-ex{font-size:11px;color:var(--ash);line-height:1.45;margin-top:4px;font-style:italic} .vx-syn{font-size:10px;color:var(--amber-dim);margin-top:5px;letter-spacing:.04em} .vx-lvl{font-size:9px;letter-spacing:.14em;text-transform:uppercase;padding:2px 6px;border:1px solid var(--line-bright);color:var(--ash);white-space:nowrap} .vx-lvl.b{color:var(--amber-dim);border-color:var(--line)} .vx-lvl.a{color:var(--amber);border-color:var(--amber-dim)} .vx-lvl.r{color:var(--danger);border-color:var(--danger)} .vx-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px} .vx-stat{border:1px solid var(--line);background:var(--bg-panel-2);padding:10px} .vx-stat .v{font-size:18px;color:var(--amber);line-height:1.1} .vx-stat .k{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--ash);margin-top:5px} .vx-flash{border:1px solid var(--line-bright);background:var(--bg-panel);padding:18px 16px;text-align:center;min-height:196px;display:flex;flex-direction:column;gap:10px;justify-content:center} .vx-flash .w{font-size:24px;color:var(--text);word-break:break-word} .vx-flash .q{font-size:11px;color:var(--ash);line-height:1.5} .vx-flash .ans{font-size:12px;color:var(--amber-bright);line-height:1.5} .vx-box{display:flex;gap:6px;justify-content:center} .vx-box span{width:9px;height:9px;border:1px solid var(--amber-dim)} .vx-box span.f{background:var(--amber)} .vx-center{text-align:center;padding:14px 6px;color:var(--ash);font-size:12px;line-height:1.6} .vx-para{font-size:13px;line-height:1.65;color:var(--text);margin-bottom:10px} .vx-para.click{cursor:pointer} .vx-para.click:hover{color:var(--amber-bright)} .vx-big{font-size:16px;line-height:1.6;color:var(--text)} .vx-steps{margin:8px 0 0;padding-left:18px;font-size:12px;color:var(--text);line-height:1.6} .vx-steps li{margin-bottom:5px} .vx-who{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--amber-dim);margin-bottom:2px} .vx-line{padding:8px 10px;border-left:2px solid var(--line-bright);background:var(--bg-panel-2);margin-bottom:6px;font-size:12px;line-height:1.5;color:var(--text)} .vx-timer{font-size:30px;letter-spacing:.06em;color:var(--amber);line-height:1} .vx-bar{height:6px;background:var(--bg-panel-2);border:1px solid var(--line);overflow:hidden} .vx-bar i{display:block;height:100%;background:var(--amber);transition:width .25s} .vx-ok{color:var(--amber-bright)} .vx-bad{color:var(--danger)} .vx-wordmark{letter-spacing:.16em} @media (max-width:420px){.vx-tab{min-width:64px;padding:8px 6px;font-size:10px;letter-spacing:.08em}.vx-tabs{gap:4px}.vx-head{flex-direction:column}.vx-day{max-width:none;width:100%}.vx-flash .w{font-size:20px}.vx-list{max-height:56vh}} .vx-input{width:100%;box-sizing:border-box;min-height:72px;padding:10px 12px;font-family:inherit;font-size:13px;line-height:1.5;color:var(--text);background:var(--bg-panel-2);border:1px solid var(--line-bright);resize:vertical} .vx-input:focus{outline:none;border-color:var(--amber-dim)} .vx-input::placeholder{color:var(--ash-dark)}";
 
+    /* ------------------------------------------------------------------
+       SVG-иллюстрации. Рисуются строками, без внешних файлов и картинок.
+       Все линии идут через currentColor/переменные темы, поэтому светлая
+       тема ничего не ломает. Анимации — только на transform/opacity.
+       ------------------------------------------------------------------ */
+    var VOCAB_ART = {
+        words: '<path d="M4 6 h11 a1 1 0 0 1 1 1 v12 a1 1 0 0 1-1 1 H4 Z"/><path d="M8 9 h5 M8 12 h5 M8 15 h3"/><path d="M16 8 h4 v11 a1 1 0 0 1-1 1 h-3"/>',
+        situations: '<path d="M4 5 h9 a1 1 0 0 1 1 1 v8 a1 1 0 0 1-1 1 H8 l-4 3 v-3 H4 Z"/><path d="M17 9 h3 a1 1 0 0 1 1 1 v6 a1 1 0 0 1-1 1 h-1 v2 l-3-2 h-1"/>',
+        twisters: '<path d="M3 8 h9 a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12 h13 a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16 h7"/>',
+        diction: '<rect x="3" y="11" width="2.6" height="6" rx="1"/><rect x="7.4" y="7" width="2.6" height="10" rx="1"/><rect x="11.8" y="4" width="2.6" height="13" rx="1"/><rect x="16.2" y="9" width="2.6" height="8" rx="1"/><rect x="20.6" y="12" width="2.6" height="5" rx="1"/>',
+        texts: '<path d="M4 5 h7 v14 H4 Z"/><path d="M11 5 h6 v14 h-6"/><path d="M13 9 h2 M13 12 h2 M13 15 h2 M6 9 h3 M6 12 h3 M6 15 h3"/>'
+    };
+
+    // Цвет иконки блока: у каждого свой оттенок, чтобы блоки читались.
+    var VOCAB_TINT = {
+        words: "var(--amber)",
+        situations: "var(--amber-bright)",
+        twisters: "var(--amber-dim)",
+        diction: "var(--amber)",
+        texts: "var(--amber-bright)"
+    };
+
+    // Крупная иллюстрация блока (шапка раздела).
+    function blockArt(key) {
+        var art = VOCAB_ART[key];
+        if (!art) return "";
+        return '<svg class="vi vi-lg" viewBox="0 0 24 24" width="26" height="26"' +
+            ' aria-hidden="true" focusable="false" style="color:' + (VOCAB_TINT[key] || "var(--amber)") + '">' +
+            '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+            art + "</g></svg>";
+    }
+
+    // Маленькая иконка блока (15px) — для плотных рядов кнопок.
+    function blockGlyph(key) {
+        var art = VOCAB_ART[key];
+        if (!art) return "";
+        return '<svg class="vi vi-sm" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">' +
+            '<g fill="none" stroke="' + (VOCAB_TINT[key] || "var(--amber)") + '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+            art + "</g></svg>";
+    }
+
+    // «Волна звука» для скороговорок: столбики дышат по очереди.
+    function soundWave() {
+        var bars = "";
+        var xs = [3, 6, 9, 12, 15, 18, 21];
+        var hs = [6, 11, 16, 20, 16, 11, 6];
+        for (var i = 0; i < xs.length; i++) {
+            var h = hs[i];
+            var why = 24 - h;
+            var y1 = why / 2;
+            var y2 = 12 + h / 2;
+            var when = i * 0.09;
+            bars += '<line class="vi-wbar" x1="' + xs[i] + '" y1="' + y1 + '" x2="' + xs[i] + '" y2="' + y2 +
+                '" stroke-linecap="round" style="--vi-d:' + when + 's"/>';
+        }
+        return '<svg class="vi vi-wave" viewBox="0 0 24 24" width="40" height="26" aria-hidden="true" focusable="false">' +
+            '<g fill="none" stroke="var(--amber)" stroke-width="2">' + bars + "</g></svg>";
+    }
+
+    // Столбики для дикции: заполненные — доля отработанного таймера.
+    function dictionBars(done, total) {
+        var d = Number(done) || 0;
+        var t = Number(total) || 0;
+        var pct = 0;
+        if (t > 0) pct = Math.round((d / t) * 100);
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        var on = Math.round(pct / 20);
+        var bars = "";
+        for (var i = 0; i < 5; i++) {
+            var h = 6 + i * 3;
+            var cls = i < on ? "vi-dbar on" : "vi-dbar";
+            var x = 2 + i * 4.2;
+            var y = 22 - h;
+            var when = i * 0.12;
+            bars += '<rect class="' + cls + '" x="' + x + '" y="' + y + '" width="2.8" height="' + h +
+                '" rx="1" style="--vi-d:' + when + 's"/>';
+        }
+        return '<svg class="vi vi-bars" viewBox="0 0 24 24" width="40" height="26" role="img" aria-label="Отработано ' + pct + '%">' +
+            '<g stroke="none">' + bars + "</g></svg>";
+    }
+
+    // Кружок уровня владения словом: дуга «освоено box из max».
+    function masteryArc(box, max) {
+        var m = Number(max) > 0 ? Number(max) : 5;
+        var b = Number(box) || 0;
+        if (b < 0) b = 0;
+        if (b > m) b = m;
+        var r = 7;
+        var len = 2 * Math.PI * r;
+        var off = len * (1 - b / m);
+        var pct = Math.round((b / m) * 100);
+        return '<svg class="vi vi-arc" viewBox="0 0 20 20" width="20" height="20" role="img" aria-label="Освоено ' + b + ' из ' + m + ' (' + pct + '%)">' +
+            '<circle cx="10" cy="10" r="' + r + '" fill="none" stroke="var(--line-bright)" stroke-width="2"/>' +
+            '<circle class="vi-arc-fg" cx="10" cy="10" r="' + r + '" fill="none" stroke="var(--amber)" stroke-width="2"' +
+            ' stroke-linecap="round" stroke-dasharray="' + len.toFixed(2) + '" stroke-dashoffset="' + off.toFixed(2) + '"' +
+            ' transform="rotate(-90 10 10)"/>' +
+            '<text x="10" y="13" text-anchor="middle" font-size="7" fill="var(--ash)">' + b + "</text></svg>";
+    }
+
+    // CSS иллюстраций — приклеивается к основному стилю модуля.
+    var ART_CSS = ".vi{display:inline-block;vertical-align:-4px;flex:0 0 auto;overflow:visible}" +
+        ".vi-lg{width:26px;height:26px}.vi-sm{width:15px;height:15px}" +
+        ".vx-card-t .vi-lg{margin-right:6px;vertical-align:-7px}" +
+        ".vi-tag{display:inline-flex;align-items:center;gap:5px}" +
+        ".vi-wave{height:24px;vertical-align:-6px}" +
+        ".vi-wbar{animation:viWave 1.8s ease-in-out infinite;animation-delay:var(--vi-d,0s);transform-origin:center}" +
+        "@keyframes viWave{0%,100%{transform:scaleY(.55);opacity:.5}50%{transform:scaleY(1);opacity:1}}" +
+        ".vi-bars .vi-dbar{fill:var(--bg-panel-2);stroke:none;transition:fill .3s ease}" +
+        ".vi-bars .vi-dbar.on{fill:var(--amber);animation:viBar 1.6s ease-in-out infinite;animation-delay:var(--vi-d,0s)}" +
+        "@keyframes viBar{0%,100%{opacity:.75}50%{opacity:1}}" +
+        ".vi-arc-fg{transition:stroke-dashoffset .5s cubic-bezier(.4,.1,.2,1)}" +
+        "@media (prefers-reduced-motion: reduce){.vi-wbar,.vi-bars .vi-dbar.on{animation:none}.vi-arc-fg{transition:none}}" +
+        "@media (max-width:420px){.vi-wave,.vi-bars{display:none}}";
+
     var MOD_KEY = "vocab";
     var ST = {
         FOCUS: 25 * 60,
@@ -422,7 +537,7 @@
             if (document.getElementById && document.getElementById(id)) return;
             var elx = document.createElement("style");
             elx.id = id;
-            if (typeof CSS === "string") elx.textContent = CSS;
+            if (typeof CSS === "string") elx.textContent = CSS + (typeof ART_CSS === "string" ? ART_CSS : "");
             if (document.head && typeof document.head.appendChild === "function") document.head.appendChild(elx);
             else if (document.body && typeof document.body.appendChild === "function") document.body.appendChild(elx);
         } catch (e) { /* ignore */ }
@@ -466,7 +581,7 @@
             var t = TABS[i];
             var label = String(t.label);
             var active = UI.tab === t.id;
-            out.push('<button type="button" class="vx-tab' + (active ? " on" : "") + '" data-act="tab" data-id="' + esc(t.id) + '"' + (active ? ' aria-current="page"' : "") + '>' + label + (t.num ? '<span class="vx-n">' + t.num + '</span>' : "") + '</button>');
+            out.push('<button type="button" class="vx-tab' + (active ? " on" : "") + '" data-act="tab" data-id="' + esc(t.id) + '"' + (active ? ' aria-current="page"' : "") + '>' + blockGlyph(t.id) + ' ' + label + (t.num ? '<span class="vx-n">' + t.num + '</span>' : "") + '</button>');
         }
         out.push('</div>');
         return out.join("");
@@ -526,7 +641,7 @@
         }
         out.push('</div>');
 
-        out.push('<div class="vx-card"><div class="vx-card-t"><span>Словарь</span><span class="vx-lbl">' + learnedCount() + " из " + WORDS.length + ' изучено</span></div>');
+        out.push('<div class="vx-card"><div class="vx-card-t"><span class="vi-tag">' + blockArt("words") + 'Словарь</span><span class="vx-lbl">' + learnedCount() + " из " + WORDS.length + ' изучено</span></div>');
         out.push('<div class="vx-chips scroll">');
         out.push('<button type="button" class="vx-chip' + (UI.topic === "all" ? " on" : "") + '" data-act="topic" data-id="all">Все<span class="vx-cn">' + WORDS.length + '</span></button>');
         Object.keys(TOPICS).forEach(function (k) {
@@ -551,7 +666,7 @@
             out.push('<div class="vx-word">' + esc(String(it.w).replace(/'/g, "\u02C8")) + '<small>' + esc(it.pos) + '</small></div>');
             out.push('<div class="vx-mean">' + esc(it.m) + '</div>');
             out.push('<div class="vx-ex">' + esc(it.ex) + '</div>');
-            out.push('<div class="vx-syn">' + esc((it.syn || []).join(", ")) + ' · освоено ' + cc.box + '/' + ST.MAX_BOX + '</div>');
+            out.push('<div class="vx-syn">' + masteryArc(cc.box, ST.MAX_BOX) + ' ' + esc((it.syn || []).join(", ")) + ' · освоено ' + cc.box + '/' + ST.MAX_BOX + '</div>');
             out.push('</div>');
             out.push('<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">');
             out.push('<span class="' + cls + '">' + esc(LEVELS[lvl] || "слово") + '</span>');
@@ -594,7 +709,7 @@
         }
         var sit = null;
         for (var i = 0; i < SITS.length; i++) if (SITS[i].id === UI.sit) sit = SITS[i];
-        out.push('<div class="vx-card"><div class="vx-card-t"><span>Ситуации</span><span class="vx-lbl">' + SITS.length + ' сценариев</span></div>');
+        out.push('<div class="vx-card"><div class="vx-card-t"><span class="vi-tag">' + blockArt("situations") + 'Ситуации</span><span class="vx-lbl">' + SITS.length + ' сценариев</span></div>');
         out.push('<div class="vx-chips scroll">');
         SITS.forEach(function (s) {
             out.push('<button type="button" class="vx-chip' + (UI.sit === s.id ? " on" : "") + '" data-act="sit" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button>');
@@ -641,7 +756,7 @@
         var out = ['<div class="vx-body">'];
         var tw = null;
         for (var i = 0; i < TWISTERS.length; i++) if (TWISTERS[i].id === UI.tw) tw = TWISTERS[i];
-        out.push('<div class="vx-card"><div class="vx-card-t"><span>Скороговорки</span><span class="vx-lbl">' + TWISTERS.length + ' фраз</span></div>');
+        out.push('<div class="vx-card"><div class="vx-card-t"><span class="vi-tag">' + blockArt("twisters") + 'Скороговорки</span><span class="vx-lbl">' + TWISTERS.length + ' фраз</span></div>');
         out.push('<div class="vx-muted" style="margin-bottom:8px">60 секунд ежедневно дают больше, чем час раз в неделю. Читайте сначала шёпотом, потом в среднем темпе, потом быстро — и только потом на время.</div>');
         out.push('<div class="vx-sep"></div>');
         out.push('<div class="vx-lbl" style="margin-bottom:6px">Выберите фразу</div>');
@@ -656,6 +771,7 @@
             var st = D.said[tw.id] || { count: 0, best: 0 };
             out.push('<div class="vx-card"><div class="vx-card-t"><span>Фраза №' + esc(String(tw.id).replace("tw-", "")) + '</span><span class="vx-lbl">Сложность ' + fmtNum(tw.level) + '/3</span></div>');
             out.push('<div class="vx-big">' + esc(tw.text) + '</div>');
+            out.push('<div class="vx-row" style="align-items:center;gap:8px;margin-top:6px">' + soundWave() + '<span class="vx-lbl">Читайте в темпе волны</span></div>');
             out.push('<div class="vx-syn" style="margin-top:8px">Звуки: ' + esc((tw.sounds || []).join(", ")) + ' · повторов ' + fmtNum(st.count) + ' · лучший темп ' + (Number(st.best) > 0 ? fmtNum(st.best) + " с" : "—") + '</div>');
             out.push('<div class="vx-sep"></div>');
             out.push('<div class="vx-row between"><div class="vx-lbl">Прочитано вслух</div><div class="vx-timer">' + (UI.twTiming ? fmtNum(UI.twTime / 10) + "." + (Math.floor(UI.twTime) % 10) + " с" : "—") + '</div></div>');
@@ -676,7 +792,7 @@
         var out = ['<div class="vx-body">'];
         var ex = null;
         for (var i = 0; i < EXES.length; i++) if (EXES[i].id === UI.ex) ex = EXES[i];
-        out.push('<div class="vx-card"><div class="vx-card-t"><span>Упражнения для дикции</span><span class="vx-lbl">' + EXES.length + ' упражнений</span></div>');
+        out.push('<div class="vx-card"><div class="vx-card-t"><span class="vi-tag">' + blockArt("diction") + 'Упражнения для дикции</span><span class="vx-lbl">' + EXES.length + ' упражнений</span></div>');
         out.push('<div class="vx-muted" style="margin-bottom:8px">Работайте в тихом помещении: 12–15 минут в день. Перед упражнениями сделайте артикуляционную разминку.</div>');
         out.push('<div class="vx-sep"></div>');
         out.push('<div class="vx-chips scroll">');
@@ -693,7 +809,7 @@
             out.push('</ol>');
             out.push('<div class="vx-sep"></div>');
             out.push('<div class="vx-row between"><div class="vx-lbl">Таймер</div><div class="vx-timer" id="vocab-dic-timer">' + fmtLeft(UI.focus * 1000) + '</div></div>');
-            out.push('<div class="vx-bar" style="margin-top:8px"><i id="vocab-dic-bar" style="width:' + Math.round((UI.focus / ST.FOCUS) * 100) + '%"></i></div>');
+            out.push('<div class="vx-row" style="align-items:center;gap:10px;margin-top:8px">' + dictionBars(ST.FOCUS - UI.focus, ST.FOCUS) + '<div class="vx-bar" style="margin-top:0;flex:1 1 auto"><i id="vocab-dic-bar" style="width:' + Math.round((UI.focus / ST.FOCUS) * 100) + '%"></i></div></div>');
             out.push('<div class="vx-row" style="margin-top:10px">');
             out.push('<button type="button" class="vx-btn' + (UI.focusTimer ? " on" : "") + '" data-act="focus">' + (UI.focusTimer ? "Пауза" : "Старт 25 мин") + '</button>');
             out.push('<button type="button" class="vx-btn soft" data-act="focusreset">Сброс</button>');
@@ -712,7 +828,7 @@
         var out = ['<div class="vx-body">'];
         var tx = null;
         for (var i = 0; i < TEXTS.length; i++) if (TEXTS[i].id === UI.tex) tx = TEXTS[i];
-        out.push('<div class="vx-card"><div class="vx-card-t"><span>Сложные тексты</span><span class="vx-lbl">' + TEXTS.length + ' текстов</span></div>');
+        out.push('<div class="vx-card"><div class="vx-card-t"><span class="vi-tag">' + blockArt("texts") + 'Сложные тексты</span><span class="vx-lbl">' + TEXTS.length + ' текстов</span></div>');
         out.push('<div class="vx-muted" style="margin-bottom:8px">Читайте вслух не ради скорости, а ради смысла: пауза там, где заканчивается мысль. Нажмите на абзац — он подсветится.</div>');
         out.push('<div class="vx-sep"></div>');
         out.push('<div class="vx-chips scroll">');
@@ -1218,6 +1334,20 @@
         _ui: UI,
         _data: DATA,
         _stop: function () { clearFocus(); clearTw(); clearTick(); },
+        // html(tab) — готовая разметка раздела; если указать tab, рисуется он.
+        // Нужно и хосту, и проверкам: без записи в DOM.
+        html: function (tab) {
+            var prev = UI.tab;
+            if (typeof tab === "string") UI.tab = tab;
+            var out = "";
+            try {
+                out = html();
+            } catch (e) {
+                out = "";
+            }
+            UI.tab = prev;
+            return out;
+        },
         data: { words: WORDS, situations: SITS, twisters: TWISTERS, exercises: EXES, texts: TEXTS, topics: TOPICS, levels: LEVELS }
     };
 

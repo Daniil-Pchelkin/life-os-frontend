@@ -33,10 +33,12 @@
         goals: { label: "ЦЕЛИ", icon: "◎", hint: "год, месяц, день" },
         diary: { label: "ДНЕВНИК", icon: "✎", hint: "личные записи" },
         habits: { label: "ПРИВЫЧКИ", icon: "◈", hint: "учёт и графики" },
-        finance: { label: "ФИНАНСЫ", icon: "₽", hint: "траты, статистика, советник" }
+        finance: { label: "ФИНАНСЫ", icon: "₽", hint: "траты, статистика, советник" },
+        reports: { label: "ОТЧЁТЫ", icon: "▤", hint: "день, месяц, год и PDF" },
+        energy: { label: "ЭНЕРГИЯ", icon: "⚡", hint: "когда ты в форме" }
     };
 
-    var ORDER = ["finance", "health", "records", "coach", "goals", "diary", "habits"];
+    var ORDER = ["finance", "reports", "energy", "health", "records", "coach", "goals", "diary", "habits"];
 
     var sheet = null;      // элемент шторки
     var isOpen = false;
